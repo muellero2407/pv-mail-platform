@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@pv/shared": "workspace:*",
-    "@peculiar/x509": "^3.1.0",
     "aws4fetch": "^1.0.20",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
@@ -23,6 +22,8 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.0",
     "@cloudflare/workers-types": "^5.20261207.1",
+    "@peculiar/x509": "^3.1.0",
+    "reflect-metadata": "^0.2.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
     "wrangler": "^4.172.0"

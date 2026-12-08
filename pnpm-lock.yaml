@@ -35,9 +35,6 @@ importers:
 
   apps/api:
     dependencies:
-      '@peculiar/x509':
-        specifier: ^3.1.0
-        version: 3.1.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(asn1js@4.1.0)
       '@pv/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -60,6 +57,12 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261207.1
         version: 5.20261207.1
+      '@peculiar/x509':
+        specifier: ^3.1.0
+        version: 3.1.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(asn1js@4.1.0)
+      reflect-metadata:
+        specifier: ^0.2.2
+        version: 0.2.2
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1073,6 +1076,9 @@ packages:
   react@19.3.1:
     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
     engines: {node: '>=0.10.0'}
+
+  reflect-metadata@0.2.2:
+    resolution: {integrity: sha512-urBwgfrvVP/eAyXx4hluJivBKzuEbSQs9rKWCrCkbSxNv8mxPcUZKeuoF3Uy4mJl3Lwprp6yy5/39VWigZ4K6Q==}
 
   rolldown@1.4.0:
     resolution: {integrity: sha512-Ta8smLdthVphb6Zmlyv4YisqDiIYDEbBq1YredOKKeZ2BiA20iQNdXH2Ox6k8y0g+sqH3JOu46rvnaU2MmO8nQ==}
@@ -2108,6 +2114,8 @@ snapshots:
       scheduler: 0.28.0
 
   react@19.3.1: {}
+
+  reflect-metadata@0.2.2: {}
 
   rolldown@1.4.0:
     dependencies:
