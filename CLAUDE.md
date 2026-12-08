@@ -66,4 +66,14 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 ```
 
 ## Status
-- Phase 1: siehe README „Abnahme Phase 1“. Offen bis Klärung mit Nutzer: konkrete Domains (Platzhalter `example.de`), GitHub-Remote.
+- **Phase 1: Code fertig, Tests grün.** Abnahme (echte Testmail mit DKIM, Bounce über SES-Mailbox-Simulator) steht aus – benötigt Cloud-Einrichtung durch den Nutzer bzw. nach Freigabe (README „Abnahme Phase 1“).
+- Offen: konkrete Domains (Platzhalter `example.de` in `apps/api/wrangler.jsonc`), GitHub-Remote, D1-`database_id`.
+
+## Architektur-Entscheidungen (Phase 1)
+- Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).
+- Access-JWT: `jose` mit Remote-JWKS, `iss`/`aud`/`exp`/RS256; fail closed ohne Konfiguration. Dev-Bypass nur bei `ENVIRONMENT=development` + localhost.
+- Versand immer über `SendService` (apps/api/src/mail/send-service.ts): Nachricht protokollieren → Sperrliste → bei `campaign`/`automation` Status `subscribed` erzwingen → List-Unsubscribe-Header → Provider.
+- `MailProvider`-Interface; SES v2 `SendEmail` (Simple + `Headers`) via aws4fetch, nur EU-Regionen.
+- SNS: eigener kleiner DER-Parser für das Zertifikat (keine Laufzeit-Abhängigkeit), Host-Whitelist `sns.<region>.amazonaws.com`, Topic-Whitelist `SNS_ALLOWED_TOPIC_ARNS`.
+- Abmelde-Token = `<messageId>.<HMAC-SHA256>` (keine PII im Link). GET zeigt nur Bestätigung (Link-Scanner), POST meldet ab.
+- Tests: `app.request(path, init, env)` mit injizierten Abhängigkeiten (`AppDeps` in apps/api/src/types.ts). Speicher ist zwischen Tests NICHT isoliert → eindeutige Adressen/IDs je Test verwenden.
