@@ -1,0 +1,7 @@
+# Kopieren nach .dev.vars (wird nicht eingecheckt) und Werte selbst eintragen.
+ENVIRONMENT=development
+# Nur lokal: ersetzt den Access-Login (wird in production ignoriert)
+DEV_ACCESS_EMAIL=dev@example.de
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+UNSUBSCRIBE_SECRET=

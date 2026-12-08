@@ -1,0 +1,58 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pv-mail-platform",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Admin-Oberfläche (apps/admin) über Workers Static Assets.
+  // run_worker_first: true → jede Anfrage läuft durch den Worker, der Assets nur mit gültigem
+  // Cloudflare-Access-JWT ausliefert (Schutz in der Tiefe, auch auf dem öffentlichen Hostnamen).
+  "assets": {
+    "directory": "../admin/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+
+  // Zwei Hostnamen auf denselben Worker (nach Freigabe in README-Schritt anlegen):
+  //   admin.example.de → hinter Cloudflare Access (One-time PIN)
+  //   go.example.de    → öffentlich: Abmeldung, Webhooks, später Lead-Eingang
+  // "routes": [
+  //   { "pattern": "admin.example.de", "custom_domain": true },
+  //   { "pattern": "go.example.de", "custom_domain": true }
+  // ],
+
+  "vars": {
+    "ENVIRONMENT": "production",
+    "ACCESS_TEAM_DOMAIN": "",          // z. B. firma.cloudflareaccess.com
+    "ACCESS_AUD": "",                  // Application Audience (AUD) Tag der Access-Anwendung
+    "PUBLIC_BASE_URL": "https://go.example.de",
+    "MAIL_FROM_ADDRESS": "newsletter@news.example.de",
+    "MAIL_FROM_NAME": "Beispiel Solar",
+    "MAIL_REPLY_TO": "",
+    "SES_REGION": "eu-central-1",
+    "SES_CONFIGURATION_SET": "pv-mail-default",
+    "SNS_ALLOWED_TOPIC_ARNS": ""       // kommagetrennt, z. B. arn:aws:sns:eu-central-1:123456789012:ses-events
+  },
+  // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET
+  // → wrangler secret put <NAME>   bzw. lokal in .dev.vars
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pv-mail",
+      // Nach `wrangler d1 create pv-mail --jurisdiction eu` die ID hier eintragen.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+
+  // Folgende Bindings kommen in späteren Phasen dazu (Ressourcen werden erst nach Freigabe angelegt):
+  // "queues":    { "producers": [{ "binding": "SEND_QUEUE", "queue": "pv-mail-send" }],
+  //                "consumers": [{ "queue": "pv-mail-send", "max_batch_size": 10, "max_concurrency": 1 }] },
+  // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }],
+  // "workflows":  [{ "binding": "AUTOMATION", "name": "pv-automation", "class_name": "AutomationWorkflow" }],
+  // "triggers":   { "crons": ["15 2 * * *", "30 5 * * *"] }
+}

@@ -1,0 +1,24 @@
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+
+  ENVIRONMENT: string;
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
+  /** Nur bei ENVIRONMENT=development wirksam: lokaler Login ohne Access. */
+  DEV_ACCESS_EMAIL?: string;
+
+  PUBLIC_BASE_URL: string;
+  MAIL_FROM_ADDRESS: string;
+  MAIL_FROM_NAME: string;
+  MAIL_REPLY_TO?: string;
+
+  SES_REGION: string;
+  SES_CONFIGURATION_SET?: string;
+  SNS_ALLOWED_TOPIC_ARNS: string;
+
+  // Secrets
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  UNSUBSCRIBE_SECRET?: string;
+}

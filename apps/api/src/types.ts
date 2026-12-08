@@ -1,0 +1,22 @@
+import type { JWTVerifyGetKey } from "jose";
+import type { Env } from "./env.js";
+import type { MailProvider } from "./mail/mail-provider.js";
+import type { CertFetcher } from "./sns/verify.js";
+
+export interface AccessUser {
+  email: string;
+  sub: string;
+}
+
+export type AppEnv = {
+  Bindings: Env;
+  Variables: { user: AccessUser };
+};
+
+/** Austauschbare Abhängigkeiten (für Tests). */
+export interface AppDeps {
+  accessKeys?: (env: Env) => JWTVerifyGetKey;
+  mailProvider?: (env: Env) => MailProvider;
+  fetchSnsCert?: CertFetcher;
+  confirmSnsSubscription?: (subscribeUrl: string) => Promise<void>;
+}
