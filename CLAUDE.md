@@ -67,7 +67,8 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 
 ## Status
 - **Phase 1: Code fertig, Tests grün.** Abnahme (echte Testmail mit DKIM, Bounce über SES-Mailbox-Simulator) steht aus – benötigt Cloud-Einrichtung durch den Nutzer bzw. nach Freigabe (README „Abnahme Phase 1“).
-- Offen: konkrete Domains (Platzhalter `example.de` in `apps/api/wrangler.jsonc`), GitHub-Remote, D1-`database_id`.
+- Repo: https://github.com/muellero2407/pv-mail-platform (privat, Branch `main`).
+- Offen: konkrete Domains (Platzhalter `example.de` in `apps/api/wrangler.jsonc`), D1-`database_id`, Cloudflare-API-Token bzw. Deploy durch den Nutzer.
 
 ## Architektur-Entscheidungen (Phase 1)
 - Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).
