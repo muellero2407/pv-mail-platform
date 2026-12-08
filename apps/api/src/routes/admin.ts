@@ -1,0 +1,52 @@
+import { Hono } from "hono";
+import { isValidEmail } from "@pv/shared";
+import { SendService } from "../mail/send-service.js";
+import type { AppDeps, AppEnv } from "../types.js";
+import { createMailProvider } from "../mail/factory.js";
+
+export function adminRoutes(deps: AppDeps) {
+  const app = new Hono<AppEnv>();
+
+  app.get("/me", (c) => c.json({ user: c.get("user") }));
+
+  app.post("/test-mail", async (c) => {
+    const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });
+    const to = body.to?.trim() || c.get("user").email;
+    if (!isValidEmail(to)) return c.json({ error: "invalid_email" }, 400);
+
+    const provider = (deps.mailProvider ?? createMailProvider)(c.env);
+    const service = new SendService(c.env, provider);
+    const sentAt = new Date().toISOString();
+    const outcome = await service.sendEmail({
+      to,
+      kind: "test",
+      subject: `Testmail ${sentAt}`,
+      text: [
+        "Hallo,",
+        "",
+        "dies ist eine Testmail der E-Mail-Plattform.",
+        `Ausgelöst von ${c.get("user").email} um ${sentAt} (UTC).`,
+        "",
+        "Abmelden: {{unsubscribe_url}}",
+      ].join("\n"),
+      html: `<!doctype html><html lang="de"><body style="font-family:Arial,sans-serif">
+<p>Hallo,</p>
+<p>dies ist eine <strong>Testmail</strong> der E-Mail-Plattform.</p>
+<p style="color:#666;font-size:13px">Ausgelöst um ${sentAt} (UTC).</p>
+<p style="font-size:12px"><a href="{{unsubscribe_url}}">Abmelden</a></p>
+</body></html>`,
+    });
+
+    switch (outcome.status) {
+      case "sent":
+        return c.json(outcome, 200);
+      case "suppressed":
+      case "not_subscribed":
+        return c.json(outcome, 409);
+      case "failed":
+        return c.json(outcome, 502);
+    }
+  });
+
+  return app;
+}

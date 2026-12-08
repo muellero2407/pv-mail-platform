@@ -1,0 +1,138 @@
+import { isValidEmail, normalizeEmail, type MessageKind } from "@pv/shared";
+import type { Env } from "../env.js";
+import { insertEventStmt } from "../lib/events.js";
+import { newId } from "../lib/ids.js";
+import { nowIso } from "../lib/time.js";
+import { findSuppression } from "../suppressions/repo.js";
+import { createUnsubscribeToken, listUnsubscribeHeaders, unsubscribeUrl } from "../unsubscribe/token.js";
+import { MailProviderError, type MailProvider } from "./mail-provider.js";
+
+export interface SendEmailInput {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  kind: MessageKind;
+  contactId?: string | null;
+  campaignId?: string | null;
+  automationRunId?: string | null;
+}
+
+export type SendEmailOutcome =
+  | { status: "sent"; messageId: string; providerMessageId: string }
+  | { status: "suppressed"; messageId: string; reason: string }
+  | { status: "not_subscribed"; messageId: string; contactStatus: string }
+  | { status: "failed"; messageId: string; error: string; retryable: boolean };
+
+/** Nachrichtenarten, die eine Newsletter-Einwilligung (Status subscribed) voraussetzen. */
+const MARKETING_KINDS: ReadonlySet<MessageKind> = new Set(["campaign", "automation"]);
+
+/** Platzhalter im HTML/Text, der durch den Abmeldelink ersetzt wird. */
+export const UNSUBSCRIBE_PLACEHOLDER = "{{unsubscribe_url}}";
+
+export class SendService {
+  constructor(
+    private readonly env: Env,
+    private readonly provider: MailProvider,
+  ) {}
+
+  /**
+   * Zentraler Versandweg für E-Mails. Reihenfolge:
+   * 1. Adresse prüfen/normalisieren
+   * 2. Nachricht protokollieren (messages)
+   * 3. Sperrliste prüfen – IMMER, auch für Testmails
+   * 4. Bei Marketing-Mails: Kontakt muss "subscribed" sein
+   * 5. Abmeldelink + List-Unsubscribe-Header (RFC 8058) erzeugen
+   * 6. Versand über MailProvider, Ergebnis protokollieren
+   */
+  async sendEmail(input: SendEmailInput): Promise<SendEmailOutcome> {
+    if (!isValidEmail(input.to)) throw new Error("Ungültige E-Mail-Adresse");
+    const address = normalizeEmail(input.to);
+    const db = this.env.DB;
+    const messageId = newId();
+    const now = nowIso();
+
+    await db
+      .prepare(
+        `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, automation_run_id, address, subject, status, provider, created_at, updated_at)
+         VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+      )
+      .bind(
+        messageId,
+        input.kind,
+        input.contactId ?? null,
+        input.campaignId ?? null,
+        input.automationRunId ?? null,
+        address,
+        input.subject,
+        this.provider.name,
+        now,
+        now,
+      )
+      .run();
+
+    const suppression = await findSuppression(db, "email", address);
+    if (suppression) {
+      await this.markMessage(messageId, "suppressed", `suppressed:${suppression.reason}`);
+      return { status: "suppressed", messageId, reason: suppression.reason };
+    }
+
+    if (MARKETING_KINDS.has(input.kind)) {
+      const contactStatus = input.contactId
+        ? (
+            await db
+              .prepare(`SELECT status FROM contacts WHERE id = ?`)
+              .bind(input.contactId)
+              .first<{ status: string }>()
+          )?.status ?? "missing"
+        : "missing";
+      if (contactStatus !== "subscribed") {
+        await this.markMessage(messageId, "suppressed", `not_subscribed:${contactStatus}`);
+        return { status: "not_subscribed", messageId, contactStatus };
+      }
+    }
+
+    const secret = this.env.UNSUBSCRIBE_SECRET;
+    if (!secret) throw new Error("UNSUBSCRIBE_SECRET ist nicht gesetzt.");
+    const unsubUrl = unsubscribeUrl(this.env.PUBLIC_BASE_URL, await createUnsubscribeToken(secret, messageId));
+
+    try {
+      const result = await this.provider.send({
+        from: { address: this.env.MAIL_FROM_ADDRESS, name: this.env.MAIL_FROM_NAME || undefined },
+        to: address,
+        replyTo: this.env.MAIL_REPLY_TO || undefined,
+        subject: input.subject,
+        html: input.html.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
+        text: input.text.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
+        headers: listUnsubscribeHeaders(unsubUrl),
+        tags: { message_id: messageId, kind: input.kind, ...(input.campaignId ? { campaign_id: input.campaignId } : {}) },
+      });
+      const sentAt = nowIso();
+      await db.batch([
+        db
+          .prepare(`UPDATE messages SET status = 'sent', provider_message_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`)
+          .bind(result.providerMessageId, sentAt, sentAt, messageId),
+        insertEventStmt(db, {
+          type: "email.sent",
+          channel: "email",
+          contactId: input.contactId,
+          messageId,
+          campaignId: input.campaignId,
+          data: { provider: this.provider.name, providerMessageId: result.providerMessageId },
+        }),
+      ]);
+      return { status: "sent", messageId, providerMessageId: result.providerMessageId };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      const retryable = err instanceof MailProviderError ? err.retryable : false;
+      await this.markMessage(messageId, "failed", error);
+      return { status: "failed", messageId, error, retryable };
+    }
+  }
+
+  private async markMessage(id: string, status: string, error: string | null): Promise<void> {
+    await this.env.DB.prepare(`UPDATE messages SET status = ?, error = ?, updated_at = ? WHERE id = ?`)
+      .bind(status, error, nowIso(), id)
+      .run();
+  }
+}
