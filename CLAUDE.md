@@ -1,0 +1,69 @@
+# CLAUDE.md – Projektgedächtnis
+
+Eigene E-Mail-Marketing-Plattform (Newsletter, Automationen, Lead-Eingang, ähnlich Brevo), selbst betrieben.
+**Kommunikation mit dem Nutzer auf Deutsch, Code und Bezeichner auf Englisch. Commit-Nachrichten auf Deutsch.**
+
+## Kontext
+- Firma aus der Photovoltaik-Branche, ca. 3.000 Kontakte, kleines internes Team als Nutzer.
+- Führendes CRM: **Photovate 2** (REST-API mit API-Schlüssel). Doku: https://api.photovate.de/api-docs/ – **keine Endpunkte erfinden**, immer gegen die Doku prüfen.
+- Lead-Quellen: Google-Ads-Lead-Formulare, Meta Lead Ads (Facebook/Instagram), eigene/externe Landingpages (senden an unseren Lead-Eingang).
+- Weitere Kanäle später (zuerst WhatsApp über Meta Cloud API, evtl. SMS) → Versand, Lead-Eingang und Automationen **quellen- und kanalunabhängig** bauen.
+- Unabhängig von Google Workspace (kein Google-Login). Google Ads bleibt Werbekanal.
+
+## Technik (verbindlich)
+- TypeScript, Cloudflare Workers + Hono (API)
+- D1 (DB), Queues (gedrosselter Versand), Workflows (Automationen mit Wartezeiten), Cron Triggers (nächtlicher CRM-Abgleich, tägliche Werbe-Statistiken), R2 (Bilder)
+- Admin: React + Vite, ausgeliefert über Workers Static Assets. Login über Cloudflare Access mit One-time PIN; JWT im Worker prüfen (`Cf-Access-Jwt-Assertion`).
+- Versand: Amazon SES v2, Region eu-central-1, signierte Requests mit aws4fetch. Bounces/Beschwerden über SNS-Webhook (Signatur prüfen).
+- Spamschutz öffentlicher Formulare: Cloudflare Turnstile
+- Tests: Vitest + Cloudflare-Workers-Integration (`@cloudflare/vitest-plugin`; der alte Name `@cloudflare/vitest-pool-workers` ist veraltet).
+- Wenn etwas nicht funktioniert oder veraltet ist: **erst den Nutzer fragen, dann abweichen.**
+
+## Gesamtplan
+1. Fundament: Projektgerüst, Datenbank, Login, SES-Anbindung, Abmeldung, Sperrliste
+2. Photovate-Sync: Adapter, Erstimport, Webhooks, nächtlicher Abgleich, Feld-Mapping
+3. Einwilligung & Lead-Eingang: DOI mit Protokoll; öffentlicher Formular-Endpunkt (Turnstile, Einwilligungs-Häkchen, CORS nur freigegebene Domains); Google-Ads-Lead-Webhook (google_key, lead_id-Dedupe, Test-Leads); Meta-Lead-Ads-Webhook (Signatur, Abruf per leadgen_id über Graph API, regelmäßiger Abgleich); Lead mit Quelle/Kampagne/Klick-ID (gclid/fbclid) speichern und – sofern API erlaubt – als Kontakt nach Photovate
+4. Newsletter: Drag-and-drop-Editor (MJML), Segmente, Testversand, Planung, Statistik
+5. Automationen: Auslöser (neuer Lead, Photovate-Projektstatus), Warten, Bedingungen, Aktionen
+6. Werbe-Cockpit: Kennzahlen aus Google Ads API / Meta Marketing API täglich; Steuerung (pausieren, Budget) nur nach Bestätigung; Aufträge als Conversions zurückmelden (Google Offline-Conversions, Meta CAPI)
+7. WhatsApp als weiterer Kanal
+
+**Stand:** Phase 1 in Arbeit (siehe Abschnitt „Status“ unten).
+
+## Datenmodell (D1, `apps/api/migrations`)
+Tabellen: contacts, consents, tags, contact_tags, segments, templates, campaigns, messages, events, automations, automation_runs, suppressions, sync_log, leads, ad_accounts, ad_campaign_stats.
+- IDs: ULID (TEXT). Zeitstempel: UTC, ISO-8601-Text (`2026-12-08T10:00:00.000Z`).
+- Kontakt-Status: `pending`, `subscribed`, `unsubscribed`, `bounced`, `complained`.
+- **Photovate-ID ist der fachliche Schlüssel** (nicht die E-Mail). `contacts.photovate_id` ist UNIQUE, aber nullable, solange ein Lead noch nicht nach Photovate übertragen wurde. Interne ULID ist Primärschlüssel.
+- Kanalneutral: `messages`, `suppressions`, `consents` haben `channel` (`email` | `whatsapp` | `sms`) und `address` (normalisiert: E-Mail lowercase, Telefon E.164).
+- `leads`: source, external_lead_id (UNIQUE je source), form_id, campaign_id, click_id + click_id_type (gclid/fbclid/…), raw_payload (JSON), contact_id, status.
+
+## Struktur
+```
+apps/api        Hono-Worker (API, Webhooks, öffentliche Seiten, liefert Admin-Assets aus)
+apps/admin      React + Vite (Build nach apps/admin/dist, wird vom Worker ausgeliefert)
+packages/shared Gemeinsame Typen und Interfaces (CrmAdapter, LeadSource, Kanal-Typen) + Fakes
+```
+Routen-Bereiche im Worker:
+- `/api/health` – öffentlich
+- `/api/admin/*` – nur mit gültigem Cloudflare-Access-JWT
+- `/webhooks/*` – öffentlich, eigene Signaturprüfung (SNS, später Google/Meta/Photovate)
+- `/u/*` – öffentliche Abmeldung (signiertes Token)
+
+## Regeln
+- **Keine Geheimnisse im Code/Repo.** Nur `wrangler secret put` bzw. `.dev.vars` (gitignored). Der Nutzer trägt sie selbst ein. `.dev.vars.example` enthält nur Namen.
+- **Vorher fragen**, bevor Cloud-Ressourcen angelegt, deployt, Konten geändert, Werbekampagnen verändert werden oder etwas Geld kostet.
+- **DSGVO:** Daten nur in EU-Regionen (D1/R2 mit EU-Jurisdiktion, SES eu-central-1). Newsletter nur an `subscribed`. **Ein Lead ist keine Newsletter-Einwilligung.** Vor jedem Versand Sperrliste prüfen.
+- Kleine, nachvollziehbare Git-Commits mit deutscher Beschreibung.
+
+## Befehle
+```bash
+pnpm install
+pnpm test          # alle Tests
+pnpm typecheck
+pnpm build         # Admin bauen
+pnpm dev:api       # wrangler dev (lokal, D1 lokal)
+```
+
+## Status
+- Phase 1: siehe README „Abnahme Phase 1“. Offen bis Klärung mit Nutzer: konkrete Domains (Platzhalter `example.de`), GitHub-Remote.

@@ -1,0 +1,13 @@
+{
+  "name": "pv-mail-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm --filter @pv/admin build",
+    "dev:api": "pnpm --filter @pv/api dev",
+    "dev:admin": "pnpm --filter @pv/admin dev",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
