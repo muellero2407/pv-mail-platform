@@ -1,8 +1,15 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
+  // wrangler.jsonc verweist auf ../admin/dist; in einem frischen Checkout gibt es das Verzeichnis noch nicht.
+  const assetsDir = path.join(import.meta.dirname, "../admin/dist");
+  if (!existsSync(assetsDir)) {
+    mkdirSync(assetsDir, { recursive: true });
+    writeFileSync(path.join(assetsDir, "index.html"), "<!doctype html><title>Admin nicht gebaut</title>");
+  }
   const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
   return {
     plugins: [
