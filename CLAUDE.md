@@ -68,7 +68,9 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 ## Status
 - **Phase 1: Code fertig, Tests grün.** Abnahme (echte Testmail mit DKIM, Bounce über SES-Mailbox-Simulator) steht aus – benötigt Cloud-Einrichtung durch den Nutzer bzw. nach Freigabe (README „Abnahme Phase 1“).
 - Repo: https://github.com/muellero2407/pv-mail-platform (privat, Branch `main`).
-- Offen: konkrete Domains (Platzhalter `example.de` in `apps/api/wrangler.jsonc`), D1-`database_id`, Cloudflare-API-Token bzw. Deploy durch den Nutzer.
+- **Domain: `mueller-systems.eu`** – liegt bei **DomainFactory** (Nameserver domaincontrol.com), E-Mail läuft über Google Workspace. **Weg 1 gewählt:** KEIN Nameserver-Umzug; Worker auf workers.dev, Access per Self-hosted-App + Bypass für `/u`, `/webhooks`, `/api/health`; SES-DNS-Einträge für `news.mueller-systems.eu` trägt der Nutzer bei DomainFactory ein. Weg 2 (Umzug, `admin.`/`go.`) evtl. später.
+- Nutzer ist kein Entwickler → Schritt für Schritt anleiten, keine lokalen Befehle voraussetzen. Claude in Chrome ist in dieser Cloud-Sitzung nicht verfügbar; Cloudflare-MCP-Login aus der Cloud-Sitzung klappte nicht.
+- Offen: Absendername, Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, AWS-Konto.
 
 ## Architektur-Entscheidungen (Phase 1)
 - Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).

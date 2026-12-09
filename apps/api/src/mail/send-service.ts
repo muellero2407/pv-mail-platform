@@ -94,6 +94,9 @@ export class SendService {
 
     const secret = this.env.UNSUBSCRIBE_SECRET;
     if (!secret) throw new Error("UNSUBSCRIBE_SECRET ist nicht gesetzt.");
+    if (!/^https:\/\//.test(this.env.PUBLIC_BASE_URL ?? "")) {
+      throw new Error("PUBLIC_BASE_URL ist nicht gesetzt (https://…); ohne sie gäbe es keinen gültigen Abmeldelink.");
+    }
     const unsubUrl = unsubscribeUrl(this.env.PUBLIC_BASE_URL, await createUnsubscribeToken(secret, messageId));
 
     try {

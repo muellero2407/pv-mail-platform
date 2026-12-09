@@ -16,20 +16,26 @@
     "run_worker_first": true
   },
 
-  // Zwei Hostnamen auf denselben Worker (nach Freigabe in README-Schritt anlegen):
-  //   admin.example.de → hinter Cloudflare Access (One-time PIN)
-  //   go.example.de    → öffentlich: Abmeldung, Webhooks, später Lead-Eingang
+  // Weg 1 (aktuell): ohne Domain-Umzug. Der Worker läuft unter
+  //   https://pv-mail-platform.<account-subdomain>.workers.dev
+  // Cloudflare Access schützt diesen Hostnamen; /u, /webhooks und /api/health sind per Bypass öffentlich
+  // (siehe README „Cloudflare Access für workers.dev“).
+  // Preview-URLs sind aus, damit keine ungeschützten Versionsadressen entstehen.
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // Weg 2 (später, nach Nameserver-Umzug zu Cloudflare): eigene Hostnamen
   // "routes": [
-  //   { "pattern": "admin.example.de", "custom_domain": true },
-  //   { "pattern": "go.example.de", "custom_domain": true }
+  //   { "pattern": "admin.mueller-systems.eu", "custom_domain": true },
+  //   { "pattern": "go.mueller-systems.eu", "custom_domain": true }
   // ],
 
   "vars": {
     "ENVIRONMENT": "production",
     "ACCESS_TEAM_DOMAIN": "",          // z. B. firma.cloudflareaccess.com
     "ACCESS_AUD": "",                  // Application Audience (AUD) Tag der Access-Anwendung
-    "PUBLIC_BASE_URL": "https://go.example.de",
-    "MAIL_FROM_ADDRESS": "newsletter@news.example.de",
+    "PUBLIC_BASE_URL": "",            // workers.dev-Adresse nach dem ersten Deploy eintragen
+    "MAIL_FROM_ADDRESS": "newsletter@news.mueller-systems.eu",
     "MAIL_FROM_NAME": "Beispiel Solar",
     "MAIL_REPLY_TO": "",
     "SES_REGION": "eu-central-1",

@@ -75,3 +75,12 @@ describe("SendService", () => {
     expect(row?.error).toContain("Throttling");
   });
 });
+
+describe("SendService – Konfiguration", () => {
+  it("verweigert den Versand ohne PUBLIC_BASE_URL, weil sonst kein gültiger Abmeldelink entsteht", async () => {
+    const provider = new RecordingMailProvider();
+    const svc = new SendService({ ...env, PUBLIC_BASE_URL: "" }, provider);
+    await expect(svc.sendEmail({ ...base, to: "cfg@example.test", kind: "test" })).rejects.toThrow(/PUBLIC_BASE_URL/);
+    expect(provider.sent).toHaveLength(0);
+  });
+});
