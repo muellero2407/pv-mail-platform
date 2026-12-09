@@ -1,10 +1,21 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
+import { SuppressionsPage } from "./SuppressionsPage";
+
+type Page = "start" | "sperrliste";
+const pageFromHash = (): Page => (window.location.hash === "#/sperrliste" ? "sperrliste" : "start");
 
 export function App() {
   const [me, setMe] = useState<Me["user"] | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [health, setHealth] = useState<string>("…");
+  const [page, setPage] = useState<Page>(pageFromHash);
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   useEffect(() => {
     api
@@ -34,19 +45,29 @@ export function App() {
     <>
       <header className="topbar">
         <strong>Mail-Plattform</strong>
+        <nav className="nav">
+          <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
+          <a href="#/sperrliste" className={page === "sperrliste" ? "active" : ""}>Sperrliste</a>
+        </nav>
         <span className="spacer" />
         <span className="muted">{me.email}</span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
       <main className="page">
-        <h1>Start</h1>
-        <div className="grid">
-          <section className="card">
-            <h2>Systemstatus</h2>
-            <p>API &amp; Datenbank: <strong>{health}</strong></p>
-          </section>
-          <TestMailCard defaultTo={me.email} />
-        </div>
+        {page === "sperrliste" ? (
+          <SuppressionsPage />
+        ) : (
+          <>
+            <h1>Start</h1>
+            <div className="grid">
+              <section className="card">
+                <h2>Systemstatus</h2>
+                <p>API &amp; Datenbank: <strong>{health}</strong></p>
+              </section>
+              <TestMailCard defaultTo={me.email} />
+            </div>
+          </>
+        )}
       </main>
     </>
   );

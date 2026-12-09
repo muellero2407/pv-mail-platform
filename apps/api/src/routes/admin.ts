@@ -3,11 +3,23 @@ import { isValidEmail } from "@pv/shared";
 import { SendService } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
+import { suppressionRoutes } from "./suppressions.js";
 
 export function adminRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
 
+  // CSRF-Schutz: Ändernde Admin-Anfragen nur als JSON. Browser können JSON nicht
+  // ohne CORS-Preflight an fremde Origins schicken (DELETE ebenso), und CORS ist hier nicht freigegeben.
+  app.use("*", async (c, next) => {
+    if (["POST", "PUT", "PATCH"].includes(c.req.method)) {
+      const type = c.req.header("content-type") ?? "";
+      if (!type.toLowerCase().startsWith("application/json")) return c.json({ error: "json_required" }, 415);
+    }
+    return next();
+  });
+
   app.get("/me", (c) => c.json({ user: c.get("user") }));
+  app.route("/suppressions", suppressionRoutes());
 
   app.post("/test-mail", async (c) => {
     const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });
