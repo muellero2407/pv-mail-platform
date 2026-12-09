@@ -84,6 +84,10 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - SNS-Abo HTTPS → https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses bestätigt. **Rohnachrichtenzustellung muss AUS sein** (sonst fehlt Signatur → Worker lehnt ab: „Feld Type fehlt“).
 - Workers fetch: `redirect: "error"` wirft in workerd → immer `"manual"` verwenden.
 - Noch zu prüfen durch Nutzer: alte D1 `pv-mail` löschen; Gerichtsbarkeit EU bei `pv-mail-eu` bestätigen.
+- **Photovate-API (geprüft 2026-12-09):** Es gibt zwei APIs. (1) „Photovate APIv2“ (`https://api.photovate.de/v0/clients/{clientID}`, Spez. `api.photovate.de/api-docs/openapi.yaml`): nur Kontakte auflisten/abrufen/anlegen, Deals/Angebote anlegen/abrufen; kein updated_at, keine Webhooks. (2) **„PV2 Supabase API“ (Beta)** – gewählt: PostgREST `https://wciphslhsvbebhtdedsz.supabase.co/rest/v1/<tabelle>`, Header `apikey: <Anon-Key, öffentlich in der Doku>` + `Authorization: Bearer <API-Token>` (Token ohne Ablauf, NICHT nur-lesen; Secret `PHOTOVATE_API_TOKEN` nur im Admin-Worker). Spez. `api.photovate.de/api-docs/pv2_supabase_api.yaml` ist **unvollständig** (z. B. fehlt `newsletter`) → Felder live prüfen, nichts raten.
+- Relevante Quellen: View `enhanced_contacts` (u. a. id, type customer|contact|representative, first_name, last_name, company_name, primary_email, all_emails, primary_phone, street, postal_code, city, country_code, tags, archive, **newsletter (bool)**, updated_at = timestamp OHNE Zeitzone), Tabellen `deals` (status_id, project_type_id, source_id, updated_at), `deal_statuses`, `sources`, `tags`, `notes`. Keine Webhooks → Polling. IBAN/Steuernr./Geburtsdatum NICHT abfragen.
+- Bestand 2026-12-09: 4.377 Kontakte (3.007 Personen, 1.370 Firmen), 2.715 mit E-Mail, 9 archiviert, **newsletter=true nur 2** (Haken praktisch ungenutzt; Abonnenten liegen in HubSpot/Hostinger Reach).
+- Netzwerk-Secret für `wciphslhsvbebhtdedsz.supabase.co` ist in der Cloud-Umgebung „Marketingplattform“ hinterlegt (Proxy injiziert Bearer) → Live-Abfragen nur lesend, Ausgaben ohne Personendaten.
 - Nächster Schritt: Phase 2 (Photovate) erst nach Rücksprache.
 
 ## Architektur-Entscheidungen (Phase 1)
