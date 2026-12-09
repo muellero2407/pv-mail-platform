@@ -1,4 +1,4 @@
-import { HUBSPOT_DOI_CONFIRMED, parseHubspotCsv, type HubspotParseResult, type HubspotRow } from "@pv/shared";
+import { HUBSPOT_DOI_CONFIRMED, HUBSPOT_MARKED_CONFIRMED, parseHubspotCsv, type HubspotParseResult, type HubspotRow } from "@pv/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { importApi, type ImportAction, type ImportHistoryItem, type ImportRowResult } from "./api";
 
@@ -8,8 +8,8 @@ const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyl
 
 /** Reihenfolge und Erklärung der Ergebnisse. */
 const ACTIONS: { action: ImportAction; label: string; help: string; cls: string }[] = [
-  { action: "subscribe_new", label: "Neu angelegt + angemeldet", help: "Double-Opt-in in HubSpot, noch nicht bei uns.", cls: "ok" },
-  { action: "subscribe_existing", label: "Vorhanden (z. B. aus Photovate) + angemeldet", help: "Double-Opt-in in HubSpot; Stammdaten aus Photovate bleiben.", cls: "ok" },
+  { action: "subscribe_new", label: "Neu angelegt + angemeldet", help: "Double-Opt-in in HubSpot (bzw. externer Nachweis), noch nicht bei uns.", cls: "ok" },
+  { action: "subscribe_existing", label: "Vorhanden (z. B. aus Photovate) + angemeldet", help: "Double-Opt-in in HubSpot (bzw. externer Nachweis); Stammdaten aus Photovate bleiben.", cls: "ok" },
   { action: "already_subscribed", label: "Bereits angemeldet", help: "Schon aus einem früheren Import übernommen – keine Änderung.", cls: "neutral" },
   { action: "unsubscribe", label: "Abgemeldet → Sperrliste", help: "In HubSpot abgemeldet oder Werbe-Mails abgelehnt.", cls: "warn" },
   { action: "bounce", label: "Unzustellbar → Sperrliste", help: "Hardbounce, Quarantäne oder ungültige Adresse in HubSpot.", cls: "warn" },
@@ -25,6 +25,14 @@ export function ImportPage() {
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<HubspotParseResult | null>(null);
   const [includeNoConsent, setIncludeNoConsent] = useState(false);
+  const [useExternal, setUseExternal] = useState(false);
+  const [evidence, setEvidence] = useState("");
+  const evidenceOk = !useExternal || evidence.trim().length >= 10;
+  const options = { includeNoConsent, externalEvidence: useExternal ? evidence.trim() : null };
+  const resetPreview = () => {
+    setResults([]);
+    setPhase("idle");
+  };
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState<ImportRowResult[]>([]);
@@ -79,7 +87,7 @@ export function ImportPage() {
     setError(null);
     setPhase("previewing");
     try {
-      await runChunks((rows) => importApi.preview(rows, includeNoConsent));
+      await runChunks((rows) => importApi.preview(rows, options));
       setPhase("previewed");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -91,7 +99,8 @@ export function ImportPage() {
     const subscribe = (counts.subscribe_new ?? 0) + (counts.subscribe_existing ?? 0);
     const ok = window.confirm(
       `Import jetzt ausführen?\n\n` +
-        `${num.format(subscribe)} Kontakte werden als angemeldet übernommen (mit Einwilligungs-Protokoll „HubSpot, Double-Opt-in“).\n` +
+        `${num.format(subscribe)} Kontakte werden als angemeldet übernommen (mit Einwilligungs-Protokoll).\n` +
+        (useExternal ? `Darunter Kontakte mit „${HUBSPOT_MARKED_CONFIRMED}“ – Nachweis: „${evidence.trim()}“.\n` : "") +
         `${num.format((counts.unsubscribe ?? 0) + (counts.bounce ?? 0))} Adressen kommen auf die Sperrliste.\n\n` +
         `Es werden keine E-Mails verschickt.`,
     );
@@ -100,7 +109,7 @@ export function ImportPage() {
     setPhase("importing");
     let importId: string | null = null;
     try {
-      importId = (await importApi.start(fileName, parsed!.rows.length, includeNoConsent)).importId;
+      importId = (await importApi.start(fileName, parsed!.rows.length, options)).importId;
       const id = importId;
       await runChunks((rows) => importApi.commit(id, rows));
       await importApi.finish(id);
@@ -132,7 +141,7 @@ export function ImportPage() {
       <h1>HubSpot-Import</h1>
       <p className="muted">
         Übernimmt Newsletter-Abonnenten aus einem HubSpot-Export. Angemeldet wird nur, wer in HubSpot selbst den
-        Bestätigungslink geklickt hat („{HUBSPOT_DOI_CONFIRMED}“). Die Datei wird in diesem Browser gelesen; an den Server gehen
+        Bestätigungslink geklickt hat („{HUBSPOT_DOI_CONFIRMED}“) – oder, wenn du es unten ankreuzt, wer mit „{HUBSPOT_MARKED_CONFIRMED}“ einen dokumentierten Nachweis außerhalb von HubSpot hat. Die Datei wird in diesem Browser gelesen; an den Server gehen
         nur die benötigten Felder.
       </p>
 
@@ -168,7 +177,13 @@ export function ImportPage() {
                   <tr key={status}>
                     <td>
                       {status}
-                      {status === HUBSPOT_DOI_CONFIRMED ? <span className="badge ok own">DOI-Nachweis</span> : <span className="badge neutral own">kein Nachweis</span>}
+                      {status === HUBSPOT_DOI_CONFIRMED ? (
+                        <span className="badge ok own">DOI-Nachweis</span>
+                      ) : status === HUBSPOT_MARKED_CONFIRMED && useExternal ? (
+                        <span className="badge ok own">Nachweis extern</span>
+                      ) : (
+                        <span className="badge neutral own">kein Nachweis</span>
+                      )}
                     </td>
                     <td>{num.format(n)}</td>
                   </tr>
@@ -184,11 +199,36 @@ export function ImportPage() {
         <section className="card">
           <h2>2. Vorschau</h2>
           <label className="check">
-            <input type="checkbox" checked={includeNoConsent} disabled={busy} onChange={(e) => { setIncludeNoConsent(e.target.checked); setResults([]); setPhase("idle"); }} />
+            <input type="checkbox" checked={useExternal} disabled={busy} onChange={(e) => { setUseExternal(e.target.checked); resetPreview(); }} />
+            <span>
+              Kontakte mit „{HUBSPOT_MARKED_CONFIRMED}“ ebenfalls anmelden – die Einwilligung ist durch einen Nachweis außerhalb von
+              HubSpot belegt
+            </span>
+          </label>
+          {useExternal && (
+            <div className="evidence">
+              <label htmlFor="evidence">Welcher Nachweis liegt vor und wo ist er abgelegt? (Pflicht, wird zu jeder Anmeldung gespeichert)</label>
+              <textarea
+                id="evidence"
+                rows={3}
+                maxLength={500}
+                disabled={busy}
+                placeholder="z. B. „Anmeldung über Newsletter-Formular der Website mit Häkchen, 2021–2024; Formulareinträge in HubSpot“"
+                value={evidence}
+                onChange={(e) => { setEvidence(e.target.value); resetPreview(); }}
+              />
+              <p className="hint">
+                Bitte nur ankreuzen, wenn ihr die Einwilligung für diese Kontakte im Streitfall vorlegen könnt (DSGVO Art. 7 Abs. 1).
+                Abmeldungen und Bounces aus HubSpot gehen weiterhin auf die Sperrliste.
+              </p>
+            </div>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={includeNoConsent} disabled={busy} onChange={(e) => { setIncludeNoConsent(e.target.checked); resetPreview(); }} />
             Kontakte ohne DOI-Nachweis trotzdem anlegen (ohne Einwilligung – sie erhalten keinen Newsletter)
           </label>
           <div className="row">
-            <button type="button" disabled={busy} onClick={() => void preview()}>
+            <button type="button" disabled={busy || !evidenceOk} onClick={() => void preview()}>
               {phase === "previewing" ? "Berechne …" : "Vorschau berechnen"}
             </button>
           </div>
@@ -232,10 +272,10 @@ export function ImportPage() {
           ) : (
             <>
               <p>
-                Es werden <strong>keine E-Mails verschickt</strong>. Jede Anmeldung wird mit Herkunft „HubSpot, Double-Opt-in“, deinem
-                Namen und den HubSpot-Angaben protokolliert. Ein erneuter Import derselben Datei legt nichts doppelt an.
+                Es werden <strong>keine E-Mails verschickt</strong>. Jede Anmeldung wird mit Herkunft HubSpot, Art des Nachweises
+                (Double-Opt-in bzw. dein externer Nachweis), deinem Namen und den HubSpot-Angaben protokolliert. Ein erneuter Import derselben Datei legt nichts doppelt an.
               </p>
-              <button type="button" disabled={busy} onClick={() => void runImport()}>
+              <button type="button" disabled={busy || !evidenceOk} onClick={() => void runImport()}>
                 {phase === "importing" ? "Importiere …" : "Jetzt importieren"}
               </button>
             </>
@@ -262,7 +302,10 @@ export function ImportPage() {
                 {history.map((h) => (
                   <tr key={h.id}>
                     <td className="nowrap">{dateFmt.format(new Date(h.started_at))}</td>
-                    <td className="small">{h.fileName ?? "–"}</td>
+                    <td className="small">
+                      {h.fileName ?? "–"}
+                      {h.externalEvidence && <div className="muted" title={h.externalEvidence}>mit externem Nachweis</div>}
+                    </td>
                     <td>
                       <span className={`badge ${h.status === "success" ? "ok" : h.status === "running" ? "neutral" : "warn"}`}>
                         {{ success: "erfolgreich", partial: "mit Fehlern", failed: "abgebrochen", running: "läuft" }[h.status]}

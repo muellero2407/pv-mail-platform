@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
-import { applyPlan, IMPORT_ACTIONS, planRows, sanitizeRows, type ImportAction, type PlannedRow } from "../import/hubspot.js";
+import { applyPlan, IMPORT_ACTIONS, planRows, sanitizeEvidence, sanitizeRows, type ImportAction, type PlannedRow } from "../import/hubspot.js";
 import type { AppEnv } from "../types.js";
 
 const SYSTEM = "hubspot";
@@ -27,15 +27,19 @@ export function importRoutes() {
   const app = new Hono<AppEnv>();
 
   app.post("/hubspot/preview", async (c) => {
-    const body = await c.req.json<{ rows?: unknown; includeNoConsent?: boolean }>().catch(() => ({}) as { rows?: unknown; includeNoConsent?: boolean });
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
     const rows = sanitizeRows(body.rows);
     if (!rows) return c.json({ error: "invalid_rows" }, 400);
-    const plan = await planRows(c.env.DB, rows, { includeNoConsent: body.includeNoConsent === true });
+    const opts = importOptions(body);
+    if ("error" in opts) return c.json(opts, 400);
+    const plan = await planRows(c.env.DB, rows, opts);
     return c.json({ results: summarize(plan), counts: countActions(plan) });
   });
 
   app.post("/hubspot/start", async (c) => {
-    const body = await c.req.json<{ fileName?: unknown; total?: unknown; includeNoConsent?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    const opts = importOptions(body);
+    if ("error" in opts) return c.json(opts, 400);
     const running = await c.env.DB.prepare(`SELECT id FROM sync_log WHERE system = ? AND status = 'running' LIMIT 1`).bind(SYSTEM).first<{ id: string }>();
     if (running) return c.json({ error: "import_running", importId: running.id }, 409);
 
@@ -44,7 +48,8 @@ export function importRoutes() {
     const meta = {
       fileName: typeof body.fileName === "string" ? body.fileName.slice(0, 200) : null,
       total: typeof body.total === "number" ? body.total : null,
-      includeNoConsent: body.includeNoConsent === true,
+      includeNoConsent: opts.includeNoConsent,
+      externalEvidence: opts.externalEvidence,
       counts: {} as Counts,
     };
     await c.env.DB.prepare(
@@ -63,10 +68,11 @@ export function importRoutes() {
     const rows = sanitizeRows(body.rows);
     if (!rows) return c.json({ error: "invalid_rows" }, 400);
 
-    const meta = JSON.parse(job.cursor ?? "{}") as { includeNoConsent?: boolean; counts?: Counts };
+    const meta = JSON.parse(job.cursor ?? "{}") as { includeNoConsent?: boolean; externalEvidence?: string | null; counts?: Counts };
     const now = new Date().toISOString();
-    const plan = await planRows(c.env.DB, rows, { includeNoConsent: meta.includeNoConsent === true });
-    const failed = await applyPlan(c.env.DB, plan, { importId: job.id, by: c.get("user").email, now });
+    const opts = { includeNoConsent: meta.includeNoConsent === true, externalEvidence: meta.externalEvidence ?? null };
+    const plan = await planRows(c.env.DB, rows, opts);
+    const failed = await applyPlan(c.env.DB, plan, { importId: job.id, by: c.get("user").email, now, externalEvidence: opts.externalEvidence });
 
     const counts = countActions(plan);
     const total: Counts = { ...(meta.counts ?? {}) };
@@ -109,13 +115,21 @@ export function importRoutes() {
       .all<ImportJob & Record<string, unknown>>();
     return c.json({
       items: res.results.map(({ cursor, ...r }) => {
-        const meta = JSON.parse(String(cursor ?? "{}")) as { fileName?: string; counts?: Counts };
-        return { ...r, fileName: meta.fileName ?? null, counts: meta.counts ?? {} };
+        const meta = JSON.parse(String(cursor ?? "{}")) as { fileName?: string; externalEvidence?: string | null; counts?: Counts };
+        return { ...r, fileName: meta.fileName ?? null, externalEvidence: meta.externalEvidence ?? null, counts: meta.counts ?? {} };
       }),
     });
   });
 
   return app;
+}
+
+/** Optionen aus dem Anfrage-Body; ein angeforderter, aber zu kurzer Nachweis ist ein Fehler. */
+function importOptions(body: Record<string, unknown>) {
+  const wantsExternal = body.externalEvidence !== undefined && body.externalEvidence !== null && body.externalEvidence !== "";
+  const externalEvidence = sanitizeEvidence(body.externalEvidence);
+  if (wantsExternal && !externalEvidence) return { error: "evidence_too_short" as const };
+  return { includeNoConsent: body.includeNoConsent === true, externalEvidence };
 }
 
 async function loadRunning(db: D1Database, importId: unknown): Promise<ImportJob | null> {

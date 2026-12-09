@@ -9,6 +9,8 @@ import { isValidEmail, normalizeEmail } from "./channels.js";
 
 /** HubSpot-Werte von „Marketing email confirmation status“. Nur USER_CLICKED ist ein DOI-Nachweis. */
 export const HUBSPOT_DOI_CONFIRMED = "User clicked confirmation";
+/** Nur in HubSpot als bestätigt markiert – zählt nur mit einem dokumentierten Nachweis außerhalb von HubSpot. */
+export const HUBSPOT_MARKED_CONFIRMED = "Customer marked confirmed";
 
 export interface HubspotRow {
   /** Zeilennummer in der Datei (1 = erste Datenzeile), für Rückmeldungen. */

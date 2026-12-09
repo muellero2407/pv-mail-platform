@@ -180,7 +180,14 @@ export interface ImportChunkResult {
   failed?: number;
 }
 
+export interface ImportOptions {
+  includeNoConsent: boolean;
+  /** Nachweis außerhalb von HubSpot → auch „Customer marked confirmed“ wird angemeldet. */
+  externalEvidence: string | null;
+}
+
 export interface ImportHistoryItem {
+  externalEvidence: string | null;
   id: string;
   status: "running" | "success" | "partial" | "failed";
   records_total: number;
@@ -193,12 +200,12 @@ export interface ImportHistoryItem {
 }
 
 export const importApi = {
-  preview: (rows: unknown[], includeNoConsent: boolean) =>
-    request<ImportChunkResult>("/api/admin/import/hubspot/preview", { method: "POST", body: JSON.stringify({ rows, includeNoConsent }) }),
-  start: (fileName: string, total: number, includeNoConsent: boolean) =>
+  preview: (rows: unknown[], opts: ImportOptions) =>
+    request<ImportChunkResult>("/api/admin/import/hubspot/preview", { method: "POST", body: JSON.stringify({ rows, ...opts }) }),
+  start: (fileName: string, total: number, opts: ImportOptions) =>
     request<{ importId: string }>("/api/admin/import/hubspot/start", {
       method: "POST",
-      body: JSON.stringify({ fileName, total, includeNoConsent }),
+      body: JSON.stringify({ fileName, total, ...opts }),
     }),
   commit: (importId: string, rows: unknown[]) =>
     request<ImportChunkResult>("/api/admin/import/hubspot/commit", { method: "POST", body: JSON.stringify({ importId, rows }) }),

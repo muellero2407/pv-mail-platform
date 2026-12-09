@@ -49,8 +49,8 @@ function row(line: number, email: string, partial: Partial<HubspotRow> = {}): Hu
 const contactBy = (email: string) =>
   env.DB.prepare(`SELECT * FROM contacts WHERE email = ?`).bind(email).first<Record<string, unknown>>();
 
-async function runImport(rows: HubspotRow[], includeNoConsent = false) {
-  const start = await post("start", { fileName: "test.csv", total: rows.length, includeNoConsent });
+async function runImport(rows: HubspotRow[], includeNoConsent = false, externalEvidence?: string) {
+  const start = await post("start", { fileName: "test.csv", total: rows.length, includeNoConsent, externalEvidence });
   expect(start.status).toBe(201);
   const { importId } = (await start.json()) as { importId: string };
   const commit = (await (await post("commit", { importId, rows })).json()) as { results: { line: number; action: string; note?: string }[]; failed: number };
@@ -115,7 +115,7 @@ describe("HubSpot-Import", () => {
     expect(cn).toMatchObject({ status: "subscribed", source: "hubspot", birth_date: "1955-10-22", phone: "+491701234567", photovate_id: null });
     const consent = await env.DB.prepare(`SELECT * FROM consents WHERE contact_id = ?`).bind(cn!.id).first<Record<string, unknown>>();
     expect(consent).toMatchObject({ channel: "email", purpose: "newsletter", action: "confirmed", method: "import", source: "hubspot" });
-    expect(JSON.parse(String(consent!.details))).toMatchObject({ importId: r.importId, hubspotId: "hs-1", confirmationStatus: DOI, importedBy: "team@example.test" });
+    expect(JSON.parse(String(consent!.details))).toMatchObject({ evidence: "hubspot_doi", importId: r.importId, hubspotId: "hs-1", confirmationStatus: DOI, importedBy: "team@example.test" });
 
     // Vorhanden: angemeldet, Photovate-Stammdaten bleiben
     expect(await contactBy(vorhanden)).toMatchObject({ status: "subscribed", last_name: "AusPhotovate", birth_date: "1960-01-01" });
@@ -149,6 +149,36 @@ describe("HubSpot-Import", () => {
     const c = await contactBy(markiert);
     expect(c).toMatchObject({ status: "none", source: "hubspot" });
     expect(await countRows("consents", "contact_id = ?", c!.id)).toBe(0);
+  });
+
+  it("meldet „Customer marked confirmed“ nur mit dokumentiertem externen Nachweis an", async () => {
+    const markiert = `extern-${uid()}@example.test`;
+    const leer = `leer-${uid()}@example.test`;
+    const optout = `extern-optout-${uid()}@example.test`;
+    const rows = [
+      row(1, markiert, { confirmationStatus: "Customer marked confirmed" }),
+      row(2, leer, { confirmationStatus: null }),
+      row(3, optout, { confirmationStatus: "Customer marked confirmed", optedOutMarketing: true }),
+    ];
+    // Zu kurzer Nachweis wird abgelehnt
+    expect((await post("start", { fileName: "x.csv", externalEvidence: "kurz" })).status).toBe(400);
+    expect((await post("preview", { rows, externalEvidence: "kurz" })).status).toBe(400);
+
+    const evidence = "Newsletter-Formular Website 2023 mit Häkchen, Einträge in HubSpot-Formularen";
+    const r = await runImport(rows, false, evidence);
+    expect(r.results.map((x) => x.action)).toEqual(["subscribe_new", "no_consent_skipped", "unsubscribe"]);
+
+    const c = await contactBy(markiert);
+    expect(c).toMatchObject({ status: "subscribed" });
+    const consent = await env.DB.prepare(`SELECT details FROM consents WHERE contact_id = ?`).bind(c!.id).first<{ details: string }>();
+    expect(JSON.parse(consent!.details)).toMatchObject({ evidence: "external", externalEvidence: evidence, confirmationStatus: "Customer marked confirmed" });
+    expect(await contactBy(leer)).toBeNull();
+    expect(await contactBy(optout)).toBeNull();
+
+    // Ohne Nachweis-Angabe bleibt es beim alten Verhalten
+    const ohne = `extern-ohne-${uid()}@example.test`;
+    const r2 = await runImport([row(1, ohne, { confirmationStatus: "Customer marked confirmed" })]);
+    expect(r2.results[0]!.action).toBe("no_consent_skipped");
   });
 
   it("erlaubt nur einen laufenden Import und prüft die Eingaben", async () => {

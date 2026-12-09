@@ -1,4 +1,4 @@
-import { HUBSPOT_DOI_CONFIRMED, isValidEmail, normalizeAddress, normalizeEmail, type HubspotRow } from "@pv/shared";
+import { HUBSPOT_DOI_CONFIRMED, HUBSPOT_MARKED_CONFIRMED, isValidEmail, normalizeAddress, normalizeEmail, type HubspotRow } from "@pv/shared";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
 import { addSuppressionStmt } from "../suppressions/repo.js";
@@ -8,7 +8,8 @@ import { addSuppressionStmt } from "../suppressions/repo.js";
  *   - Abgemeldet/Opt-out in HubSpot → Sperrliste „unsubscribe“ (hat Vorrang vor allem anderen).
  *   - Hardbounce/Quarantäne/ungültig → Sperrliste „hard_bounce“.
  *   - Nur „User clicked confirmation“ (echter Double-Opt-in) → angemeldet, mit Einwilligungs-Protokoll.
- *     „Customer marked confirmed“ ist KEIN Nachweis.
+ *     „Customer marked confirmed“ ist KEIN Nachweis – außer der Nutzer gibt beim Import einen Nachweis
+ *     außerhalb von HubSpot an (externalEvidence); dieser wird zu jeder Einwilligung gespeichert.
  *   - Bereits abgemeldete/gesperrte Kontakte bleiben gesperrt (unsere Daten sind neuer).
  *   - Verknüpfung nur über die Haupt-E-Mail. Stammdaten aus Photovate werden nicht überschrieben.
  *   - Ohne Nachweis: neue Kontakte nur, wenn ausdrücklich gewünscht (Status „none“).
@@ -34,11 +35,28 @@ export interface PlannedRow {
   /** Betroffene vorhandene Kontakte (gleiche Haupt-E-Mail). */
   contactIds: string[];
   note?: string;
+  /** Grundlage der Anmeldung (nur bei subscribe_*). */
+  evidence?: "hubspot_doi" | "external";
 }
 
 export interface ImportOptions {
   /** Kontakte ohne DOI-Nachweis trotzdem anlegen (Status „none“). */
   includeNoConsent: boolean;
+  /**
+   * Beschreibung eines Nachweises außerhalb von HubSpot (z. B. Formular mit Newsletter-Häkchen).
+   * Gesetzt → auch „Customer marked confirmed“ wird angemeldet.
+   */
+  externalEvidence?: string | null;
+}
+
+export const EVIDENCE_MIN = 10;
+export const EVIDENCE_MAX = 500;
+
+/** Prüft die Nachweis-Beschreibung; null = keine/ungültige Angabe. */
+export function sanitizeEvidence(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().replace(/\s+/g, " ");
+  return s.length >= EVIDENCE_MIN ? s.slice(0, EVIDENCE_MAX) : null;
 }
 
 export const MAX_ROWS_PER_REQUEST = 200;
@@ -133,14 +151,20 @@ export async function planRows(db: D1Database, rows: HubspotRow[], opts: ImportO
     if (row.unsubscribedAll || row.optedOutMarketing) return { row, action: "unsubscribe", contactIds };
     if (row.hardBounce || row.quarantined || row.invalidEmail) return { row, action: "bounce", contactIds };
 
-    if (row.confirmationStatus === HUBSPOT_DOI_CONFIRMED) {
+    const evidence =
+      row.confirmationStatus === HUBSPOT_DOI_CONFIRMED
+        ? ("hubspot_doi" as const)
+        : opts.externalEvidence && row.confirmationStatus === HUBSPOT_MARKED_CONFIRMED
+          ? ("external" as const)
+          : null;
+    if (evidence) {
       const supp = suppressed.get(row.email!);
       if (supp) return { row, action: "blocked", contactIds, note: `Sperrliste: ${supp}` };
       const locked = found.find((m) => ["unsubscribed", "bounced", "complained"].includes(m.status));
       if (locked) return { row, action: "blocked", contactIds, note: `Status: ${locked.status}` };
-      if (!found.length) return { row, action: "subscribe_new", contactIds };
+      if (!found.length) return { row, action: "subscribe_new", contactIds, evidence };
       const done = found.every((m) => m.status === "subscribed" && hubspotConsent.has(m.id));
-      return { row, action: done ? "already_subscribed" : "subscribe_existing", contactIds };
+      return { row, action: done ? "already_subscribed" : "subscribe_existing", contactIds, evidence };
     }
 
     if (found.length) return { row, action: "no_consent_existing", contactIds };
@@ -150,6 +174,7 @@ export async function planRows(db: D1Database, rows: HubspotRow[], opts: ImportO
 
 export interface ApplyContext {
   importId: string;
+  externalEvidence?: string | null;
   by: string;
   now: string;
 }
@@ -220,7 +245,7 @@ function statementsFor(db: D1Database, p: PlannedRow, ctx: ApplyContext): D1Prep
           .bind(id, email, phone ? normalizeAddress("sms", phone) || null : null, r.firstName, r.lastName, r.company, r.street,
             r.postalCode, r.city, r.birthDate, subscribe ? "subscribed" : "none", attrs, ctx.now, ctx.now),
       );
-      if (subscribe) stmts.push(...consentStatements(db, id, r, ctx));
+      if (subscribe) stmts.push(...consentStatements(db, id, r, ctx, p.evidence ?? "hubspot_doi"));
       else stmts.push(insertEventStmt(db, { type: "contact.imported", contactId: id, data: { source: "hubspot", importId: ctx.importId }, occurredAt: ctx.now }));
       break;
     }
@@ -233,7 +258,7 @@ function statementsFor(db: D1Database, p: PlannedRow, ctx: ApplyContext): D1Prep
                WHERE id = ? AND status IN ('none','pending','subscribed')`,
             )
             .bind(attrs, r.birthDate, ctx.now, id),
-          ...consentStatements(db, id, r, ctx),
+          ...consentStatements(db, id, r, ctx, p.evidence ?? "hubspot_doi"),
         );
       }
       break;
@@ -251,8 +276,16 @@ function statementsFor(db: D1Database, p: PlannedRow, ctx: ApplyContext): D1Prep
 }
 
 /** Einwilligungs-Protokoll (nur einmal je Kontakt) + Ereignis. */
-function consentStatements(db: D1Database, contactId: string, r: HubspotRow, ctx: ApplyContext): D1PreparedStatement[] {
+function consentStatements(
+  db: D1Database,
+  contactId: string,
+  r: HubspotRow,
+  ctx: ApplyContext,
+  evidence: "hubspot_doi" | "external",
+): D1PreparedStatement[] {
   const details = {
+    evidence,
+    ...(evidence === "external" ? { externalEvidence: ctx.externalEvidence ?? null } : {}),
     importId: ctx.importId,
     importedBy: ctx.by,
     hubspotId: r.hubspotId,
@@ -263,7 +296,10 @@ function consentStatements(db: D1Database, contactId: string, r: HubspotRow, ctx
     firstConversion: r.firstConversion,
     firstConversionDate: r.firstConversionDate,
     hubspotCreateDate: r.createDate,
-    note: "Double-Opt-in in HubSpot bestätigt („User clicked confirmation“); der Zeitpunkt der Bestätigung ist im Export nicht enthalten.",
+    note:
+      evidence === "hubspot_doi"
+        ? "Double-Opt-in in HubSpot bestätigt („User clicked confirmation“); der Zeitpunkt der Bestätigung ist im Export nicht enthalten."
+        : "In HubSpot nur als bestätigt markiert („Customer marked confirmed“); Einwilligung laut Nutzer durch Nachweis außerhalb von HubSpot belegt (siehe externalEvidence).",
   };
   return [
     db
@@ -278,7 +314,7 @@ function consentStatements(db: D1Database, contactId: string, r: HubspotRow, ctx
       type: "contact.subscribed",
       channel: "email",
       contactId,
-      data: { source: "hubspot_import", importId: ctx.importId },
+      data: { source: "hubspot_import", importId: ctx.importId, evidence },
       occurredAt: ctx.now,
     }),
   ];
