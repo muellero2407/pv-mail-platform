@@ -1,4 +1,4 @@
-import { HUBSPOT_DOI_CONFIRMED, HUBSPOT_MARKED_CONFIRMED, isValidEmail, normalizeAddress, normalizeEmail, type HubspotRow } from "@pv/shared";
+import { HUBSPOT_DOI_CONFIRMED, isValidEmail, normalizeAddress, normalizeEmail, type HubspotRow } from "@pv/shared";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
 import { addSuppressionStmt } from "../suppressions/repo.js";
@@ -8,8 +8,9 @@ import { addSuppressionStmt } from "../suppressions/repo.js";
  *   - Abgemeldet/Opt-out in HubSpot → Sperrliste „unsubscribe“ (hat Vorrang vor allem anderen).
  *   - Hardbounce/Quarantäne/ungültig → Sperrliste „hard_bounce“.
  *   - Nur „User clicked confirmation“ (echter Double-Opt-in) → angemeldet, mit Einwilligungs-Protokoll.
- *     „Customer marked confirmed“ ist KEIN Nachweis – außer der Nutzer gibt beim Import einen Nachweis
- *     außerhalb von HubSpot an (externalEvidence); dieser wird zu jeder Einwilligung gespeichert.
+ *     „Customer marked confirmed“ oder leer ist KEIN Nachweis – außer der Nutzer gibt beim Import einen Nachweis
+ *     außerhalb von HubSpot an (externalEvidence, Entscheidung des Nutzers 2026-12-09: dann alle übrigen
+ *     Kontakte der Datei); dieser wird zu jeder Einwilligung gespeichert.
  *   - Bereits abgemeldete/gesperrte Kontakte bleiben gesperrt (unsere Daten sind neuer).
  *   - Verknüpfung nur über die Haupt-E-Mail. Stammdaten aus Photovate werden nicht überschrieben.
  *   - Ohne Nachweis: neue Kontakte nur, wenn ausdrücklich gewünscht (Status „none“).
@@ -44,7 +45,7 @@ export interface ImportOptions {
   includeNoConsent: boolean;
   /**
    * Beschreibung eines Nachweises außerhalb von HubSpot (z. B. Formular mit Newsletter-Häkchen).
-   * Gesetzt → auch „Customer marked confirmed“ wird angemeldet.
+   * Gesetzt → alle Kontakte ohne HubSpot-DOI werden ebenfalls angemeldet (Sperren haben Vorrang).
    */
   externalEvidence?: string | null;
 }
@@ -154,7 +155,7 @@ export async function planRows(db: D1Database, rows: HubspotRow[], opts: ImportO
     const evidence =
       row.confirmationStatus === HUBSPOT_DOI_CONFIRMED
         ? ("hubspot_doi" as const)
-        : opts.externalEvidence && row.confirmationStatus === HUBSPOT_MARKED_CONFIRMED
+        : opts.externalEvidence
           ? ("external" as const)
           : null;
     if (evidence) {
@@ -299,7 +300,7 @@ function consentStatements(
     note:
       evidence === "hubspot_doi"
         ? "Double-Opt-in in HubSpot bestätigt („User clicked confirmation“); der Zeitpunkt der Bestätigung ist im Export nicht enthalten."
-        : "In HubSpot nur als bestätigt markiert („Customer marked confirmed“); Einwilligung laut Nutzer durch Nachweis außerhalb von HubSpot belegt (siehe externalEvidence).",
+        : "Kein Double-Opt-in in HubSpot (Status siehe confirmationStatus); Einwilligung laut Nutzer durch Nachweis außerhalb von HubSpot belegt (siehe externalEvidence).",
   };
   return [
     db

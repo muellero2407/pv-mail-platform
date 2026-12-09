@@ -151,7 +151,7 @@ describe("HubSpot-Import", () => {
     expect(await countRows("consents", "contact_id = ?", c!.id)).toBe(0);
   });
 
-  it("meldet „Customer marked confirmed“ nur mit dokumentiertem externen Nachweis an", async () => {
+  it("meldet Kontakte ohne HubSpot-DOI nur mit dokumentiertem externen Nachweis an – Sperren haben Vorrang", async () => {
     const markiert = `extern-${uid()}@example.test`;
     const leer = `leer-${uid()}@example.test`;
     const optout = `extern-optout-${uid()}@example.test`;
@@ -166,14 +166,15 @@ describe("HubSpot-Import", () => {
 
     const evidence = "Newsletter-Formular Website 2023 mit Häkchen, Einträge in HubSpot-Formularen";
     const r = await runImport(rows, false, evidence);
-    expect(r.results.map((x) => x.action)).toEqual(["subscribe_new", "no_consent_skipped", "unsubscribe"]);
+    expect(r.results.map((x) => x.action)).toEqual(["subscribe_new", "subscribe_new", "unsubscribe"]);
 
     const c = await contactBy(markiert);
     expect(c).toMatchObject({ status: "subscribed" });
     const consent = await env.DB.prepare(`SELECT details FROM consents WHERE contact_id = ?`).bind(c!.id).first<{ details: string }>();
     expect(JSON.parse(consent!.details)).toMatchObject({ evidence: "external", externalEvidence: evidence, confirmationStatus: "Customer marked confirmed" });
-    expect(await contactBy(leer)).toBeNull();
+    expect(await contactBy(leer)).toMatchObject({ status: "subscribed" });
     expect(await contactBy(optout)).toBeNull();
+    expect(await countRows("suppressions", "address = ? AND reason = 'unsubscribe'", optout)).toBe(1);
 
     // Ohne Nachweis-Angabe bleibt es beim alten Verhalten
     const ohne = `extern-ohne-${uid()}@example.test`;

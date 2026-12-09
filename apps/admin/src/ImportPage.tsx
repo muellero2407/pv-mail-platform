@@ -100,7 +100,7 @@ export function ImportPage() {
     const ok = window.confirm(
       `Import jetzt ausführen?\n\n` +
         `${num.format(subscribe)} Kontakte werden als angemeldet übernommen (mit Einwilligungs-Protokoll).\n` +
-        (useExternal ? `Darunter Kontakte mit „${HUBSPOT_MARKED_CONFIRMED}“ – Nachweis: „${evidence.trim()}“.\n` : "") +
+        (useExternal ? `Darunter alle Kontakte ohne Double-Opt-in in HubSpot – Nachweis: „${evidence.trim()}“.\n` : "") +
         `${num.format((counts.unsubscribe ?? 0) + (counts.bounce ?? 0))} Adressen kommen auf die Sperrliste.\n\n` +
         `Es werden keine E-Mails verschickt.`,
     );
@@ -141,7 +141,7 @@ export function ImportPage() {
       <h1>HubSpot-Import</h1>
       <p className="muted">
         Übernimmt Newsletter-Abonnenten aus einem HubSpot-Export. Angemeldet wird nur, wer in HubSpot selbst den
-        Bestätigungslink geklickt hat („{HUBSPOT_DOI_CONFIRMED}“) – oder, wenn du es unten ankreuzt, wer mit „{HUBSPOT_MARKED_CONFIRMED}“ einen dokumentierten Nachweis außerhalb von HubSpot hat. Die Datei wird in diesem Browser gelesen; an den Server gehen
+        Bestätigungslink geklickt hat („{HUBSPOT_DOI_CONFIRMED}“) – oder, wenn du es unten ankreuzt, alle übrigen Kontakte mit einem dokumentierten Nachweis außerhalb von HubSpot. Die Datei wird in diesem Browser gelesen; an den Server gehen
         nur die benötigten Felder.
       </p>
 
@@ -179,7 +179,7 @@ export function ImportPage() {
                       {status}
                       {status === HUBSPOT_DOI_CONFIRMED ? (
                         <span className="badge ok own">DOI-Nachweis</span>
-                      ) : status === HUBSPOT_MARKED_CONFIRMED && useExternal ? (
+                      ) : useExternal ? (
                         <span className="badge ok own">Nachweis extern</span>
                       ) : (
                         <span className="badge neutral own">kein Nachweis</span>
@@ -201,8 +201,9 @@ export function ImportPage() {
           <label className="check">
             <input type="checkbox" checked={useExternal} disabled={busy} onChange={(e) => { setUseExternal(e.target.checked); resetPreview(); }} />
             <span>
-              Kontakte mit „{HUBSPOT_MARKED_CONFIRMED}“ ebenfalls anmelden – die Einwilligung ist durch einen Nachweis außerhalb von
-              HubSpot belegt
+              Alle übrigen Kontakte der Datei ebenfalls anmelden („{HUBSPOT_MARKED_CONFIRMED}“ und ohne Status) – die
+              Einwilligung ist durch einen Nachweis außerhalb von HubSpot belegt. Gilt für alle auf einmal; Abmeldungen,
+              Bounces und die Sperrliste bleiben ausgenommen.
             </span>
           </label>
           {useExternal && (
