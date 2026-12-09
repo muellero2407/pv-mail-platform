@@ -16,6 +16,12 @@ export interface SendEmailInput {
   contactId?: string | null;
   campaignId?: string | null;
   automationRunId?: string | null;
+  /**
+   * Nur für Double-Opt-in-Mails: Sperrgründe, die diesen Versand nicht verhindern.
+   * Wer sich selbst neu anmeldet, darf die Bestätigungs-Mail erhalten, auch nach früherer Abmeldung.
+   * Hardbounces und Beschwerden sperren immer.
+   */
+  allowSuppressionReasons?: readonly ("unsubscribe" | "manual")[];
 }
 
 export type SendEmailOutcome =
@@ -72,7 +78,8 @@ export class SendService {
       .run();
 
     const suppression = await findSuppression(db, "email", address);
-    if (suppression) {
+    const allowed = (input.allowSuppressionReasons ?? []) as readonly string[];
+    if (suppression && !(input.kind === "transactional" && allowed.includes(suppression.reason))) {
       await this.markMessage(messageId, "suppressed", `suppressed:${suppression.reason}`);
       return { status: "suppressed", messageId, reason: suppression.reason };
     }

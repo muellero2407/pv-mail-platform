@@ -3,6 +3,7 @@ import type { JWTVerifyGetKey } from "jose";
 import type { Env } from "./env.js";
 import type { MailProvider } from "./mail/mail-provider.js";
 import type { CertFetcher } from "./sns/verify.js";
+import type { TurnstileVerifier } from "./doi/turnstile.js";
 
 export interface AccessUser {
   email: string;
@@ -22,4 +23,6 @@ export interface AppDeps {
   confirmSnsSubscription?: (subscribeUrl: string) => Promise<void>;
   /** CRM-Adapter statt Photovate (Tests). */
   crmAdapter?: (env: Env) => CrmAdapter;
+  /** Turnstile-Prüfung (Tests). */
+  verifyTurnstile?: TurnstileVerifier;
 }

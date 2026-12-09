@@ -217,7 +217,9 @@ npx wrangler secret put AWS_ACCESS_KEY_ID
 npx wrangler secret put AWS_SECRET_ACCESS_KEY
 npx wrangler secret put UNSUBSCRIBE_SECRET     # mind. 32 Zeichen, z. B.: openssl rand -base64 48
 ```
-> `UNSUBSCRIBE_SECRET` nicht wechseln: Bereits verschickte Abmeldelinks werden sonst ungültig.
+> `UNSUBSCRIBE_SECRET` nicht wechseln: Bereits verschickte Abmelde- und Bestätigungslinks werden sonst ungültig.
+
+Der öffentliche Worker (`--env public`) braucht `UNSUBSCRIBE_SECRET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (gleiche Werte) und `TURNSTILE_SECRET_KEY`.
 
 **Variablen** (nicht geheim, in `apps/api/wrangler.jsonc` unter `vars`):
 
@@ -232,6 +234,18 @@ npx wrangler secret put UNSUBSCRIBE_SECRET     # mind. 32 Zeichen, z. B.: openss
 | `SES_REGION` | `eu-north-1` | Nur EU-Regionen werden akzeptiert |
 | `SES_CONFIGURATION_SET` | `pv-mail-default` | Configuration Set mit SNS-Ereignissen |
 | `SNS_ALLOWED_TOPIC_ARNS` | `arn:aws:sns:eu-north-1:…:ses-events` | Erlaubte Topics (kommagetrennt) |
+| `FORM_ALLOWED_ORIGINS` | `https://example.de,https://www.example.de` | Websites, die das Anmeldeformular einbinden dürfen (CORS, iframe) |
+| `TURNSTILE_SITE_KEY` | `0x4AAA…` | Öffentlicher Turnstile-Schlüssel |
+| `PRIVACY_POLICY_URL` | `https://example.de/datenschutz` | Link unter dem Einwilligungstext |
+| `NEWSLETTER_CONSENT_TEXT` | – | optional: eigener Einwilligungstext (ersetzt den Standardtext vollständig; Version wird als Hash protokolliert) |
+
+## Newsletter-Anmeldeformular (Double-Opt-in)
+
+- Seite: `https://<public-worker>/f/newsletter` (Parameter `source=website`, `embed=1` für iframe).
+- Einbinden per iframe: `<iframe src="https://<public-worker>/f/newsletter?embed=1&source=website" style="width:100%;height:520px;border:0"></iframe>` – nur auf den Origins aus `FORM_ALLOWED_ORIGINS`.
+- Eigenes Formular: `POST /f/subscribe` (JSON: `email`, `firstName`, `lastName`, `consent: true`, `turnstileToken`, `source`, `pageUrl`, Honeypot `website` leer).
+- Ablauf: Kontakt → `pending`, Einwilligung `requested` (Text-Version, IP, User-Agent, Seite) → Bestätigungsmail → Link `/f/confirm/<token>` (7 Tage gültig, Bestätigen per Knopf) → `subscribed`, Einwilligung `confirmed`.
+- Höchstens 1 Bestätigungsmail je 10 Minuten und 5 je Tag pro Adresse. Gesperrte (Bounce/Beschwerde) bekommen keine Mail; eine frühere Abmeldung wird erst durch die Bestätigung aufgehoben.
 
 ## Deploy
 

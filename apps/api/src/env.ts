@@ -27,9 +27,19 @@ export interface Env {
   SYNC_PAGE_SIZE?: string;
   SYNC_STEPS_PER_TICK?: string;
 
+  /** Anmeldeformular (Double-Opt-in): erlaubte Website-Origins, kommagetrennt (https://www.example.de). */
+  FORM_ALLOWED_ORIGINS?: string;
+  /** Cloudflare Turnstile: öffentlicher Site-Key (kein Geheimnis). */
+  TURNSTILE_SITE_KEY?: string;
+  /** Link zur Datenschutzerklärung (im Formular und in der Bestätigungs-Mail). */
+  PRIVACY_POLICY_URL?: string;
+  /** Optional: eigener Einwilligungstext; sonst Standardtext aus src/doi/texts.ts. */
+  NEWSLETTER_CONSENT_TEXT?: string;
+
   // Secrets
   AWS_ACCESS_KEY_ID?: string;
   AWS_SECRET_ACCESS_KEY?: string;
   UNSUBSCRIBE_SECRET?: string;
   PHOTOVATE_API_TOKEN?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }

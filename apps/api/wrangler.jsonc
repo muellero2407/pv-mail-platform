@@ -62,7 +62,8 @@
   ],
 
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.
-  // Secret für diesen Worker: nur UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker).
+  // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),
+  // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular).
   "env": {
     "public": {
       "name": "pv-mail-public",
@@ -80,7 +81,14 @@
         "MAIL_REPLY_TO": "",
         "SES_REGION": "eu-north-1",
         "SES_CONFIGURATION_SET": "pv-mail-default",
-        "SNS_ALLOWED_TOPIC_ARNS": "arn:aws:sns:eu-north-1:453388807338:ses-events" // kommagetrennt
+        "SNS_ALLOWED_TOPIC_ARNS": "arn:aws:sns:eu-north-1:453388807338:ses-events", // kommagetrennt
+        // Newsletter-Anmeldeformular (/f/newsletter, /f/subscribe, /f/confirm):
+        // Websites, die das Formular einbinden bzw. per JavaScript senden dürfen (exakte Origins, kommagetrennt).
+        "FORM_ALLOWED_ORIGINS": "https://mueller-systems.eu,https://www.mueller-systems.eu",
+        // Turnstile-Site-Key ist öffentlich. Leer = Formular zeigt „noch nicht eingerichtet“.
+        "TURNSTILE_SITE_KEY": "",
+        // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
+        "PRIVACY_POLICY_URL": ""
       },
       "d1_databases": [
         {
