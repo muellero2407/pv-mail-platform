@@ -34,7 +34,7 @@
     "ENVIRONMENT": "production",
     "ACCESS_TEAM_DOMAIN": "",          // z. B. firma.cloudflareaccess.com
     "ACCESS_AUD": "",                  // Application Audience (AUD) Tag der Access-Anwendung
-    "PUBLIC_BASE_URL": "",            // workers.dev-Adresse nach dem ersten Deploy eintragen
+    "PUBLIC_BASE_URL": "https://pv-mail-platform.mueller-1ae.workers.dev",
     "MAIL_FROM_ADDRESS": "newsletter@news.mueller-systems.eu",
     "MAIL_FROM_NAME": "Müller Systems GmbH",
     "MAIL_REPLY_TO": "",
