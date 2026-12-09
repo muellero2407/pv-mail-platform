@@ -48,9 +48,9 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "pv-mail",
-      // Nach `wrangler d1 create pv-mail --jurisdiction eu` die ID hier eintragen.
-      "database_id": "1bc2fbac-57f9-4376-ac71-e91c82bbeec0",
+      "database_name": "pv-mail-eu",
+      // D1 mit Gerichtsbarkeit EU (im Dashboard angelegt).
+      "database_id": "2c37d521-d2e5-4f04-b0da-909b6d0d8842",
       "migrations_dir": "migrations"
     }
   ]

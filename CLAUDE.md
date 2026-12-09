@@ -74,7 +74,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - Absendername: „Müller Systems GmbH“ (MAIL_FROM_NAME, Umlaut wird RFC-2047-kodiert).
 - SNS-Topic: `arn:aws:sns:eu-north-1:453388807338:ses-events`, Configuration Set `pv-mail-default`.
 - IAM-Benutzer `pv-mail-worker` mit Access Key angelegt (Schlüssel nur beim Nutzer; kommt als Worker-Secret über das Cloudflare-Dashboard).
-- D1 `pv-mail`: database_id `1bc2fbac-57f9-4376-ac71-e91c82bbeec0`.
+- D1 `pv-mail-eu` (Gerichtsbarkeit EU): database_id `2c37d521-d2e5-4f04-b0da-909b6d0d8842`. Alte DB `pv-mail` (ohne Gerichtsbarkeit, nur leere Tabellen) wird gelöscht.
 - Deploy-Plan: Cloudflare Workers Builds (GitHub-Repo verbunden), Deploy-Befehl `pnpm run deploy:ci`; D1 legt der Nutzer im Dashboard an (EU).
 - Offen: Cloudflare-Account-ID, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
 
