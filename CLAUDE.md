@@ -73,7 +73,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - **Domain: `mueller-systems.eu`** – liegt bei **DomainFactory** (Nameserver domaincontrol.com), E-Mail läuft über Google Workspace. **Weg 1 gewählt:** KEIN Nameserver-Umzug; Worker auf workers.dev, Access per Self-hosted-App + Bypass für `/u`, `/webhooks`, `/api/health`; SES-DNS-Einträge für `news.mueller-systems.eu` trägt der Nutzer bei DomainFactory ein. Weg 2 (Umzug, `admin.`/`go.`) evtl. später.
 - Nutzer ist kein Entwickler → Schritt für Schritt anleiten, keine lokalen Befehle voraussetzen. Claude in Chrome ist in dieser Cloud-Sitzung nicht verfügbar; Cloudflare-MCP-Login aus der Cloud-Sitzung klappte nicht.
 - AWS: Konto existiert („neue AWS Experience“ mit Projekt, Region eu-north-1). **SES-Produktionszugang bereits gewährt** (50.000 Mails/24 h, 14/s, Tarif „Essentials“). DNS-Einträge (3× DKIM, MAIL FROM MX+TXT, DMARC) bei DomainFactory angelegt am 2026-12-09. AWS-Agenten-Toolkit bewusst NICHT eingerichtet – Nutzer wird per Konsole angeleitet (keine AWS-Credentials in der Cloud-Sitzung).
-- Absendername: „Müller Systems GmbH“ (MAIL_FROM_NAME, Umlaut wird RFC-2047-kodiert).
+- Absendername: „Müller systems GmbH“ (Schreibweise auf Wunsch des Nutzers 2026-12-09, kleines „s“) (MAIL_FROM_NAME, Umlaut wird RFC-2047-kodiert).
 - SNS-Topic: `arn:aws:sns:eu-north-1:453388807338:ses-events`, Configuration Set `pv-mail-default`.
 - IAM-Benutzer `pv-mail-worker` mit Access Key angelegt (Schlüssel nur beim Nutzer; kommt als Worker-Secret über das Cloudflare-Dashboard).
 - D1 `pv-mail-eu` (Gerichtsbarkeit EU): database_id `2c37d521-d2e5-4f04-b0da-909b6d0d8842`. Alte DB `pv-mail` (ohne Gerichtsbarkeit, nur leere Tabellen) wird gelöscht.
