@@ -99,21 +99,20 @@ pnpm --filter @pv/api db:migrate:remote
 In `apps/api/wrangler.jsonc` den Block `routes` einkommentieren und die Hostnamen anpassen. Die DNS-Einträge für Custom Domains legt Cloudflare beim Deploy selbst an.
 
 ### 5. Weg 1 (aktuell): Betrieb unter workers.dev ohne Domain-Umzug
-Die Domain `mueller-systems.eu` bleibt bei DomainFactory. Website und E-Mail (Google Workspace) bleiben unverändert.
-Der Worker läuft unter `https://pv-mail-platform.<account-subdomain>.workers.dev`. `preview_urls` ist aus.
+Die Domain `mueller-systems.eu` bleibt bei DomainFactory, Website und E-Mail (Google Workspace) bleiben unverändert.
+Derselbe Code läuft als **zwei Worker** mit derselben D1-Datenbank (`wrangler deploy` und `wrangler deploy --env public`):
 
-**Cloudflare Access für den workers.dev-Hostnamen** (nach dem ersten Deploy):
-1. Zero Trust → **Access → Applications → Add an application → Self-hosted**
-   - Name `Mail-Plattform`, Domain = workers.dev-Hostname **ohne Pfad**, Policy „Team“ (Allow, Emails), Login nur **One-time PIN**.
-2. Drei weitere Self-hosted-Anwendungen auf **demselben Hostnamen mit Pfad**, jeweils Policy-Action **Bypass**, Include **Everyone**:
-   - Pfad `u` (Abmeldung)
-   - Pfad `webhooks` (SNS)
-   - Pfad `api/health`
-   Spezifischere Pfade haben Vorrang vor der Hauptanwendung. So bleiben diese Endpunkte öffentlich, alles andere verlangt den Login.
-3. AUD-Tag der Hauptanwendung als `ACCESS_AUD` eintragen. Der Worker prüft das JWT zusätzlich selbst.
-4. `PUBLIC_BASE_URL` in `wrangler.jsonc` auf `https://pv-mail-platform.<account-subdomain>.workers.dev` setzen und erneut deployen.
+| Worker | Adresse | Schutz | Zweck |
+|---|---|---|---|
+| `pv-mail-platform` | `https://pv-mail-platform.mueller-1ae.workers.dev` | Cloudflare Access („Gesamter Traffic“, Richtlinie E-Mail-Domäne) | Admin-Oberfläche und Admin-API |
+| `pv-mail-public` | `https://pv-mail-public.mueller-1ae.workers.dev` | kein Access; `WORKER_ROLE=public` | nur `/u/*`, `/webhooks/*`, `/api/health` – alles andere 404 |
 
-> Falls die Oberfläche für workers.dev-Hostnamen keine pfadbezogenen Bypass-Anwendungen zulässt, muss Weg 2 (eigene Domain auf Cloudflare) gewählt werden.
+Grund: Access-Ziele vom Typ „Worker“ haben keine Pfade, ein Bypass nur für `/u` und `/webhooks` ist auf workers.dev nicht möglich.
+`PUBLIC_BASE_URL` (Abmeldelinks) und das SNS-Abo zeigen auf den öffentlichen Worker.
+
+Secrets:
+- `pv-mail-platform`: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `UNSUBSCRIBE_SECRET`
+- `pv-mail-public`: `UNSUBSCRIBE_SECRET` (**gleicher Wert** wie beim Admin-Worker)
 
 **DNS-Einträge bei DomainFactory** (DNS-Verwaltung → „Nameserver-Eintrag anlegen“). Im Feld *Hostname* wird nur der Teil **vor** `.mueller-systems.eu` eingetragen:
 

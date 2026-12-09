@@ -81,3 +81,21 @@ describe("Cloudflare-Access-Middleware", () => {
     expect(provider.sent.at(-1)?.text).toContain("https://go.example.test/u/");
   });
 });
+
+describe("Öffentlicher Worker (WORKER_ROLE=public)", () => {
+  const publicEnv = () => ({ ...env, WORKER_ROLE: "public" });
+
+  it("liefert nur Health, Abmeldung und Webhooks aus", async () => {
+    expect((await app().request("/api/health", {}, publicEnv())).status).toBe(200);
+    expect((await app().request("/u/quatsch", {}, publicEnv())).status).toBe(400);
+    expect((await app().request("/webhooks/ses", { method: "POST", body: "{}" }, publicEnv())).status).toBe(403);
+  });
+
+  it("sperrt Admin-API und Oberfläche – selbst mit gültigem JWT", async () => {
+    const headers = { "cf-access-jwt-assertion": await token() };
+    for (const path of ["/", "/index.html", "/api/admin/me", "/api/admin/test-mail", "/api/unknown", "/u", "/webhooks"]) {
+      const res = await app().request(path, { headers }, publicEnv());
+      expect(res.status, path).toBe(404);
+    }
+  });
+});

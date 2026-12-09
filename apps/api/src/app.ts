@@ -9,6 +9,16 @@ export function createApp(deps: AppDeps = {}) {
   const app = new Hono<AppEnv>();
   const requireAccess = accessAuth(deps.accessKeys);
 
+  // Öffentlicher Worker: nur Abmeldung, Webhooks und Health-Check. Admin-API und Oberfläche gibt es dort nicht.
+  app.use("*", async (c, next) => {
+    if (c.env.WORKER_ROLE === "public") {
+      const path = new URL(c.req.url).pathname;
+      const allowed = path === "/api/health" || path.startsWith("/u/") || path.startsWith("/webhooks/");
+      if (!allowed) return c.text("Not Found", 404);
+    }
+    return next();
+  });
+
   // Öffentlich
   app.get("/api/health", async (c) => {
     let db = "ok";

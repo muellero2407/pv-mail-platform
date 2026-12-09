@@ -79,10 +79,11 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - Worker live: https://pv-mail-platform.mueller-1ae.workers.dev (= PUBLIC_BASE_URL). Secrets setzt der Nutzer im Dashboard (Typ Geheimnis).
 - Zero Trust Free aktiv, Team-Domain `mueller-systems.cloudflareaccess.com`.
 - Access auf workers.dev aktiv (Umfang: gesamter Traffic, Richtlinie „E-Mail-Domäne“ mueller-systems.eu), AUD in wrangler.jsonc.
-- Offen: Bypass-Pfade /u, /webhooks, /api/health, SNS-Abo auf /webhooks/ses, Abnahme.
+- **Zwei Worker** (Access-Bypass per Pfad auf workers.dev nicht möglich): `pv-mail-platform` (Admin, Access) und `pv-mail-public` (`--env public`, WORKER_ROLE=public, nur /u, /webhooks, /api/health). PUBLIC_BASE_URL = https://pv-mail-public.mueller-1ae.workers.dev. Public-Worker braucht Secret UNSUBSCRIBE_SECRET (gleicher Wert).
+- Offen: Secret beim Public-Worker, SNS-Abo auf https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses, Abnahme.
 
 ## Architektur-Entscheidungen (Phase 1)
-- Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).
+- Ein Code für zwei Worker (Admin mit Access, Public mit WORKER_ROLE=public); `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Bei Weg 2 später zwei Hostnamen `admin.`/`go.`.
 - Access-JWT: `jose` mit Remote-JWKS, `iss`/`aud`/`exp`/RS256; fail closed ohne Konfiguration. Dev-Bypass nur bei `ENVIRONMENT=development` + localhost.
 - Versand immer über `SendService` (apps/api/src/mail/send-service.ts): Nachricht protokollieren → Sperrliste → bei `campaign`/`automation` Status `subscribed` erzwingen → List-Unsubscribe-Header → Provider.
 - `MailProvider`-Interface; SES v2 `SendEmail` (Simple + `Headers`) via aws4fetch, nur EU-Regionen.

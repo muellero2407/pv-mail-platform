@@ -3,6 +3,8 @@ export interface Env {
   ASSETS: Fetcher;
 
   ENVIRONMENT: string;
+  /** "admin" (hinter Cloudflare Access) oder "public" (nur /u, /webhooks, /api/health). */
+  WORKER_ROLE?: string;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   /** Nur bei ENVIRONMENT=development wirksam: lokaler Login ohne Access. */
