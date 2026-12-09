@@ -77,7 +77,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - D1 `pv-mail-eu` (Gerichtsbarkeit EU): database_id `2c37d521-d2e5-4f04-b0da-909b6d0d8842`. Alte DB `pv-mail` (ohne Gerichtsbarkeit, nur leere Tabellen) wird gelöscht.
 - Deploy-Plan: Cloudflare Workers Builds (GitHub-Repo verbunden), Deploy-Befehl `pnpm run deploy:ci`; D1 legt der Nutzer im Dashboard an (EU).
 - Worker live: https://pv-mail-platform.mueller-1ae.workers.dev (= PUBLIC_BASE_URL). Secrets setzt der Nutzer im Dashboard (Typ Geheimnis).
-- Zero Trust Free aktiv, Team-Domain `fancy-dust-f312.cloudflareaccess.com`.
+- Zero Trust Free aktiv, Team-Domain `mueller-systems.cloudflareaccess.com`.
 - Offen: Access-App (AUD, Policy, Bypass-Pfade), SNS-Abo auf /webhooks/ses, Abnahme.
 
 ## Architektur-Entscheidungen (Phase 1)
