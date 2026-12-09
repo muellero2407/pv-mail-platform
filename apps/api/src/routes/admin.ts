@@ -3,6 +3,7 @@ import { isValidEmail } from "@pv/shared";
 import { SendService } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
+import { crmRoutes } from "./crm.js";
 import { suppressionRoutes } from "./suppressions.js";
 
 export function adminRoutes(deps: AppDeps) {
@@ -20,6 +21,7 @@ export function adminRoutes(deps: AppDeps) {
 
   app.get("/me", (c) => c.json({ user: c.get("user") }));
   app.route("/suppressions", suppressionRoutes());
+  app.route("/crm", crmRoutes(deps));
 
   app.post("/test-mail", async (c) => {
     const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });

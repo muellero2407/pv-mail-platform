@@ -66,3 +66,89 @@ export const api = {
   releaseSuppression: (id: string) =>
     request<{ ok: true }>(`/api/admin/suppressions/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
+
+// ---------------------------------------------------------------------------
+// Photovate
+// ---------------------------------------------------------------------------
+
+export interface SyncJob {
+  id: string;
+  kind: "full" | "incremental";
+  status: "running" | "success" | "partial" | "failed";
+  stage: "lookups" | "contacts" | "deals" | "finalize" | null;
+  records_total: number;
+  records_ok: number;
+  records_failed: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+  triggered_by: string | null;
+}
+
+export interface CrmStatus {
+  configured: boolean;
+  jobs: SyncJob[];
+  lastFullTotal: number | null;
+  stats: {
+    contacts: number;
+    withEmail: number;
+    archived: number;
+    deleted: number;
+    newsletterFlag: number;
+    subscribed: number;
+    deals: number;
+  } | null;
+  lookups: { kind: "deal_status" | "source" | "tag" | "project_type"; id: string; name: string; deals: number | null }[];
+}
+
+export interface CrmContactRow {
+  id: string;
+  photovate_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  postal_code: string | null;
+  city: string | null;
+  status: string;
+  crm_newsletter_flag: number;
+  crm_archived: number;
+  crm_deleted_at: string | null;
+  crm_updated_at: string | null;
+}
+
+export type CrmTestResult =
+  | { ok: true; ms: number; counts: { dealStatuses: number; sources: number; tags: number; projectTypes: number } }
+  | { ok: false; ms?: number; error: string };
+
+export interface SyncStepResult {
+  jobId: string | null;
+  action: "idle" | "started" | "continued" | "locked";
+  status: string | null;
+}
+
+export const crmApi = {
+  status: () => request<CrmStatus>("/api/admin/crm/status"),
+  test: () => requestRaw<CrmTestResult>("/api/admin/crm/test", { method: "POST", body: "{}" }),
+  startSync: (kind: "full" | "incremental") =>
+    request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
+  step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
+  contacts: (params: { q?: string; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.offset) qs.set("offset", String(params.offset));
+    return request<{ items: CrmContactRow[]; total: number }>(`/api/admin/crm/contacts?${qs}`);
+  },
+};
+
+/** Wie request, aber liefert den Antwortinhalt auch bei Fehlerstatus (z. B. Verbindungstest). */
+async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (res.status === 401) throw new ApiError(401, "Nicht angemeldet");
+  return (await res.json()) as T;
+}

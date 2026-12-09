@@ -72,7 +72,7 @@ const BATCH_CHUNK = 50;
 export class CrmSync {
   private readonly pageSize: number;
   private readonly maxSteps: number;
-  private readonly system: string;
+  readonly system: string;
   private readonly now: () => Date;
 
   constructor(
@@ -98,6 +98,16 @@ export class CrmSync {
     if (!kind) return { jobId: null, kind: null, action: "idle", steps: 0, status: null };
     const jobId = await this.startJob(kind, triggeredBy);
     return this.continueJob(jobId, "started");
+  }
+
+  /** Setzt nur einen laufenden Job fort (Admin-Seite „Jetzt abgleichen“), startet nie selbst einen neuen. */
+  async continueRunning(): Promise<TickResult> {
+    const running = await this.db
+      .prepare(`SELECT id FROM sync_log WHERE system = ? AND status = 'running' ORDER BY started_at LIMIT 1`)
+      .bind(this.system)
+      .first<{ id: string }>();
+    if (!running) return { jobId: null, kind: null, action: "idle", steps: 0, status: null };
+    return this.continueJob(running.id, "continued");
   }
 
   /** Startet einen Lauf (z. B. „Jetzt abgleichen“ im Admin). Läuft schon einer, wird dessen ID geliefert. */

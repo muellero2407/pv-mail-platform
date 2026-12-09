@@ -49,9 +49,9 @@ export function suppressionRoutes() {
     const where: string[] = [];
     const binds: unknown[] = [];
     if (q) {
-      // LIKE-Sonderzeichen maskieren, damit „_“ in Adressen nicht als Platzhalter wirkt.
-      where.push(`address LIKE ? ESCAPE '\\'`);
-      binds.push(`%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+      // instr statt LIKE: D1 begrenzt LIKE-Muster auf 50 Bytes; „_“ und „%“ gelten so wörtlich.
+      where.push(`instr(address, ?) > 0`);
+      binds.push(q);
     }
     if (reason) {
       if (!(REASONS as readonly string[]).includes(reason)) return c.json({ error: "invalid_reason" }, 400);

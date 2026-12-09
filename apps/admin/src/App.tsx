@@ -1,9 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
+import { PhotovatePage } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-type Page = "start" | "sperrliste";
-const pageFromHash = (): Page => (window.location.hash === "#/sperrliste" ? "sperrliste" : "start");
+type Page = "start" | "sperrliste" | "photovate";
+const pageFromHash = (): Page => {
+  switch (window.location.hash) {
+    case "#/sperrliste":
+      return "sperrliste";
+    case "#/photovate":
+      return "photovate";
+    default:
+      return "start";
+  }
+};
 
 export function App() {
   const [me, setMe] = useState<Me["user"] | null>(null);
@@ -47,6 +57,7 @@ export function App() {
         <strong>Mail-Plattform</strong>
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
+          <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
           <a href="#/sperrliste" className={page === "sperrliste" ? "active" : ""}>Sperrliste</a>
         </nav>
         <span className="spacer" />
@@ -56,6 +67,8 @@ export function App() {
       <main className="page">
         {page === "sperrliste" ? (
           <SuppressionsPage />
+        ) : page === "photovate" ? (
+          <PhotovatePage />
         ) : (
           <>
             <h1>Start</h1>

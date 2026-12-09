@@ -1,3 +1,4 @@
+import type { CrmAdapter } from "@pv/shared";
 import type { JWTVerifyGetKey } from "jose";
 import type { Env } from "./env.js";
 import type { MailProvider } from "./mail/mail-provider.js";
@@ -19,4 +20,6 @@ export interface AppDeps {
   mailProvider?: (env: Env) => MailProvider;
   fetchSnsCert?: CertFetcher;
   confirmSnsSubscription?: (subscribeUrl: string) => Promise<void>;
+  /** CRM-Adapter statt Photovate (Tests). */
+  crmAdapter?: (env: Env) => CrmAdapter;
 }

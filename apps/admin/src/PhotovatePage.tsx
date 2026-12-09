@@ -1,0 +1,393 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { crmApi, type CrmContactRow, type CrmStatus, type CrmTestResult, type SyncJob } from "./api";
+
+const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin" });
+const num = new Intl.NumberFormat("de-DE");
+const fmtDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
+
+const KIND_LABEL: Record<SyncJob["kind"], string> = { full: "Vollabgleich", incremental: "Änderungsabgleich" };
+const STATUS_LABEL: Record<SyncJob["status"], [string, string]> = {
+  running: ["läuft", "neutral"],
+  success: ["erfolgreich", "ok"],
+  partial: ["mit Fehlern", "warn"],
+  failed: ["abgebrochen", "error"],
+};
+const STAGE_LABEL: Record<string, string> = {
+  lookups: "Listen (Status, Quellen …)",
+  contacts: "Kontakte",
+  deals: "Projekte",
+  finalize: "Abschluss",
+};
+const CONTACT_STATUS: Record<string, string> = {
+  none: "keine Einwilligung",
+  pending: "DOI ausstehend",
+  subscribed: "angemeldet",
+  unsubscribed: "abgemeldet",
+  bounced: "unzustellbar",
+  complained: "Beschwerde",
+};
+const LOOKUP_LABEL: Record<CrmStatus["lookups"][number]["kind"], string> = {
+  deal_status: "Projektstatus",
+  source: "Quellen",
+  project_type: "Projektarten",
+  tag: "Tags",
+};
+
+function triggeredBy(v: string | null): string {
+  if (!v) return "–";
+  if (v === "cron") return "Zeitplan";
+  return v.startsWith("admin:") ? v.slice(6) : v;
+}
+
+export function PhotovatePage() {
+  const [status, setStatus] = useState<CrmStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState<CrmTestResult | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setStatus(await crmApi.status());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const running = status?.jobs.find((j) => j.status === "running") ?? null;
+
+  // Solange ein Lauf läuft und die Seite offen ist: Etappe für Etappe weitertreiben.
+  const runningId = running?.id ?? null;
+  const stopRef = useRef(false);
+  useEffect(() => {
+    if (!runningId) return;
+    stopRef.current = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      if (stopRef.current) return;
+      try {
+        await crmApi.step();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      await load();
+      if (!stopRef.current) timer = setTimeout(() => void loop(), 1500);
+    };
+    timer = setTimeout(() => void loop(), 500);
+    return () => {
+      stopRef.current = true;
+      clearTimeout(timer);
+    };
+  }, [runningId, load]);
+
+  async function start(kind: "full" | "incremental") {
+    setBusy(true);
+    setError(null);
+    try {
+      await crmApi.startSync(kind);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runTest() {
+    setTest(null);
+    setBusy(true);
+    try {
+      setTest(await crmApi.test());
+    } catch (e) {
+      setTest({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!status) {
+    return (
+      <>
+        <h1>Photovate</h1>
+        {error ? <p className="msg error">Fehler: {error}</p> : <p>Lade …</p>}
+      </>
+    );
+  }
+
+  if (!status.configured) {
+    return (
+      <>
+        <h1>Photovate</h1>
+        <section className="card">
+          <p className="msg warn">
+            Der Photovate-Zugang ist nicht eingerichtet. Bitte beim Worker <code>pv-mail-platform</code> das Geheimnis{" "}
+            <code>PHOTOVATE_API_TOKEN</code> eintragen.
+          </p>
+        </section>
+      </>
+    );
+  }
+
+  const last = status.jobs[0] ?? null;
+  const s = status.stats!;
+
+  return (
+    <>
+      <h1>Photovate</h1>
+      <p className="muted">
+        Kontakte und Projekte werden aus Photovate übernommen – nur lesend. Der Einwilligungs-Status wird dabei nie
+        verändert: neue Kontakte erhalten „keine Einwilligung“.
+      </p>
+
+      <section className="card">
+        <h2>Abgleich</h2>
+        {running ? (
+          <RunningBox job={running} lastFullTotal={status.lastFullTotal} />
+        ) : last ? (
+          <p>
+            Letzter Lauf: <strong>{KIND_LABEL[last.kind]}</strong> am {fmtDate(last.started_at)} –{" "}
+            <span className={`badge ${STATUS_LABEL[last.status][1]}`}>{STATUS_LABEL[last.status][0]}</span>
+          </p>
+        ) : (
+          <p>Noch kein Abgleich gelaufen.</p>
+        )}
+        <div className="row wrap">
+          <button type="button" disabled={busy || !!running} onClick={() => void start("full")}>
+            Jetzt abgleichen
+          </button>
+          <button type="button" className="secondary" disabled={busy || !!running} onClick={() => void start("incremental")}>
+            Nur Änderungen
+          </button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void runTest()}>
+            Verbindung testen
+          </button>
+        </div>
+        <p className="hint">
+          Automatisch: alle 15 Minuten die Änderungen, nachts zwischen 1 und 5 Uhr ein Vollabgleich. Solange diese Seite bei
+          einem laufenden Abgleich geöffnet ist, geht es schneller.
+        </p>
+        {test &&
+          (test.ok ? (
+            <p className="msg ok">
+              Verbindung OK ({test.ms} ms): {test.counts.dealStatuses} Projektstatus, {test.counts.sources} Quellen,{" "}
+              {test.counts.tags} Tags, {test.counts.projectTypes} Projektarten.
+            </p>
+          ) : (
+            <p className="msg error">Verbindung fehlgeschlagen: {test.error}</p>
+          ))}
+        {error && <p className="msg error">Fehler: {error}</p>}
+      </section>
+
+      <section className="card">
+        <h2>Bestand</h2>
+        <div className="stats">
+          <Stat label="Kontakte aus Photovate" value={s.contacts} />
+          <Stat label="davon mit E-Mail" value={s.withEmail} />
+          <Stat label="Projekte" value={s.deals} />
+          <Stat label="Haken „Newsletter“ in Photovate" value={s.newsletterFlag} hint="keine Einwilligung" />
+          <Stat label="angemeldet (Newsletter)" value={s.subscribed} />
+          <Stat label="archiviert" value={s.archived} />
+          <Stat label="in Photovate gelöscht" value={s.deleted} />
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Protokoll</h2>
+        {status.jobs.length === 0 ? (
+          <p className="muted">Noch keine Einträge.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Start</th>
+                  <th>Art</th>
+                  <th>Status</th>
+                  <th>Datensätze</th>
+                  <th>Fehler</th>
+                  <th>Ausgelöst von</th>
+                </tr>
+              </thead>
+              <tbody>
+                {status.jobs.map((j) => (
+                  <tr key={j.id}>
+                    <td className="nowrap">{fmtDate(j.started_at)}</td>
+                    <td>{KIND_LABEL[j.kind] ?? j.kind}</td>
+                    <td>
+                      <span className={`badge ${STATUS_LABEL[j.status]?.[1] ?? "neutral"}`}>{STATUS_LABEL[j.status]?.[0] ?? j.status}</span>
+                    </td>
+                    <td className="nowrap">
+                      {num.format(j.records_ok)}
+                      {j.records_failed > 0 && <span className="muted"> / {num.format(j.records_failed)} fehlerhaft</span>}
+                    </td>
+                    <td className="small">{j.error ?? ""}</td>
+                    <td className="small muted">{triggeredBy(j.triggered_by)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <LookupsCard lookups={status.lookups} />
+      <ContactsCard refreshKey={last?.finished_at ?? ""} />
+    </>
+  );
+}
+
+function RunningBox({ job, lastFullTotal }: { job: SyncJob; lastFullTotal: number | null }) {
+  const pct = job.kind === "full" && lastFullTotal ? Math.min(99, Math.round((job.records_total / lastFullTotal) * 100)) : null;
+  return (
+    <div className="msg neutral-box">
+      <p>
+        <strong>{KIND_LABEL[job.kind]} läuft</strong> seit {fmtDate(job.started_at)} – Schritt:{" "}
+        {STAGE_LABEL[job.stage ?? ""] ?? "…"}, bisher {num.format(job.records_ok)} Datensätze
+        {pct !== null && ` (ca. ${pct} %)`}.
+      </p>
+      {pct !== null && (
+        <div className="progress">
+          <div style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {job.error && <p className="small">Letzter Fehler (wird wiederholt): {job.error}</p>}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <div className="stat">
+      <div className="stat-value">{num.format(value)}</div>
+      <div className="stat-label">{label}</div>
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+function LookupsCard({ lookups }: { lookups: CrmStatus["lookups"] }) {
+  if (lookups.length === 0) return null;
+  const groups = (["deal_status", "project_type", "source", "tag"] as const).map((kind) => ({
+    kind,
+    items: lookups.filter((l) => l.kind === kind),
+  }));
+  return (
+    <section className="card">
+      <h2>Listen aus Photovate</h2>
+      <div className="grid">
+        {groups
+          .filter((g) => g.items.length > 0)
+          .map((g) => (
+            <div key={g.kind}>
+              <h3 className="small">{LOOKUP_LABEL[g.kind]}</h3>
+              <ul className="plain">
+                {g.items.map((l) => (
+                  <li key={l.id}>
+                    {l.name}
+                    {l.deals !== null && <span className="muted"> · {num.format(l.deals)} Projekte</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </div>
+    </section>
+  );
+}
+
+function ContactsCard({ refreshKey }: { refreshKey: string }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<CrmContactRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (offset = 0) => {
+      setLoading(true);
+      try {
+        const res = await crmApi.contacts({ q: q.trim(), offset });
+        setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
+        setTotal(res.total);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [q],
+  );
+
+  useEffect(() => {
+    const t = setTimeout(() => void load(0), 250);
+    return () => clearTimeout(t);
+  }, [load, refreshKey]);
+
+  return (
+    <section className="card">
+      <h2>Kontakte (nur lesen)</h2>
+      <div className="row filters">
+        <input type="search" placeholder="Name, Firma, E-Mail oder Ort suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kontakte suchen" />
+      </div>
+      {error && <p className="msg error">Fehler: {error}</p>}
+      <p className="hint">{loading ? "Lade …" : `${num.format(total)} ${total === 1 ? "Kontakt" : "Kontakte"}`}</p>
+      {items.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name / Firma</th>
+                <th>E-Mail</th>
+                <th>Ort</th>
+                <th>Newsletter</th>
+                <th>In Photovate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((c) => {
+                const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      {name || c.company || <span className="muted">–</span>}
+                      {name && c.company && <div className="small muted">{c.company}</div>}
+                    </td>
+                    <td className="address">{c.email ?? <span className="muted">–</span>}</td>
+                    <td className="nowrap">{[c.postal_code, c.city].filter(Boolean).join(" ") || "–"}</td>
+                    <td className="nowrap">
+                      <span className={`badge ${c.status === "subscribed" ? "ok" : "neutral"}`}>{CONTACT_STATUS[c.status] ?? c.status}</span>
+                      {c.crm_newsletter_flag === 1 && (
+                        <div className="small muted" title="Haken in Photovate – ersetzt keine nachgewiesene Einwilligung">
+                          Haken in Photovate
+                        </div>
+                      )}
+                    </td>
+                    <td className="small nowrap">
+                      {c.crm_deleted_at ? (
+                        <span className="badge warn">gelöscht</span>
+                      ) : c.crm_archived ? (
+                        <span className="badge neutral">archiviert</span>
+                      ) : (
+                        <span className="muted">geändert {fmtDate(c.crm_updated_at)}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {items.length < total && !loading && (
+        <button type="button" className="secondary" onClick={() => void load(items.length)}>
+          Weitere laden
+        </button>
+      )}
+    </section>
+  );
+}
