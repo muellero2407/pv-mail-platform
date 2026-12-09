@@ -71,7 +71,8 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - **Domain: `mueller-systems.eu`** – liegt bei **DomainFactory** (Nameserver domaincontrol.com), E-Mail läuft über Google Workspace. **Weg 1 gewählt:** KEIN Nameserver-Umzug; Worker auf workers.dev, Access per Self-hosted-App + Bypass für `/u`, `/webhooks`, `/api/health`; SES-DNS-Einträge für `news.mueller-systems.eu` trägt der Nutzer bei DomainFactory ein. Weg 2 (Umzug, `admin.`/`go.`) evtl. später.
 - Nutzer ist kein Entwickler → Schritt für Schritt anleiten, keine lokalen Befehle voraussetzen. Claude in Chrome ist in dieser Cloud-Sitzung nicht verfügbar; Cloudflare-MCP-Login aus der Cloud-Sitzung klappte nicht.
 - AWS: Konto existiert („neue AWS Experience“ mit Projekt, Region eu-north-1). AWS-Agenten-Toolkit bewusst NICHT eingerichtet – Nutzer wird per Konsole angeleitet (keine AWS-Credentials in der Cloud-Sitzung).
-- Offen: Absendername, Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
+- Absendername: „Mueller System GmbH“ (MAIL_FROM_NAME).
+- Offen: Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
 
 ## Architektur-Entscheidungen (Phase 1)
 - Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).
