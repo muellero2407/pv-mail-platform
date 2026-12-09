@@ -88,7 +88,7 @@
         // Turnstile-Site-Key ist öffentlich. Leer = Formular zeigt „noch nicht eingerichtet“.
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGoFpt0UsYoQASRU",
         // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
-        "PRIVACY_POLICY_URL": ""
+        "PRIVACY_POLICY_URL": "https://mueller-systems.eu/datenschutzerklaerung/"
       },
       "d1_databases": [
         {
