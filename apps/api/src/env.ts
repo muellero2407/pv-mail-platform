@@ -42,4 +42,6 @@ export interface Env {
   UNSUBSCRIBE_SECRET?: string;
   PHOTOVATE_API_TOKEN?: string;
   TURNSTILE_SECRET_KEY?: string;
+  /** Schlüssel aus dem Google-Ads-Lead-Formular (google_key); mehrere kommagetrennt (Schlüsselwechsel). Nur Public-Worker. */
+  GOOGLE_ADS_LEAD_KEY?: string;
 }

@@ -63,7 +63,8 @@
 
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.
   // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),
-  // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular).
+  // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular),
+  // GOOGLE_ADS_LEAD_KEY (Schlüssel aus dem Google-Ads-Lead-Formular; mehrere kommagetrennt).
   "env": {
     "public": {
       "name": "pv-mail-public",

@@ -5,6 +5,7 @@ import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
 import { crmRoutes } from "./crm.js";
 import { importRoutes } from "./import.js";
+import { leadRoutes } from "./leads.js";
 import { suppressionRoutes } from "./suppressions.js";
 
 export function adminRoutes(deps: AppDeps) {
@@ -24,6 +25,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/suppressions", suppressionRoutes());
   app.route("/crm", crmRoutes(deps));
   app.route("/import", importRoutes());
+  app.route("/leads", leadRoutes());
 
   app.post("/test-mail", async (c) => {
     const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });

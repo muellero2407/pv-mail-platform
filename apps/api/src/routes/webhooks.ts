@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { GOOGLE_ADS_MAX_BODY, GoogleAdsLeadSource } from "../leads/google-ads.js";
+import { ingestLead } from "../leads/service.js";
 import { handleSesEvent } from "../sns/ses-events.js";
 import { parseSnsMessage, SnsVerificationError, verifySnsMessage } from "../sns/verify.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -54,6 +56,30 @@ export function webhookRoutes(deps: AppDeps) {
         return c.json({ ok: true, ...result });
       }
     }
+  });
+
+  /**
+   * Google-Ads-Lead-Formulare (Webhook-URL + Schlüssel im Lead-Formular).
+   * Antworten laut Google-Doku: 200 {} = angenommen, 4xx {"message"} = kein erneuter Versuch, 5xx = erneuter Versuch.
+   * Doppelte Zustellung ist normal → über lead_id erkannt, Antwort trotzdem 200.
+   */
+  app.post("/google-ads/leads", async (c) => {
+    const raw = await c.req.text();
+    if (raw.length > GOOGLE_ADS_MAX_BODY) return c.json({ message: "payload too large" }, 413);
+    const keys = (c.env.GOOGLE_ADS_LEAD_KEY ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+    const source = new GoogleAdsLeadSource(keys);
+    const request = { method: "POST", url: c.req.url, headers: c.req.raw.headers, rawBody: raw };
+    const check = await source.verifyRequest(request);
+    if (!check.ok) {
+      console.warn("Google-Ads-Lead abgelehnt:", check.reason);
+      return c.json({ message: check.reason }, check.status as 400);
+    }
+    const [lead] = await source.parseLead(request);
+    if (!lead) return c.json({ message: "invalid payload" }, 400);
+    const result = await ingestLead(c.env.DB, lead, new Date().toISOString());
+    if (result.status === "rejected") return c.json({ message: result.reason }, 400);
+    console.log("Google-Ads-Lead", result.status, lead.isTest ? "(Test)" : "");
+    return c.json({});
   });
 
   return app;

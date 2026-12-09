@@ -247,6 +247,13 @@ Der öffentliche Worker (`--env public`) braucht `UNSUBSCRIBE_SECRET`, `AWS_ACCE
 - Ablauf: Kontakt → `pending`, Einwilligung `requested` (Text-Version, IP, User-Agent, Seite) → Bestätigungsmail → Link `/f/confirm/<token>` (7 Tage gültig, Bestätigen per Knopf) → `subscribed`, Einwilligung `confirmed`.
 - Höchstens 1 Bestätigungsmail je 10 Minuten und 5 je Tag pro Adresse. Gesperrte (Bounce/Beschwerde) bekommen keine Mail; eine frühere Abmeldung wird erst durch die Bestätigung aufgehoben.
 
+## Google-Ads-Lead-Formulare (Webhook)
+
+- Adresse: `https://<public-worker>/webhooks/google-ads/leads` (auch auf der Admin-Seite „Leads“ zum Kopieren).
+- Schlüssel: frei gewählt, im Lead-Formular in Google Ads eintragen und beim öffentlichen Worker als Geheimnis `GOOGLE_ADS_LEAD_KEY` setzen (mehrere kommagetrennt, z. B. beim Wechsel).
+- Format laut https://developers.google.com/google-ads/webhook/docs/implementation: `lead_id` (Dedupe), `user_column_data`, `form_id`, `campaign_id`, `gcl_id`, `is_test` …; Antwort `200 {}`, `4xx` ohne Wiederholung, `5xx` mit Wiederholung.
+- Lead → Tabelle `leads` (Quelle, Kampagne, gclid, Rohdaten ohne `google_key`). Kontakt per E-Mail (sonst Telefon) zuordnen oder neu anlegen mit Status `none` – **keine Einwilligung**. Test-Leads legen keinen Kontakt an. Ereignis `lead.received` für Automationen.
+
 ## Deploy
 
 ```bash

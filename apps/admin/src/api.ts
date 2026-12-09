@@ -255,3 +255,47 @@ export const writebackApi = {
   remove: (ids: string[]) =>
     request<{ deleted: number; consentRemoved: number; skipped: number }>("/api/admin/crm/writeback/delete", { method: "POST", body: JSON.stringify({ ids }) }),
 };
+
+export interface LeadRow {
+  id: string;
+  source: string;
+  form_id: string | null;
+  campaign_id: string | null;
+  click_id_type: string | null;
+  has_click_id: number;
+  is_test: number;
+  status: string;
+  received_at: string;
+  contact_id: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+  contact_status: string | null;
+  in_photovate: number | null;
+}
+
+export interface LeadSummary {
+  source: string;
+  leads: number;
+  tests: number;
+  last_at: string | null;
+  last_7d: number;
+}
+
+export interface LeadList {
+  items: LeadRow[];
+  total: number;
+  summary: LeadSummary[];
+  webhooks: { google_ads: string };
+}
+
+export const leadApi = {
+  list: (opts: { q?: string; tests?: boolean; offset?: number }) => {
+    const p = new URLSearchParams();
+    if (opts.q) p.set("q", opts.q);
+    if (opts.tests) p.set("tests", "1");
+    if (opts.offset) p.set("offset", String(opts.offset));
+    return request<LeadList>(`/api/admin/leads?${p.toString()}`);
+  },
+};
