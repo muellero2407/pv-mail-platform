@@ -80,6 +80,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - Zero Trust Free aktiv, Team-Domain `mueller-systems.cloudflareaccess.com`.
 - Access auf workers.dev aktiv (Umfang: gesamter Traffic, Richtlinie „E-Mail-Domäne“ mueller-systems.eu), AUD in wrangler.jsonc.
 - **Zwei Worker** (Access-Bypass per Pfad auf workers.dev nicht möglich): `pv-mail-platform` (Admin, Access) und `pv-mail-public` (`--env public`, WORKER_ROLE=public, nur /u, /webhooks, /api/health). PUBLIC_BASE_URL = https://pv-mail-public.mueller-1ae.workers.dev. Public-Worker braucht Secret UNSUBSCRIBE_SECRET (gleicher Wert).
+- Workers Builds setzt `WRANGLER_CI_OVERRIDE_NAME`/`WRANGLER_CI_MATCH_TAG` → jeder Deploy ginge auf `pv-mail-platform`. Darum läuft `deploy --env public` in `deploy:ci` mit `env -u …` (sonst überschreibt der Public-Deploy den Admin-Worker).
 - Offen: Secret beim Public-Worker, SNS-Abo auf https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses, Abnahme.
 
 ## Architektur-Entscheidungen (Phase 1)

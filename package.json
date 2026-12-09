@@ -9,7 +9,7 @@
     "dev:admin": "pnpm --filter @pv/admin dev",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "deploy:ci": "pnpm --filter @pv/admin build && pnpm --filter @pv/api exec wrangler d1 migrations apply DB --remote && pnpm --filter @pv/api exec wrangler deploy && pnpm --filter @pv/api exec wrangler deploy --env public"
+    "deploy:ci": "pnpm --filter @pv/admin build && pnpm --filter @pv/api exec wrangler d1 migrations apply DB --remote && pnpm --filter @pv/api exec wrangler deploy && env -u WRANGLER_CI_OVERRIDE_NAME -u WRANGLER_CI_MATCH_TAG pnpm --filter @pv/api exec wrangler deploy --env public"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
