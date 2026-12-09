@@ -36,7 +36,7 @@
     "ACCESS_AUD": "",                  // Application Audience (AUD) Tag der Access-Anwendung
     "PUBLIC_BASE_URL": "",            // workers.dev-Adresse nach dem ersten Deploy eintragen
     "MAIL_FROM_ADDRESS": "newsletter@news.mueller-systems.eu",
-    "MAIL_FROM_NAME": "Mueller System GmbH",
+    "MAIL_FROM_NAME": "Müller Systems GmbH",
     "MAIL_REPLY_TO": "",
     "SES_REGION": "eu-north-1",
     "SES_CONFIGURATION_SET": "pv-mail-default",
