@@ -147,29 +147,62 @@ export async function setWritebackExcluded(db: D1Database, ids: string[], exclud
  * Photovate-Kontakte werden nie gelöscht (der Abgleich würde sie wieder anlegen).
  * Protokolliert je Kontakt ein Ereignis ohne Personendaten.
  */
-export async function deleteLocalContacts(db: D1Database, ids: string[], by: string, now: string): Promise<{ deleted: number; skipped: number }> {
+/**
+ * „Löschen“ in den Listen (Wunsch des Nutzers 2026-12-09):
+ * - Kontakte nur bei uns (ohne photovate_id) werden samt Einwilligungen gelöscht.
+ * - Photovate-Kontakte kann man bei uns nicht löschen (der Abgleich legt sie wieder an). Bei ihnen wird
+ *   nur die Einwilligung entfernt: Status none, Einwilligung „revoked“ (method admin). KEINE Sperrliste
+ *   (Entscheidung des Nutzers) → erneute Anmeldung über das Formular möglich. Verlauf bleibt als Nachweis.
+ */
+export async function removeContacts(
+  db: D1Database,
+  ids: string[],
+  by: string,
+  now: string,
+): Promise<{ deleted: number; consentRemoved: number; skipped: number }> {
   let deleted = 0;
+  let consentRemoved = 0;
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);
     const marks = part.map(() => "?").join(",");
     const rows = await db
-      .prepare(`SELECT id, status, source FROM contacts WHERE id IN (${marks}) AND photovate_id IS NULL`)
+      .prepare(`SELECT id, status, source, email, photovate_id FROM contacts WHERE id IN (${marks})`)
       .bind(...part)
-      .all<{ id: string; status: string; source: string | null }>();
-    if (!rows.results.length) continue;
-    const del = rows.results.map((r) => r.id);
-    const delMarks = del.map(() => "?").join(",");
-    await db.batch([
-      ...rows.results.map((r) =>
+      .all<{ id: string; status: string; source: string | null; email: string | null; photovate_id: string | null }>();
+    const local = rows.results.filter((r) => r.photovate_id === null);
+    const crm = rows.results.filter((r) => r.photovate_id !== null);
+    const stmts: D1PreparedStatement[] = [];
+    for (const r of local) {
+      stmts.push(
+        db
+          .prepare(`INSERT INTO events (id, type, channel, contact_id, data, occurred_at, created_at) VALUES (?, 'contact.deleted', NULL, NULL, ?, ?, ?)`)
+          .bind(newId(), JSON.stringify({ contactId: r.id, status: r.status, source: r.source, by, reason: "admin_writeback_review" }), now, now),
+      );
+    }
+    if (local.length) {
+      const delMarks = local.map(() => "?").join(",");
+      stmts.push(db.prepare(`DELETE FROM contacts WHERE id IN (${delMarks}) AND photovate_id IS NULL`).bind(...local.map((r) => r.id)));
+    }
+    for (const r of crm) {
+      if (r.status !== "subscribed" && r.status !== "pending") continue; // keine Einwilligung zu entfernen
+      stmts.push(
         db
           .prepare(
-            `INSERT INTO events (id, type, channel, contact_id, data, occurred_at, created_at) VALUES (?, 'contact.deleted', NULL, NULL, ?, ?, ?)`,
+            `INSERT INTO consents (id, contact_id, channel, purpose, action, method, source, occurred_at, details)
+             VALUES (?, ?, 'email', 'newsletter', 'revoked', 'admin', 'admin_list', ?, ?)`,
           )
-          .bind(newId(), JSON.stringify({ contactId: r.id, status: r.status, source: r.source, by, reason: "admin_writeback_review" }), now, now),
-      ),
-      db.prepare(`DELETE FROM contacts WHERE id IN (${delMarks}) AND photovate_id IS NULL`).bind(...del),
-    ]);
-    deleted += del.length;
+          .bind(newId(), r.id, now, JSON.stringify({ by })),
+        db
+          .prepare(`UPDATE contacts SET status = 'none', updated_at = ? WHERE id = ? AND status IN ('pending', 'subscribed')`)
+          .bind(now, r.id),
+        db
+          .prepare(`INSERT INTO events (id, type, channel, contact_id, data, occurred_at, created_at) VALUES (?, 'contact.consent_removed', 'email', ?, ?, ?, ?)`)
+          .bind(newId(), r.id, JSON.stringify({ previousStatus: r.status, by }), now, now),
+      );
+    }
+    if (stmts.length) await db.batch(stmts);
+    deleted += local.length;
+    consentRemoved += crm.filter((r) => r.status === "subscribed" || r.status === "pending").length;
   }
-  return { deleted, skipped: ids.length - deleted };
+  return { deleted, consentRemoved, skipped: ids.length - deleted - consentRemoved };
 }

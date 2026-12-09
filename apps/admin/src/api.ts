@@ -103,7 +103,7 @@ export interface CrmStatus {
 
 export interface CrmContactRow {
   id: string;
-  photovate_id: string;
+  photovate_id: string | null;
   first_name: string | null;
   last_name: string | null;
   company: string | null;
@@ -253,5 +253,5 @@ export const writebackApi = {
   exclude: (ids: string[], excluded: boolean) =>
     request<{ changed: number }>("/api/admin/crm/writeback/exclude", { method: "POST", body: JSON.stringify({ ids, excluded }) }),
   remove: (ids: string[]) =>
-    request<{ deleted: number; skipped: number }>("/api/admin/crm/writeback/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    request<{ deleted: number; consentRemoved: number; skipped: number }>("/api/admin/crm/writeback/delete", { method: "POST", body: JSON.stringify({ ids }) }),
 };

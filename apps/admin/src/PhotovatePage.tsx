@@ -300,12 +300,33 @@ function LookupsCard({ lookups }: { lookups: CrmStatus["lookups"] }) {
   );
 }
 
+/** Rückfrage vor dem Löschen: Kontakte nur bei uns werden gelöscht, Photovate-Kontakte verlieren nur die Einwilligung. */
+function deleteQuestion(items: { photovate_id: string | null }[]): string {
+  const local = items.filter((i) => !i.photovate_id).length;
+  const crm = items.length - local;
+  const parts: string[] = [];
+  if (local)
+    parts.push(
+      `${local} Kontakt(e), die es nur bei uns gibt, werden endgültig gelöscht – samt gespeicherter Einwilligungen. ` +
+        "Das lässt sich nicht rückgängig machen (ein erneuter HubSpot-Import würde sie wieder anlegen).",
+    );
+  if (crm)
+    parts.push(
+      `${crm} Kontakt(e) aus Photovate bleiben bestehen (der Abgleich würde sie sonst wieder anlegen). ` +
+        "Bei ihnen wird nur die Newsletter-Einwilligung entfernt (Status „keine Einwilligung“). " +
+        "Sie kommen nicht auf die Sperrliste und können sich über das Formular wieder anmelden.",
+    );
+  return `${items.length} Kontakt(e) löschen?\n\n${parts.join("\n\n")}`;
+}
+
 function ContactsCard({ refreshKey }: { refreshKey: string }) {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(
     async (offset = 0) => {
@@ -324,6 +345,28 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
     [q],
   );
 
+  async function remove(c: CrmContactRow) {
+    if (!window.confirm(deleteQuestion([c]))) return;
+    setBusyId(c.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await writebackApi.remove([c.id]);
+      setNotice(
+        r.deleted
+          ? `${c.email ?? "Kontakt"} gelöscht.`
+          : r.consentRemoved
+            ? `Einwilligung von ${c.email ?? "Kontakt"} entfernt.`
+            : `${c.email ?? "Kontakt"}: keine Einwilligung vorhanden, nichts geändert.`,
+      );
+      await load(0);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   useEffect(() => {
     const t = setTimeout(() => void load(0), 250);
     return () => clearTimeout(t);
@@ -331,11 +374,12 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
 
   return (
     <section className="card">
-      <h2>Kontakte (nur lesen)</h2>
+      <h2>Kontakte</h2>
       <div className="row filters">
         <input type="search" placeholder="Name, Firma, E-Mail oder Ort suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kontakte suchen" />
       </div>
       {error && <p className="msg error">Fehler: {error}</p>}
+      {notice && <p className="msg ok">{notice}</p>}
       <p className="hint">{loading ? "Lade …" : `${num.format(total)} ${total === 1 ? "Kontakt" : "Kontakte"}`}</p>
       {items.length > 0 && (
         <div className="table-wrap">
@@ -347,6 +391,7 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
                 <th>Ort</th>
                 <th>Newsletter</th>
                 <th>In Photovate</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -369,13 +414,20 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
                       )}
                     </td>
                     <td className="small nowrap">
-                      {c.crm_deleted_at ? (
+                      {!c.photovate_id ? (
+                        <span className="badge neutral">nur bei uns</span>
+                      ) : c.crm_deleted_at ? (
                         <span className="badge warn">gelöscht</span>
                       ) : c.crm_archived ? (
                         <span className="badge neutral">archiviert</span>
                       ) : (
                         <span className="muted">geändert {fmtDate(c.crm_updated_at)}</span>
                       )}
+                    </td>
+                    <td>
+                      <button type="button" className="secondary danger small-button" disabled={busyId !== null} onClick={() => void remove(c)}>
+                        {busyId === c.id ? "…" : "Löschen"}
+                      </button>
                     </td>
                   </tr>
                 );
@@ -435,7 +487,6 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
 
   const total = data?.list?.total ?? 0;
   const selectedItems = items.filter((i) => selected.has(i.id));
-  const deletable = selectedItems.filter((i) => !i.photovate_id);
   const allSelected = items.length > 0 && items.every((i) => selected.has(i.id));
 
   function toggle(id: string) {
@@ -448,17 +499,9 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
   }
 
   async function act(kind: "exclude" | "include" | "delete") {
-    const ids = (kind === "delete" ? deletable : selectedItems).map((i) => i.id);
+    const ids = selectedItems.map((i) => i.id);
     if (!ids.length) return;
-    if (kind === "delete") {
-      const ok = window.confirm(
-        `${ids.length} Kontakt(e) endgültig aus der Plattform löschen?\n\n` +
-          "Gelöscht werden auch die gespeicherten Einwilligungen. Das lässt sich nicht rückgängig machen.\n" +
-          "Bei einem erneuten HubSpot-Import würden sie wieder angelegt.\n\n" +
-          "Kontakte aus Photovate werden hier nie gelöscht.",
-      );
-      if (!ok) return;
-    }
+    if (kind === "delete" && !window.confirm(deleteQuestion(selectedItems))) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -466,12 +509,15 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
       let done = 0;
       for (let i = 0; i < ids.length; i += 200) {
         const part = ids.slice(i, i + 200);
-        if (kind === "delete") done += (await writebackApi.remove(part)).deleted;
+        if (kind === "delete") {
+          const r = await writebackApi.remove(part);
+          done += r.deleted + r.consentRemoved;
+        }
         else done += (await writebackApi.exclude(part, kind === "exclude")).changed;
       }
       setNotice(
         kind === "delete"
-          ? `${num.format(done)} Kontakt(e) gelöscht.`
+          ? `${num.format(done)} Kontakt(e) gelöscht bzw. Einwilligung entfernt.`
           : kind === "exclude"
             ? `${num.format(done)} Kontakt(e) werden nicht nach Photovate übertragen.`
             : `${num.format(done)} Kontakt(e) wieder aufgenommen.`,
@@ -535,17 +581,15 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
                 Nicht übertragen
               </button>
             ) : null}
-            {(category === "create" || category === "review" || category === "excluded") && (
-              <button
-                type="button"
-                className="secondary danger"
-                disabled={busy || !deletable.length}
-                onClick={() => void act("delete")}
-                title="Nur Kontakte, die es nicht in Photovate gibt"
-              >
-                Löschen{deletable.length && deletable.length !== selected.size ? ` (${deletable.length})` : ""}
-              </button>
-            )}
+            <button
+              type="button"
+              className="secondary danger"
+              disabled={busy || !selected.size}
+              onClick={() => void act("delete")}
+              title="Nur bei uns: Kontakt löschen. Aus Photovate: nur die Einwilligung entfernen."
+            >
+              Löschen
+            </button>
           </div>
           {items.length > 0 && (
             <div className="table-wrap">

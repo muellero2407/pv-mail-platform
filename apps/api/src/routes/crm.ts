@@ -3,7 +3,7 @@ import { createPhotovateAdapter } from "../crm/photovate.js";
 import { createPhotovateSync, photovateConfigured } from "../crm/run.js";
 import type { JobKind } from "../crm/sync.js";
 import {
-  deleteLocalContacts,
+  removeContacts,
   sanitizeIds,
   setWritebackExcluded,
   WRITEBACK_CATEGORIES,
@@ -142,7 +142,8 @@ export function crmRoutes(deps: AppDeps) {
     const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "50", 10) || 50, 1), MAX_LIMIT);
     const offset = Math.max(Number.parseInt(c.req.query("offset") ?? "0", 10) || 0, 0);
 
-    const where = ["photovate_id IS NOT NULL"];
+    // Alle Kontakte – auch solche, die es nur bei uns gibt (Formular, HubSpot), z. B. zum Testen/Löschen.
+    const where = ["1 = 1"];
     const binds: unknown[] = [];
     if (q) {
       // instr statt LIKE: D1 begrenzt LIKE-Muster auf 50 Bytes, und Platzhalter müssen nicht maskiert werden.
@@ -197,12 +198,12 @@ export function crmRoutes(deps: AppDeps) {
     return c.json({ changed });
   });
 
-  /** Kontakte löschen, die es nur bei uns gibt (keine Photovate-Kontakte). */
+  /** Löschen: Kontakte nur bei uns werden gelöscht, bei Photovate-Kontakten nur die Einwilligung entfernt (keine Sperrliste). */
   app.post("/writeback/delete", async (c) => {
     const body = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
     const ids = sanitizeIds(body.ids);
     if (!ids) return c.json({ error: "invalid_request" }, 400);
-    return c.json(await deleteLocalContacts(c.env.DB, ids, c.get("user").email, new Date().toISOString()));
+    return c.json(await removeContacts(c.env.DB, ids, c.get("user").email, new Date().toISOString()));
   });
 
   return app;

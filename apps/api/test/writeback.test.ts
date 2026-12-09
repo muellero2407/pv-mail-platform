@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { deleteLocalContacts, sanitizeIds, setWritebackExcluded, writebackCounts, writebackList, type WritebackCategory } from "../src/crm/writeback.js";
+import { removeContacts, sanitizeIds, setWritebackExcluded, writebackCounts, writebackList, type WritebackCategory } from "../src/crm/writeback.js";
 import { countRows } from "./helpers.js";
 import { addSuppression } from "../src/suppressions/repo.js";
 
@@ -105,9 +105,13 @@ describe("Rückübertragung nach Photovate – Probelauf", () => {
     expect(await setWritebackExcluded(env.DB, [idLokal], false, "team@example.test", now)).toBe(1);
     expect(await emailsIn("create")).toContain(lokal);
 
-    // Löschen: nur ohne Photovate-ID; Einwilligung wird mitgelöscht, Ereignis bleibt ohne Personendaten
-    const res = await deleteLocalContacts(env.DB, [idLokal2, idPv], "team@example.test", now);
-    expect(res).toEqual({ deleted: 1, skipped: 1 });
+    // Löschen: ohne Photovate-ID wirklich löschen; beim Photovate-Kontakt nur Einwilligung entfernen, keine Sperre
+    const res = await removeContacts(env.DB, [idLokal2, idPv], "team@example.test", now);
+    expect(res).toEqual({ deleted: 1, consentRemoved: 1, skipped: 0 });
+    const pvRow = await env.DB.prepare(`SELECT status FROM contacts WHERE id = ?`).bind(idPv).first<{ status: string }>();
+    expect(pvRow?.status).toBe("none");
+    expect(await countRows("suppressions", "address = ?", pv)).toBe(0);
+    expect(await countRows("consents", "contact_id = ? AND action = 'revoked' AND method = 'admin'", idPv)).toBe(1);
     expect(await countRows("contacts", "id = ?", idLokal2)).toBe(0);
     expect(await countRows("consents", "contact_id = ?", idLokal2)).toBe(0);
     expect(await countRows("contacts", "id = ?", idPv)).toBe(1);
