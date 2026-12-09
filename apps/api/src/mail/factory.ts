@@ -9,7 +9,7 @@ export function createMailProvider(env: Env): MailProvider {
   return new SesMailProvider({
     accessKeyId: env.AWS_ACCESS_KEY_ID,
     secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-    region: env.SES_REGION || "eu-central-1",
+    region: env.SES_REGION || "eu-north-1",
     configurationSet: env.SES_CONFIGURATION_SET,
   });
 }

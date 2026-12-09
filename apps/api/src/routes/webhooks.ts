@@ -22,7 +22,7 @@ export function webhookRoutes(deps: AppDeps) {
         return c.json({ error: "topic_not_allowed" }, 403);
       }
       await verifySnsMessage(msg, {
-        allowedRegions: [c.env.SES_REGION || "eu-central-1"],
+        allowedRegions: [c.env.SES_REGION || "eu-north-1"],
         fetchCert: deps.fetchSnsCert,
       });
     } catch (err) {

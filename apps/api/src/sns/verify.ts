@@ -29,7 +29,7 @@ export interface SnsMessage {
 export type CertFetcher = (url: string) => Promise<string>;
 
 export interface VerifyOptions {
-  /** Erlaubte AWS-Regionen für Zertifikat und SubscribeURL (Default: eu-central-1). */
+  /** Erlaubte AWS-Regionen für Zertifikat und SubscribeURL (Default: eu-north-1). */
   allowedRegions?: string[];
   fetchCert?: CertFetcher;
   now?: Date;
@@ -88,7 +88,7 @@ export function stringToSign(msg: SnsMessage): string {
 }
 
 export async function verifySnsMessage(msg: SnsMessage, opts: VerifyOptions = {}): Promise<void> {
-  const regions = opts.allowedRegions ?? ["eu-central-1"];
+  const regions = opts.allowedRegions ?? ["eu-north-1"];
   if (!isAllowedSnsUrl(msg.SigningCertURL, regions) || !new URL(msg.SigningCertURL).pathname.endsWith(".pem")) {
     throw new SnsVerificationError("SigningCertURL nicht erlaubt");
   }

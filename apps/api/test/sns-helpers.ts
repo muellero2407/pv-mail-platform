@@ -4,8 +4,8 @@ import { stringToSign, type SnsMessage } from "../src/sns/verify.js";
 
 x509.cryptoProvider.set(crypto);
 
-export const TOPIC = "arn:aws:sns:eu-central-1:123456789012:ses-events";
-export const CERT_URL = "https://sns.eu-central-1.amazonaws.com/SimpleNotificationService-test.pem";
+export const TOPIC = "arn:aws:sns:eu-north-1:123456789012:ses-events";
+export const CERT_URL = "https://sns.eu-north-1.amazonaws.com/SimpleNotificationService-test.pem";
 
 const alg = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256", publicExponent: new Uint8Array([1, 0, 1]), modulusLength: 2048 };
 
@@ -45,7 +45,7 @@ export function notification(sesEvent: unknown, overrides: Partial<SnsMessage> =
     Timestamp: new Date().toISOString(),
     SignatureVersion: "2",
     SigningCertURL: CERT_URL,
-    UnsubscribeURL: "https://sns.eu-central-1.amazonaws.com/?Action=Unsubscribe",
+    UnsubscribeURL: "https://sns.eu-north-1.amazonaws.com/?Action=Unsubscribe",
     ...overrides,
   };
 }

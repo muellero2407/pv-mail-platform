@@ -89,7 +89,7 @@ describe("SNS-Webhook für SES-Ereignisse", () => {
   });
 
   it("lehnt fremde Topics und fremde Zertifikats-Hosts ab, ohne das Zertifikat zu laden", async () => {
-    const wrongTopic = await signer.sign(notification(sesBounce("a@example.test", "m"), { TopicArn: "arn:aws:sns:eu-central-1:999999999999:evil" }));
+    const wrongTopic = await signer.sign(notification(sesBounce("a@example.test", "m"), { TopicArn: "arn:aws:sns:eu-north-1:999999999999:evil" }));
     expect((await post(wrongTopic)).status).toBe(403);
 
     const wrongHost = await signer.sign(notification(sesBounce("a@example.test", "m"), { SigningCertURL: "https://evil.example.com/cert.pem" }));
@@ -101,23 +101,23 @@ describe("SNS-Webhook für SES-Ereignisse", () => {
     const msg = await signer.sign({
       Type: "SubscriptionConfirmation",
       MessageId: "sub-1",
-      TopicArn: "arn:aws:sns:eu-central-1:123456789012:ses-events",
+      TopicArn: "arn:aws:sns:eu-north-1:123456789012:ses-events",
       Message: "You have chosen to subscribe…",
       Timestamp: new Date().toISOString(),
       SignatureVersion: "2",
       SigningCertURL: CERT_URL,
       Token: "tok",
-      SubscribeURL: "https://sns.eu-central-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok",
+      SubscribeURL: "https://sns.eu-north-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok",
     });
     const res = await post(msg);
     expect(res.status).toBe(200);
-    expect(confirmed).toEqual(["https://sns.eu-central-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok"]);
+    expect(confirmed).toEqual(["https://sns.eu-north-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok"]);
   });
 
   it("prüft SNS-URLs streng", () => {
-    expect(isAllowedSnsUrl("https://sns.eu-central-1.amazonaws.com/x.pem", ["eu-central-1"])).toBe(true);
-    expect(isAllowedSnsUrl("http://sns.eu-central-1.amazonaws.com/x.pem", ["eu-central-1"])).toBe(false);
-    expect(isAllowedSnsUrl("https://sns.eu-central-1.amazonaws.com.evil.com/x.pem", ["eu-central-1"])).toBe(false);
-    expect(isAllowedSnsUrl("https://sns.us-east-1.amazonaws.com/x.pem", ["eu-central-1"])).toBe(false);
+    expect(isAllowedSnsUrl("https://sns.eu-north-1.amazonaws.com/x.pem", ["eu-north-1"])).toBe(true);
+    expect(isAllowedSnsUrl("http://sns.eu-north-1.amazonaws.com/x.pem", ["eu-north-1"])).toBe(false);
+    expect(isAllowedSnsUrl("https://sns.eu-north-1.amazonaws.com.evil.com/x.pem", ["eu-north-1"])).toBe(false);
+    expect(isAllowedSnsUrl("https://sns.us-east-1.amazonaws.com/x.pem", ["eu-north-1"])).toBe(false);
   });
 });

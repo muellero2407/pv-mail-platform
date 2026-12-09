@@ -25,7 +25,7 @@ export default defineConfig(async () => {
             PUBLIC_BASE_URL: "https://go.example.test",
             MAIL_FROM_ADDRESS: "newsletter@news.example.test",
             MAIL_FROM_NAME: "Sonnen Test GmbH",
-            SNS_ALLOWED_TOPIC_ARNS: "arn:aws:sns:eu-central-1:123456789012:ses-events",
+            SNS_ALLOWED_TOPIC_ARNS: "arn:aws:sns:eu-north-1:123456789012:ses-events",
             UNSUBSCRIBE_SECRET: "test-unsubscribe-secret-0123456789abcdef",
             AWS_ACCESS_KEY_ID: "AKIDTEST",
             AWS_SECRET_ACCESS_KEY: "test-secret",

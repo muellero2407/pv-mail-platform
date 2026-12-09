@@ -12,12 +12,12 @@ const email = {
 };
 
 describe("SesMailProvider", () => {
-  it("sendet einen signierten SES-v2-Request nach eu-central-1 mit eigenen Headern", async () => {
+  it("sendet einen signierten SES-v2-Request nach eu-north-1 mit eigenen Headern", async () => {
     let captured: Request | undefined;
     const provider = new SesMailProvider({
       accessKeyId: "AKIDTEST",
       secretAccessKey: "secret",
-      region: "eu-central-1",
+      region: "eu-north-1",
       configurationSet: "pv-mail-default",
       fetch: async (req) => {
         captured = req;
@@ -27,10 +27,10 @@ describe("SesMailProvider", () => {
 
     const res = await provider.send(email);
     expect(res.providerMessageId).toBe("0100018c-abc");
-    expect(captured!.url).toBe("https://email.eu-central-1.amazonaws.com/v2/email/outbound-emails");
+    expect(captured!.url).toBe("https://email.eu-north-1.amazonaws.com/v2/email/outbound-emails");
     expect(captured!.method).toBe("POST");
     expect(captured!.headers.get("authorization")).toMatch(
-      /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/eu-central-1\/ses\/aws4_request/,
+      /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/eu-north-1\/ses\/aws4_request/,
     );
 
     const body = (await captured!.json()) as any;
@@ -54,7 +54,7 @@ describe("SesMailProvider", () => {
       new SesMailProvider({
         accessKeyId: "a",
         secretAccessKey: "b",
-        region: "eu-central-1",
+        region: "eu-north-1",
         fetch: async () => new Response('{"message":"x"}', { status }),
       });
     await expect(mk(400).send(email)).rejects.toMatchObject({ status: 400, retryable: false });

@@ -1,6 +1,6 @@
 # E-Mail-Marketing-Plattform (selbst betrieben)
 
-Newsletter, Automationen und Lead-Eingang für ca. 3.000 Kontakte. Basis: Cloudflare Workers (Hono, D1, Queues, Workflows, R2) und Amazon SES (eu-central-1). Führendes CRM ist Photovate 2.
+Newsletter, Automationen und Lead-Eingang für ca. 3.000 Kontakte. Basis: Cloudflare Workers (Hono, D1, Queues, Workflows, R2) und Amazon SES (eu-north-1). Führendes CRM ist Photovate 2.
 
 > Projektkontext, Datenmodell, Gesamtplan und Regeln stehen in [`CLAUDE.md`](./CLAUDE.md).
 
@@ -122,7 +122,7 @@ Der Worker läuft unter `https://pv-mail-platform.<account-subdomain>.workers.de
 | `<token1>._domainkey.news` | CNAME | `<token1>.dkim.amazonses.com` |
 | `<token2>._domainkey.news` | CNAME | `<token2>.dkim.amazonses.com` |
 | `<token3>._domainkey.news` | CNAME | `<token3>.dkim.amazonses.com` |
-| `bounce.news` | MX | `feedback-smtp.eu-central-1.amazonses.com` (Priorität 10) |
+| `bounce.news` | MX | `feedback-smtp.eu-north-1.amazonses.com` (Priorität 10) |
 | `bounce.news` | TXT | `v=spf1 include:amazonses.com ~all` |
 | `_dmarc.news` | TXT | `v=DMARC1; p=none; rua=mailto:<postfach>@mueller-systems.eu` |
 
@@ -132,21 +132,21 @@ Bestehende Einträge (MX, SPF, `google._domainkey`, Website) **nicht ändern**.
 
 ## Einrichtung AWS / SES
 
-> ⚠️ SES kostet pro Mail (derzeit ca. 0,10 USD je 1.000 Mails). Alle Ressourcen in **eu-central-1 (Frankfurt)** anlegen.
+> ⚠️ SES kostet pro Mail (derzeit ca. 0,10 USD je 1.000 Mails). Alle Ressourcen in **eu-north-1 (Stockholm)** anlegen.
 
 ### 1. Domain-Identität mit Easy DKIM
-1. AWS-Konsole → Region **Europe (Frankfurt) eu-central-1** → **Amazon SES → Configuration → Identities → Create identity → Domain**.
+1. AWS-Konsole → Region **Europe (Stockholm) eu-north-1** → **Amazon SES → Configuration → Identities → Create identity → Domain**.
 2. Domain: `news.example.de` (Versand-Subdomain, damit die Reputation der Hauptdomain geschützt bleibt).
 3. **Easy DKIM**, Schlüssellänge **RSA_2048_BIT**, „Publish DNS records to Route53“ deaktivieren (DNS liegt bei Cloudflare).
 4. **Custom MAIL FROM domain**: `bounce.news.example.de`, Verhalten bei MX-Fehler: „Use default MAIL FROM“.
 5. Die angezeigten DNS-Einträge eintragen (siehe [DNS-Einträge](#dns-einträge-für-die-versand-subdomain)). Nach einigen Minuten bis Stunden steht der Status auf „Verified“.
 
 ### 2. Configuration Set mit Ereignissen
-1. **SNS → Topics → Create topic** (Standard), Name `ses-events`, Region eu-central-1.
+1. **SNS → Topics → Create topic** (Standard), Name `ses-events`, Region eu-north-1.
 2. Signaturversion auf SHA-256 stellen (der Worker akzeptiert auch v1, v2 ist aber sicherer):
    ```bash
-   aws sns set-topic-attributes --region eu-central-1 \
-     --topic-arn arn:aws:sns:eu-central-1:<ACCOUNT_ID>:ses-events \
+   aws sns set-topic-attributes --region eu-north-1 \
+     --topic-arn arn:aws:sns:eu-north-1:<ACCOUNT_ID>:ses-events \
      --attribute-name SignatureVersion --attribute-value 2
    ```
 3. **SES → Configuration sets → Create set**, Name `pv-mail-default` (= `SES_CONFIGURATION_SET`).
@@ -166,8 +166,8 @@ Bestehende Einträge (MX, SPF, `google._domainkey`, Website) **nicht ändern**.
     "Effect": "Allow",
     "Action": ["ses:SendEmail"],
     "Resource": [
-      "arn:aws:ses:eu-central-1:<ACCOUNT_ID>:identity/news.example.de",
-      "arn:aws:ses:eu-central-1:<ACCOUNT_ID>:configuration-set/pv-mail-default"
+      "arn:aws:ses:eu-north-1:<ACCOUNT_ID>:identity/news.example.de",
+      "arn:aws:ses:eu-north-1:<ACCOUNT_ID>:configuration-set/pv-mail-default"
     ]
   }]
 }
@@ -199,7 +199,7 @@ Beispiel mit `news.example.de`, alle Einträge bei Cloudflare **„DNS only“ (
 | CNAME | `<token1>._domainkey.news.example.de` | `<token1>.dkim.amazonses.com` | DKIM (3 Einträge, Werte aus der SES-Konsole) |
 | CNAME | `<token2>._domainkey.news.example.de` | `<token2>.dkim.amazonses.com` | DKIM |
 | CNAME | `<token3>._domainkey.news.example.de` | `<token3>.dkim.amazonses.com` | DKIM |
-| MX | `bounce.news.example.de` | `10 feedback-smtp.eu-central-1.amazonses.com` | Custom MAIL FROM (Bounces) |
+| MX | `bounce.news.example.de` | `10 feedback-smtp.eu-north-1.amazonses.com` | Custom MAIL FROM (Bounces) |
 | TXT | `bounce.news.example.de` | `v=spf1 include:amazonses.com ~all` | SPF für MAIL FROM (DMARC-aligned) |
 | TXT | `_dmarc.news.example.de` | `v=DMARC1; p=none; rua=mailto:dmarc@example.de; adkim=r; aspf=r` | DMARC |
 
@@ -230,9 +230,9 @@ npx wrangler secret put UNSUBSCRIBE_SECRET     # mind. 32 Zeichen, z. B.: openss
 | `MAIL_FROM_ADDRESS` | `newsletter@news.example.de` | Absender (Domain muss in SES verifiziert sein) |
 | `MAIL_FROM_NAME` | `Beispiel Solar` | Anzeigename (Umlaute erlaubt) |
 | `MAIL_REPLY_TO` | `info@example.de` | optional |
-| `SES_REGION` | `eu-central-1` | Nur EU-Regionen werden akzeptiert |
+| `SES_REGION` | `eu-north-1` | Nur EU-Regionen werden akzeptiert |
 | `SES_CONFIGURATION_SET` | `pv-mail-default` | Configuration Set mit SNS-Ereignissen |
-| `SNS_ALLOWED_TOPIC_ARNS` | `arn:aws:sns:eu-central-1:…:ses-events` | Erlaubte Topics (kommagetrennt) |
+| `SNS_ALLOWED_TOPIC_ARNS` | `arn:aws:sns:eu-north-1:…:ses-events` | Erlaubte Topics (kommagetrennt) |
 
 ## Deploy
 
@@ -294,7 +294,7 @@ Diese Freigaben dauern Tage bis Wochen. Am besten parallel zu Phase 1 und 2 star
 
 ## Datenschutz-Hinweise
 
-- **Speicherorte:** D1 mit `--jurisdiction eu`, R2 (später) mit `jurisdiction: eu`, SES und SNS in eu-central-1. Der Worker lehnt SES-Regionen außerhalb der EU ab.
+- **Speicherorte:** D1 mit `--jurisdiction eu`, R2 (später) mit `jurisdiction: eu`, SES und SNS in eu-north-1. Der Worker lehnt SES-Regionen außerhalb der EU ab.
 - **Verarbeitung:** Cloudflare Workers laufen im globalen Edge-Netz. Anfragen können also außerhalb der EU *verarbeitet* werden, auch wenn die Daten in der EU *gespeichert* sind. Eine reine EU-Verarbeitung (Regional Services) gibt es nur im Enterprise-Tarif. Das gehört ins Verzeichnis der Verarbeitungstätigkeiten.
 - **Auftragsverarbeitung:** AVV/DPA mit Cloudflare (im Dashboard abschließbar) und AWS (GDPR DPA in den AWS Service Terms) dokumentieren.
 - **Einwilligung:** Newsletter gehen nur an Kontakte mit Status `subscribed`. Ein Lead ist keine Newsletter-Einwilligung. Abmeldungen werden mit Zeitpunkt, Methode, IP und User-Agent in `consents` protokolliert.
