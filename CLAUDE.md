@@ -70,7 +70,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - Repo: https://github.com/muellero2407/pv-mail-platform (privat, Branch `main`).
 - **Domain: `mueller-systems.eu`** – liegt bei **DomainFactory** (Nameserver domaincontrol.com), E-Mail läuft über Google Workspace. **Weg 1 gewählt:** KEIN Nameserver-Umzug; Worker auf workers.dev, Access per Self-hosted-App + Bypass für `/u`, `/webhooks`, `/api/health`; SES-DNS-Einträge für `news.mueller-systems.eu` trägt der Nutzer bei DomainFactory ein. Weg 2 (Umzug, `admin.`/`go.`) evtl. später.
 - Nutzer ist kein Entwickler → Schritt für Schritt anleiten, keine lokalen Befehle voraussetzen. Claude in Chrome ist in dieser Cloud-Sitzung nicht verfügbar; Cloudflare-MCP-Login aus der Cloud-Sitzung klappte nicht.
-- AWS: Konto existiert („neue AWS Experience“ mit Projekt, Region eu-north-1). AWS-Agenten-Toolkit bewusst NICHT eingerichtet – Nutzer wird per Konsole angeleitet (keine AWS-Credentials in der Cloud-Sitzung).
+- AWS: Konto existiert („neue AWS Experience“ mit Projekt, Region eu-north-1). **SES-Produktionszugang bereits gewährt** (50.000 Mails/24 h, 14/s, Tarif „Essentials“). DNS-Einträge (3× DKIM, MAIL FROM MX+TXT, DMARC) bei DomainFactory angelegt am 2026-12-09. AWS-Agenten-Toolkit bewusst NICHT eingerichtet – Nutzer wird per Konsole angeleitet (keine AWS-Credentials in der Cloud-Sitzung).
 - Absendername: „Müller Systems GmbH“ (MAIL_FROM_NAME, Umlaut wird RFC-2047-kodiert).
 - Offen: Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
 
