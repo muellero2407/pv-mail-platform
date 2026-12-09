@@ -2,7 +2,16 @@ import { Hono } from "hono";
 import { createPhotovateAdapter } from "../crm/photovate.js";
 import { createPhotovateSync, photovateConfigured } from "../crm/run.js";
 import type { JobKind } from "../crm/sync.js";
-import { WRITEBACK_CATEGORIES, WRITEBACK_SOURCE_NAME, writebackCounts, writebackList, type WritebackCategory } from "../crm/writeback.js";
+import {
+  deleteLocalContacts,
+  sanitizeIds,
+  setWritebackExcluded,
+  WRITEBACK_CATEGORIES,
+  WRITEBACK_SOURCE_NAME,
+  writebackCounts,
+  writebackList,
+  type WritebackCategory,
+} from "../crm/writeback.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import type { Env } from "../env.js";
 
@@ -174,9 +183,26 @@ export function crmRoutes(deps: AppDeps) {
       c.env.DB.prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE kind = 'source' AND name = ? LIMIT 1`)
         .bind(WRITEBACK_SOURCE_NAME)
         .first<{ id: string; name: string }>(),
-      category ? writebackList(c.env.DB, category, limit, offset) : Promise.resolve(null),
+      category ? writebackList(c.env.DB, category, limit, offset, c.req.query("q") ?? "") : Promise.resolve(null),
     ]);
     return c.json({ counts, source: source ?? null, sourceName: WRITEBACK_SOURCE_NAME, list });
+  });
+
+  /** Kontakte von der Rückübertragung ausschließen ({ ids, excluded: true }) bzw. wieder aufnehmen ({ excluded: false }). */
+  app.post("/writeback/exclude", async (c) => {
+    const body = await c.req.json<{ ids?: unknown; excluded?: unknown }>().catch(() => ({}) as { ids?: unknown; excluded?: unknown });
+    const ids = sanitizeIds(body.ids);
+    if (!ids || typeof body.excluded !== "boolean") return c.json({ error: "invalid_request" }, 400);
+    const changed = await setWritebackExcluded(c.env.DB, ids, body.excluded, c.get("user").email, new Date().toISOString());
+    return c.json({ changed });
+  });
+
+  /** Kontakte löschen, die es nur bei uns gibt (keine Photovate-Kontakte). */
+  app.post("/writeback/delete", async (c) => {
+    const body = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+    const ids = sanitizeIds(body.ids);
+    if (!ids) return c.json({ error: "invalid_request" }, 400);
+    return c.json(await deleteLocalContacts(c.env.DB, ids, c.get("user").email, new Date().toISOString()));
   });
 
   return app;

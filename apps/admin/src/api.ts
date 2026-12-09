@@ -218,7 +218,7 @@ export const importApi = {
 // Rückübertragung nach Photovate (Probelauf)
 // ---------------------------------------------------------------------------
 
-export type WritebackCategory = "set_flag" | "clear_flag" | "create" | "review" | "flag_no_consent";
+export type WritebackCategory = "set_flag" | "clear_flag" | "create" | "review" | "flag_no_consent" | "excluded";
 
 export interface WritebackItem {
   id: string;
@@ -230,6 +230,8 @@ export interface WritebackItem {
   status: string;
   source: string | null;
   crm_newsletter_flag: number;
+  writeback_excluded_at: string | null;
+  writeback_excluded_by: string | null;
   matches?: { photovate_id: string; name: string }[];
 }
 
@@ -241,10 +243,15 @@ export interface WritebackPreview {
 }
 
 export const writebackApi = {
-  preview: (category?: WritebackCategory, offset = 0) => {
+  preview: (category?: WritebackCategory, offset = 0, q = "") => {
     const qs = new URLSearchParams();
     if (category) qs.set("category", category);
     if (offset) qs.set("offset", String(offset));
+    if (q) qs.set("q", q);
     return request<WritebackPreview>(`/api/admin/crm/writeback?${qs}`);
   },
+  exclude: (ids: string[], excluded: boolean) =>
+    request<{ changed: number }>("/api/admin/crm/writeback/exclude", { method: "POST", body: JSON.stringify({ ids, excluded }) }),
+  remove: (ids: string[]) =>
+    request<{ deleted: number; skipped: number }>("/api/admin/crm/writeback/delete", { method: "POST", body: JSON.stringify({ ids }) }),
 };

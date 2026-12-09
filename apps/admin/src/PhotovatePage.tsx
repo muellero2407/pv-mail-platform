@@ -399,21 +399,27 @@ const WB: { key: WritebackCategory; label: string; help: string; cls: string }[]
   { key: "review", label: "Erst prüfen (möglicher Doppelgänger)", help: "Die E-Mail steht in Photovate schon als weitere Adresse eines Kontakts – nicht automatisch anlegen.", cls: "warn" },
   { key: "clear_flag", label: "Haken entfernen", help: "Haken gesetzt, aber bei uns abgemeldet, unzustellbar oder gesperrt.", cls: "warn" },
   { key: "flag_no_consent", label: "Nur Hinweis: Haken ohne Einwilligung", help: "Haken in Photovate gesetzt, bei uns aber keine Einwilligung. Wird nicht geändert.", cls: "neutral" },
+  { key: "excluded", label: "Nicht übertragen", help: "Von dir ausgeschlossen – wird nie nach Photovate übertragen. Umkehrbar.", cls: "neutral" },
 ];
 
 function WritebackCard({ refreshKey }: { refreshKey: string }) {
   const [data, setData] = useState<WritebackPreview | null>(null);
   const [category, setCategory] = useState<WritebackCategory | null>(null);
+  const [q, setQ] = useState("");
   const [items, setItems] = useState<WritebackItem[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async (cat: WritebackCategory | null, offset = 0) => {
+  const load = useCallback(async (cat: WritebackCategory | null, search: string, offset = 0) => {
     setLoading(true);
     try {
-      const res = await writebackApi.preview(cat ?? undefined, offset);
+      const res = await writebackApi.preview(cat ?? undefined, offset, search.trim());
       setData(res);
       setItems((prev) => (offset === 0 ? (res.list?.items ?? []) : [...prev, ...(res.list?.items ?? [])]));
+      if (offset === 0) setSelected(new Set());
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -423,16 +429,68 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
   }, []);
 
   useEffect(() => {
-    void load(category);
-  }, [load, category, refreshKey]);
+    const t = setTimeout(() => void load(category, q), 250);
+    return () => clearTimeout(t);
+  }, [load, category, q, refreshKey]);
 
   const total = data?.list?.total ?? 0;
+  const selectedItems = items.filter((i) => selected.has(i.id));
+  const deletable = selectedItems.filter((i) => !i.photovate_id);
+  const allSelected = items.length > 0 && items.every((i) => selected.has(i.id));
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function act(kind: "exclude" | "include" | "delete") {
+    const ids = (kind === "delete" ? deletable : selectedItems).map((i) => i.id);
+    if (!ids.length) return;
+    if (kind === "delete") {
+      const ok = window.confirm(
+        `${ids.length} Kontakt(e) endgültig aus der Plattform löschen?\n\n` +
+          "Gelöscht werden auch die gespeicherten Einwilligungen. Das lässt sich nicht rückgängig machen.\n" +
+          "Bei einem erneuten HubSpot-Import würden sie wieder angelegt.\n\n" +
+          "Kontakte aus Photovate werden hier nie gelöscht.",
+      );
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let done = 0;
+      for (let i = 0; i < ids.length; i += 200) {
+        const part = ids.slice(i, i + 200);
+        if (kind === "delete") done += (await writebackApi.remove(part)).deleted;
+        else done += (await writebackApi.exclude(part, kind === "exclude")).changed;
+      }
+      setNotice(
+        kind === "delete"
+          ? `${num.format(done)} Kontakt(e) gelöscht.`
+          : kind === "exclude"
+            ? `${num.format(done)} Kontakt(e) werden nicht nach Photovate übertragen.`
+            : `${num.format(done)} Kontakt(e) wieder aufgenommen.`,
+      );
+      await load(category, q);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card">
       <h2>Rückübertragung nach Photovate – Probelauf</h2>
       <p className="msg neutral-box">
         Nur eine Vorschau: <strong>Es wird nichts nach Photovate geschrieben.</strong> Die Übertragung wird erst eingebaut, wenn
-        Photovate bestätigt hat, wie Kontakte über die Schnittstelle angelegt und geändert werden.
+        Photovate bestätigt hat, wie Kontakte über die Schnittstelle angelegt und geändert werden. Bis dahin kannst du die Listen
+        hier bereinigen.
       </p>
       {data && (
         <p className="small">
@@ -440,7 +498,6 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
           {data.source ? <span className="badge ok">in Photovate vorhanden</span> : <span className="badge warn">in Photovate nicht gefunden</span>}
         </p>
       )}
-      {error && <p className="msg error">Fehler: {error}</p>}
       <div className="stats">
         {WB.map((w) => (
           <button
@@ -458,25 +515,63 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
           </button>
         ))}
       </div>
-      <p className="hint">Auf eine Kachel klicken, um die Kontakte zu sehen.</p>
+      <p className="hint">Auf eine Kachel klicken, um die Kontakte zu sehen und zu bearbeiten.</p>
+      {error && <p className="msg error">Fehler: {error}</p>}
+      {notice && <p className="msg ok">{notice}</p>}
 
       {category && (
         <>
-          <p className="hint">{loading ? "Lade …" : `${num.format(total)} Kontakte`}</p>
+          <div className="row filters">
+            <input type="search" placeholder="Name, Firma oder E-Mail suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kontakte suchen" />
+          </div>
+          <div className="row wrap actionbar">
+            <span className="small muted">{selected.size > 0 ? `${num.format(selected.size)} ausgewählt` : loading ? "Lade …" : `${num.format(total)} Kontakte`}</span>
+            {category === "excluded" ? (
+              <button type="button" className="secondary" disabled={busy || !selected.size} onClick={() => void act("include")}>
+                Wieder aufnehmen
+              </button>
+            ) : category !== "flag_no_consent" ? (
+              <button type="button" className="secondary" disabled={busy || !selected.size} onClick={() => void act("exclude")}>
+                Nicht übertragen
+              </button>
+            ) : null}
+            {(category === "create" || category === "review" || category === "excluded") && (
+              <button
+                type="button"
+                className="secondary danger"
+                disabled={busy || !deletable.length}
+                onClick={() => void act("delete")}
+                title="Nur Kontakte, die es nicht in Photovate gibt"
+              >
+                Löschen{deletable.length && deletable.length !== selected.size ? ` (${deletable.length})` : ""}
+              </button>
+            )}
+          </div>
           {items.length > 0 && (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Alle angezeigten auswählen"
+                        checked={allSelected}
+                        onChange={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}
+                      />
+                    </th>
                     <th>Name / Firma</th>
                     <th>E-Mail</th>
                     <th>Status bei uns</th>
-                    <th>{category === "review" ? "Gefunden in Photovate bei" : "Herkunft"}</th>
+                    <th>{category === "review" ? "Gefunden in Photovate bei" : category === "excluded" ? "Ausgeschlossen von" : "Herkunft"}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((i) => (
-                    <tr key={i.id}>
+                    <tr key={i.id} className={selected.has(i.id) ? "selected" : ""} onClick={() => toggle(i.id)}>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" aria-label="Auswählen" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
+                      </td>
                       <td>{[i.first_name, i.last_name].filter(Boolean).join(" ") || i.company || "–"}</td>
                       <td className="address">{i.email ?? "–"}</td>
                       <td>
@@ -485,11 +580,13 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
                       <td className="small">
                         {category === "review"
                           ? (i.matches ?? []).map((m) => m.name || m.photovate_id).join(", ")
-                          : i.photovate_id
-                            ? "Photovate"
-                            : i.source === "hubspot"
-                              ? "HubSpot"
-                              : (i.source ?? "–")}
+                          : category === "excluded"
+                            ? `${i.writeback_excluded_by ?? "–"}, ${fmtDate(i.writeback_excluded_at)}`
+                            : i.photovate_id
+                              ? "Photovate"
+                              : i.source === "hubspot"
+                                ? "HubSpot"
+                                : (i.source ?? "–")}
                       </td>
                     </tr>
                   ))}
@@ -498,7 +595,7 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
             </div>
           )}
           {items.length < total && !loading && (
-            <button type="button" className="secondary" onClick={() => void load(category, items.length)}>
+            <button type="button" className="secondary" onClick={() => void load(category, q, items.length)}>
               Weitere laden
             </button>
           )}

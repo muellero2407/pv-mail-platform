@@ -67,3 +67,7 @@ button.stat-button { text-align: left; border: 2px solid transparent; color: inh
 button.stat-button.active { border-color: #1d4ed8; background: #eef2ff; }
 button.stat-button .hint { margin: 4px 0 0; }
 .stat .badge { white-space: normal; line-height: 1.3; border-radius: 6px; }
+.actionbar { align-items: center; margin: 8px 0; }
+button.secondary.danger { color: #b91c1c; border-color: #f1b4b4; }
+tr.selected td { background: #eef2ff; }
+tbody tr { cursor: default; }

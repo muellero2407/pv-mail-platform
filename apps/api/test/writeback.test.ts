@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { writebackCounts, writebackList, type WritebackCategory } from "../src/crm/writeback.js";
+import { deleteLocalContacts, sanitizeIds, setWritebackExcluded, writebackCounts, writebackList, type WritebackCategory } from "../src/crm/writeback.js";
+import { countRows } from "./helpers.js";
 import { addSuppression } from "../src/suppressions/repo.js";
 
 const uid = () => crypto.randomUUID().slice(0, 8);
@@ -73,5 +74,53 @@ describe("Rückübertragung nach Photovate – Probelauf", () => {
     expect(await writebackCounts(env.DB)).toEqual(before);
     const row = await env.DB.prepare(`SELECT crm_newsletter_flag FROM contacts WHERE email = ?`).bind(setFlag).first<{ crm_newsletter_flag: number }>();
     expect(row?.crm_newsletter_flag).toBe(0);
+  });
+
+  it("schließt Kontakte aus, nimmt sie wieder auf und löscht nur Kontakte ohne Photovate-ID", async () => {
+    const now = new Date().toISOString();
+    const lokal = `wb-lokal-${uid()}@example.test`;
+    const lokal2 = `wb-lokal2-${uid()}@example.test`;
+    const pv = `wb-pv-${uid()}@example.test`;
+    const idLokal = await contact({ email: lokal, status: "subscribed" });
+    const idLokal2 = await contact({ email: lokal2, status: "subscribed" });
+    const idPv = await contact({ email: pv, status: "subscribed", pv: true });
+    await env.DB.prepare(
+      `INSERT INTO consents (id, contact_id, channel, purpose, action, method, source, occurred_at) VALUES (?, ?, 'email', 'newsletter', 'confirmed', 'import', 'hubspot', ?)`,
+    )
+      .bind(`01C${uid().toUpperCase()}${uid().toUpperCase()}BBBBBBB`, idLokal2, now)
+      .run();
+
+    // Suche
+    const found = await writebackList(env.DB, "create", 50, 0, lokal.toUpperCase());
+    expect(found.items.map((i) => i.email)).toEqual([lokal]);
+
+    // Ausschließen → nicht mehr unter „anlegen“, sondern unter „ausgeschlossen“
+    expect(await setWritebackExcluded(env.DB, [idLokal, idPv], true, "team@example.test", now)).toBe(2);
+    expect(await emailsIn("create")).not.toContain(lokal);
+    expect(await emailsIn("set_flag")).not.toContain(pv);
+    const excl = await writebackList(env.DB, "excluded", 50, 0, lokal);
+    expect(excl.items[0]).toMatchObject({ email: lokal, writeback_excluded_by: "team@example.test" });
+
+    // Wieder aufnehmen
+    expect(await setWritebackExcluded(env.DB, [idLokal], false, "team@example.test", now)).toBe(1);
+    expect(await emailsIn("create")).toContain(lokal);
+
+    // Löschen: nur ohne Photovate-ID; Einwilligung wird mitgelöscht, Ereignis bleibt ohne Personendaten
+    const res = await deleteLocalContacts(env.DB, [idLokal2, idPv], "team@example.test", now);
+    expect(res).toEqual({ deleted: 1, skipped: 1 });
+    expect(await countRows("contacts", "id = ?", idLokal2)).toBe(0);
+    expect(await countRows("consents", "contact_id = ?", idLokal2)).toBe(0);
+    expect(await countRows("contacts", "id = ?", idPv)).toBe(1);
+    const ev = await env.DB.prepare(`SELECT data FROM events WHERE type = 'contact.deleted' AND instr(data, ?) > 0`).bind(idLokal2).first<{ data: string }>();
+    expect(JSON.parse(ev!.data)).toMatchObject({ contactId: idLokal2, by: "team@example.test" });
+    expect(ev!.data).not.toContain(lokal2);
+  });
+
+  it("prüft die übergebenen IDs", () => {
+    expect(sanitizeIds([])).toBeNull();
+    expect(sanitizeIds("x")).toBeNull();
+    expect(sanitizeIds(["01ABCDEFGHJK", "x'; DROP"])).toBeNull();
+    expect(sanitizeIds(Array.from({ length: 201 }, (_, i) => `01ABCDEFGH${i}`))).toBeNull();
+    expect(sanitizeIds(["01ABCDEFGHJK", "01ABCDEFGHJK"])).toEqual(["01ABCDEFGHJK"]);
   });
 });
