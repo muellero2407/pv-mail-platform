@@ -58,7 +58,7 @@ export async function unsubscribeByMessage(
       db
         .prepare(
           `UPDATE contacts SET status = 'unsubscribed', updated_at = ?
-           WHERE id = ? AND status IN ('pending', 'subscribed')`,
+           WHERE id = ? AND status IN ('none', 'pending', 'subscribed')`,
         )
         .bind(now, msg.contact_id),
       db

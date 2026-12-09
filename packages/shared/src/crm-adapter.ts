@@ -23,6 +23,8 @@ export interface CrmContact {
   tags: string[];
   /** Kontaktart im CRM (Photovate: customer | contact | representative). */
   contactType: string | null;
+  /** Geburtsdatum als Kalenderdatum (YYYY-MM-DD, deutsche Zeit). */
+  birthDate: string | null;
   archived: boolean;
   /**
    * Haken „Hat dem Newsletter zugestimmt“ im CRM. Nur ein Hinweis –
@@ -127,6 +129,7 @@ export function crmContact(partial: Partial<CrmContact> & { externalId: string }
     country: null,
     tags: [],
     contactType: null,
+    birthDate: null,
     archived: false,
     newsletterFlag: false,
     updatedAt: null,

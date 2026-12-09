@@ -4,6 +4,8 @@ export type Channel = (typeof CHANNELS)[number];
 
 /** Status eines Kontakts in Bezug auf Marketing-Kommunikation. */
 export const CONTACT_STATUSES = [
+  /** Keine Newsletter-Einwilligung (Standard, z. B. CRM-Kontakte). */
+  "none",
   "pending",
   "subscribed",
   "unsubscribed",

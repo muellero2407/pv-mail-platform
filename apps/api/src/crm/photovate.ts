@@ -13,8 +13,8 @@ import {
 /**
  * Photovate 2 über die „PV2 Supabase API“ (PostgREST), nur LESEND.
  * Felder live geprüft am 2026-12-09 (die veröffentlichte Spezifikation ist unvollständig,
- * z. B. fehlt dort `newsletter`). Bewusst NICHT abgefragt: IBAN, Steuernummern, Geburtsdatum,
- * Geo-Koordinaten, Bemerkungen.
+ * z. B. fehlt dort `newsletter`). Bewusst NICHT abgefragt: IBAN, Steuernummern,
+ * Geo-Koordinaten, Bemerkungen. Geburtsdatum auf Wunsch des Nutzers (2026-12-09).
  */
 
 export const CONTACT_COLUMNS = [
@@ -33,6 +33,7 @@ export const CONTACT_COLUMNS = [
   "tags",
   "archive",
   "newsletter",
+  "date_of_birth",
   "updated_at",
 ] as const;
 
@@ -219,6 +220,7 @@ export function mapContact(r: Row): CrmContact {
     country: text(r.country_code)?.toUpperCase() ?? null,
     tags: typeof r.tags === "string" ? r.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
     contactType: text(r.type),
+    birthDate: toBerlinDate(r.date_of_birth),
     archived: r.archive === true,
     newsletterFlag: r.newsletter === true,
     updatedAt: toUtcIso(r.updated_at),
@@ -250,6 +252,18 @@ export function toUtcIso(value: unknown): string | null {
   const hasZone = /(Z|[+-]\d{2}(:?\d{2})?)$/.test(value);
   const d = new Date(hasZone ? value : `${value}Z`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * Photovate speichert Geburtsdaten als Zeitpunkt; teils Mitternacht UTC, teils Mitternacht
+ * deutscher Zeit (= 22:00/23:00 UTC am Vortag). Kalenderdatum daher in Europe/Berlin bilden.
+ */
+export function toBerlinDate(value: unknown): string | null {
+  const iso = toUtcIso(value);
+  if (!iso) return null;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(iso),
+  );
 }
 
 function toNaiveUtc(iso: string): string {

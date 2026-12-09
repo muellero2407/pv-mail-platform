@@ -58,6 +58,11 @@ describe("SendService", () => {
     const pending = await svc.sendEmail({ ...base, to: "pending@example.test", kind: "campaign", contactId: "01JTESTPENDING00000000000A" });
     expect(pending).toMatchObject({ status: "not_subscribed", contactStatus: "pending" });
 
+    // Status „none“ (z. B. Photovate-Kontakt ohne Einwilligung) erhält ebenfalls keinen Newsletter.
+    await insertContact("01JTESTNONE000000000000000", "none@example.test", "none");
+    const none = await svc.sendEmail({ ...base, to: "none@example.test", kind: "campaign", contactId: "01JTESTNONE000000000000000" });
+    expect(none).toMatchObject({ status: "not_subscribed", contactStatus: "none" });
+
     const noContact = await svc.sendEmail({ ...base, to: "lead@example.test", kind: "automation" });
     expect(noContact).toMatchObject({ status: "not_subscribed", contactStatus: "missing" });
 

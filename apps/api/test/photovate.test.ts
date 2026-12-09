@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONTACT_COLUMNS, PhotovateAdapter, PhotovateApiError, toUtcIso } from "../src/crm/photovate.js";
+import { CONTACT_COLUMNS, PhotovateAdapter, PhotovateApiError, toBerlinDate, toUtcIso } from "../src/crm/photovate.js";
 
 // Erfundene Testdaten im Aufbau der echten Photovate-Antwort (enhanced_contacts / deals).
 const contactRow = {
@@ -18,6 +18,7 @@ const contactRow = {
   tags: "Kunde, Ansprechpartner",
   archive: null,
   newsletter: true,
+  date_of_birth: "1971-05-02T23:00:00+00:00",
   updated_at: "2026-11-11T07:55:31",
 };
 
@@ -77,7 +78,7 @@ describe("Photovate-Adapter", () => {
     const select = call.url.searchParams.get("select")!.split(",");
     expect(select).toEqual([...CONTACT_COLUMNS]);
     // Datensparsamkeit: sensible Felder werden nie abgefragt.
-    for (const forbidden of ["person_iban", "company_iban", "person_tax_number", "company_tax_number", "date_of_birth", "notes", "latitude"]) {
+    for (const forbidden of ["person_iban", "company_iban", "person_tax_number", "company_tax_number", "notes", "latitude"]) {
       expect(select).not.toContain(forbidden);
     }
     expect(call.url.searchParams.get("order")).toBe("id.asc");
@@ -102,6 +103,7 @@ describe("Photovate-Adapter", () => {
       country: "DE",
       tags: ["Kunde", "Ansprechpartner"],
       contactType: "customer",
+      birthDate: "1971-05-03",
       archived: false,
       newsletterFlag: true,
       updatedAt: "2026-11-11T07:55:31.000Z",
@@ -189,6 +191,13 @@ describe("Photovate-Adapter", () => {
   it("verweigert unvollständige Konfiguration", () => {
     expect(() => new PhotovateAdapter({ restUrl: "https://x.test", anonKey: "a", apiToken: "" })).toThrow();
     expect(() => new PhotovateAdapter({ restUrl: "http://x.test", anonKey: "a", apiToken: "b" })).toThrow();
+  });
+
+  it("toBerlinDate bildet das Kalenderdatum in deutscher Zeit", () => {
+    expect(toBerlinDate("1971-05-02T23:00:00+00:00")).toBe("1971-05-03"); // Mitternacht MEZ
+    expect(toBerlinDate("1980-07-14T22:00:00+00:00")).toBe("1980-07-15"); // Mitternacht MESZ
+    expect(toBerlinDate("1965-01-20T00:00:00+00:00")).toBe("1965-01-20");
+    expect(toBerlinDate(null)).toBeNull();
   });
 
   it("toUtcIso liest Zeitstempel ohne Zone als UTC", () => {

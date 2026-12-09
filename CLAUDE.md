@@ -31,9 +31,11 @@ Eigene E-Mail-Marketing-Plattform (Newsletter, Automationen, Lead-Eingang, ähnl
 **Stand:** Phase 1 abgenommen (siehe Abschnitt „Status“ unten).
 
 ## Datenmodell (D1, `apps/api/migrations`)
-Tabellen: contacts, consents, tags, contact_tags, segments, templates, campaigns, messages, events, automations, automation_runs, suppressions, sync_log, leads, ad_accounts, ad_campaign_stats.
+Tabellen: contacts, consents, tags, contact_tags, segments, templates, campaigns, messages, events, automations, automation_runs, suppressions, sync_log, leads, ad_accounts, ad_campaign_stats; seit 0002 zusätzlich crm_deals, crm_lookups.
 - IDs: ULID (TEXT). Zeitstempel: UTC, ISO-8601-Text (`2026-12-08T10:00:00.000Z`).
-- Kontakt-Status: `pending`, `subscribed`, `unsubscribed`, `bounced`, `complained`.
+- Kontakt-Status: `none` (keine Einwilligung, Standard – Entscheidung 2026-12-09), `pending` (DOI ausstehend), `subscribed`, `unsubscribed`, `bounced`, `complained`. Photovate-Haken `newsletter` → nur `contacts.crm_newsletter_flag`, KEINE Einwilligung.
+- Geburtsdatum (`contacts.birth_date`, YYYY-MM-DD in Europe/Berlin) wird auf Wunsch des Nutzers aus Photovate übernommen.
+- **Migrationen: contacts NIE per DROP TABLE neu aufbauen** – D1 erzwingt Fremdschlüssel, DROP löst CASCADE/SET NULL aus (consents/contact_tags weg). Stattdessen Spalte tauschen (ADD COLUMN → UPDATE → DROP COLUMN → RENAME), siehe 0002.
 - **Photovate-ID ist der fachliche Schlüssel** (nicht die E-Mail). `contacts.photovate_id` ist UNIQUE, aber nullable, solange ein Lead noch nicht nach Photovate übertragen wurde. Interne ULID ist Primärschlüssel.
 - Kanalneutral: `messages`, `suppressions`, `consents` haben `channel` (`email` | `whatsapp` | `sms`) und `address` (normalisiert: E-Mail lowercase, Telefon E.164).
 - `leads`: source, external_lead_id (UNIQUE je source), form_id, campaign_id, click_id + click_id_type (gclid/fbclid/…), raw_payload (JSON), contact_id, status.

@@ -16,7 +16,7 @@ export class RecordingMailProvider implements MailProvider {
 export async function insertContact(
   id: string,
   email: string,
-  status: "pending" | "subscribed" | "unsubscribed" | "bounced" | "complained",
+  status: "none" | "pending" | "subscribed" | "unsubscribed" | "bounced" | "complained",
 ): Promise<void> {
   const now = new Date().toISOString();
   await env.DB.prepare(
