@@ -1,15 +1,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
+import { ImportPage } from "./ImportPage";
 import { PhotovatePage } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-type Page = "start" | "sperrliste" | "photovate";
+type Page = "start" | "sperrliste" | "photovate" | "import";
 const pageFromHash = (): Page => {
   switch (window.location.hash) {
     case "#/sperrliste":
       return "sperrliste";
     case "#/photovate":
       return "photovate";
+    case "#/import":
+      return "import";
     default:
       return "start";
   }
@@ -58,6 +61,7 @@ export function App() {
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
           <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
+          <a href="#/import" className={page === "import" ? "active" : ""}>HubSpot-Import</a>
           <a href="#/sperrliste" className={page === "sperrliste" ? "active" : ""}>Sperrliste</a>
         </nav>
         <span className="spacer" />
@@ -69,6 +73,8 @@ export function App() {
           <SuppressionsPage />
         ) : page === "photovate" ? (
           <PhotovatePage />
+        ) : page === "import" ? (
+          <ImportPage />
         ) : (
           <>
             <h1>Start</h1>

@@ -1,3 +1,4 @@
 export * from "./channels.js";
 export * from "./crm-adapter.js";
 export * from "./lead-source.js";
+export * from "./hubspot.js";

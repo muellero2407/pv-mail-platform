@@ -53,3 +53,10 @@ td.address { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; w
 ul.plain { list-style: none; padding: 0; margin: 0; font-size: .95rem; }
 ul.plain li { padding: 3px 0; }
 .card .row.wrap { margin-bottom: 4px; }
+table.compact { width: auto; margin-top: 8px; }
+label.check { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
+label.check input { flex: none; margin-top: 4px; }
+.details { margin-top: 12px; }
+.details .row { margin-bottom: 8px; align-items: center; }
+button.secondary.active { background: #eef2ff; }
+input[type="file"] { border: 1px dashed #c8ced8; background: #fafbfc; }

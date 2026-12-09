@@ -152,3 +152,57 @@ async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) throw new ApiError(401, "Nicht angemeldet");
   return (await res.json()) as T;
 }
+
+// ---------------------------------------------------------------------------
+// HubSpot-Import
+// ---------------------------------------------------------------------------
+
+export type ImportAction =
+  | "subscribe_new"
+  | "subscribe_existing"
+  | "already_subscribed"
+  | "blocked"
+  | "unsubscribe"
+  | "bounce"
+  | "no_consent_new"
+  | "no_consent_existing"
+  | "no_consent_skipped";
+
+export interface ImportRowResult {
+  line: number;
+  action: ImportAction;
+  note?: string;
+}
+
+export interface ImportChunkResult {
+  results: ImportRowResult[];
+  counts: Partial<Record<ImportAction, number>>;
+  failed?: number;
+}
+
+export interface ImportHistoryItem {
+  id: string;
+  status: "running" | "success" | "partial" | "failed";
+  records_total: number;
+  records_failed: number;
+  started_at: string;
+  finished_at: string | null;
+  triggered_by: string | null;
+  fileName: string | null;
+  counts: Partial<Record<ImportAction | "failed", number>>;
+}
+
+export const importApi = {
+  preview: (rows: unknown[], includeNoConsent: boolean) =>
+    request<ImportChunkResult>("/api/admin/import/hubspot/preview", { method: "POST", body: JSON.stringify({ rows, includeNoConsent }) }),
+  start: (fileName: string, total: number, includeNoConsent: boolean) =>
+    request<{ importId: string }>("/api/admin/import/hubspot/start", {
+      method: "POST",
+      body: JSON.stringify({ fileName, total, includeNoConsent }),
+    }),
+  commit: (importId: string, rows: unknown[]) =>
+    request<ImportChunkResult>("/api/admin/import/hubspot/commit", { method: "POST", body: JSON.stringify({ importId, rows }) }),
+  finish: (importId: string, aborted = false) =>
+    request<{ status: string }>("/api/admin/import/hubspot/finish", { method: "POST", body: JSON.stringify({ importId, aborted }) }),
+  history: () => request<{ items: ImportHistoryItem[] }>("/api/admin/import/hubspot/history"),
+};

@@ -10,6 +10,7 @@
     "test": "echo 'keine Tests im Admin (Phase 1)'"
   },
   "dependencies": {
+    "@pv/shared": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
