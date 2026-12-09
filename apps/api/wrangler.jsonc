@@ -33,7 +33,7 @@
   "vars": {
     "ENVIRONMENT": "production",
     "ACCESS_TEAM_DOMAIN": "mueller-systems.cloudflareaccess.com",
-    "ACCESS_AUD": "",                  // Application Audience (AUD) Tag der Access-Anwendung
+    "ACCESS_AUD": "86ec9b54ef9992fc7fc8ff2107fb870c1a94ba2935f713f9237ac3ee38239c9b",
     "PUBLIC_BASE_URL": "https://pv-mail-platform.mueller-1ae.workers.dev",
     "MAIL_FROM_ADDRESS": "newsletter@news.mueller-systems.eu",
     "MAIL_FROM_NAME": "Müller Systems GmbH",
