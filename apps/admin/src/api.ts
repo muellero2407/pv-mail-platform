@@ -19,6 +19,8 @@ export interface Suppression {
   details: { by?: string; note?: string; [k: string]: unknown };
   created_at: string;
   releasable: boolean;
+  /** Eigene Adresse des angemeldeten Nutzers – darf auch nach Abmeldung reaktiviert werden. */
+  own: boolean;
 }
 
 export interface SuppressionList {

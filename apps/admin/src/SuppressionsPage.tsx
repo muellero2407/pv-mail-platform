@@ -51,17 +51,20 @@ export function SuppressionsPage() {
 
   async function release(item: Suppression) {
     const ok = window.confirm(
-      `${item.address} wirklich aus der Sperrliste entfernen?\n\n` +
-        "Nur tun, wenn die Adresse nachweislich wieder funktioniert (z. B. Postfach war voll oder Tippfehler korrigiert). " +
-        "Wiederholte Bounces schaden dem Ruf beim Mailversand.\n\n" +
-        "Newsletter erhält der Kontakt trotzdem nur, wenn er angemeldet ist.",
+      item.own && !["hard_bounce", "manual"].includes(item.reason)
+        ? `Deine eigene Adresse ${item.address} wieder freigeben?\n\n` +
+            "Damit nimmst du deine Abmeldung zurück. Das wird mit deinem Namen protokolliert."
+        : `${item.address} wirklich aus der Sperrliste entfernen?\n\n` +
+            "Nur tun, wenn die Adresse nachweislich wieder funktioniert (z. B. Postfach war voll oder Tippfehler korrigiert). " +
+            "Wiederholte Bounces schaden dem Ruf beim Mailversand.\n\n" +
+            "Newsletter erhält der Kontakt trotzdem nur, wenn er angemeldet ist.",
     );
     if (!ok) return;
     setNotice(null);
     setError(null);
     try {
       await api.releaseSuppression(item.id);
-      setNotice(`${item.address} wurde freigegeben.`);
+      setNotice(item.own ? `${item.address} ist wieder aktiv.` : `${item.address} wurde freigegeben.`);
       await load(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -121,7 +124,10 @@ export function SuppressionsPage() {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id}>
-                    <td className="address">{item.address}</td>
+                    <td className="address">
+                      {item.address}
+                      {item.own && <span className="badge neutral own">du</span>}
+                    </td>
                     <td>
                       <span className={`badge ${REASON_CLASS[item.reason]}`}>{REASON_LABELS[item.reason] ?? item.reason}</span>
                     </td>
@@ -133,7 +139,7 @@ export function SuppressionsPage() {
                     <td className="nowrap">
                       {item.releasable ? (
                         <button type="button" className="secondary" onClick={() => void release(item)}>
-                          Freigeben
+                          {item.own ? "Reaktivieren" : "Freigeben"}
                         </button>
                       ) : (
                         <span

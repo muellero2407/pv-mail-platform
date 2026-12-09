@@ -11,6 +11,19 @@ import type { AppEnv } from "../types.js";
  */
 export const RELEASABLE_REASONS = ["hard_bounce", "manual"] as const;
 
+/**
+ * Darf der angemeldete Nutzer diesen Eintrag freigeben?
+ * Hardbounce/manuell: ja. Abmeldung/Beschwerde: nur die eigene Adresse – dann ist die
+ * Reaktivierung die eigene, per Cloudflare Access nachgewiesene Willensäußerung.
+ */
+function canRelease(row: { reason: string; address: string }, userEmail: string): boolean {
+  return (RELEASABLE_REASONS as readonly string[]).includes(row.reason) || isOwnAddress(row.address, userEmail);
+}
+
+function isOwnAddress(address: string, userEmail: string): boolean {
+  return !!userEmail && address === normalizeAddress("email", userEmail);
+}
+
 const REASONS = ["hard_bounce", "complaint", "unsubscribe", "manual"] as const;
 const MAX_LIMIT = 200;
 
@@ -45,6 +58,7 @@ export function suppressionRoutes() {
       where.push(`reason = ?`);
       binds.push(reason);
     }
+    const user = c.get("user").email;
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
     const [rows, total] = await Promise.all([
@@ -63,7 +77,8 @@ export function suppressionRoutes() {
       items: rows.results.map((r) => ({
         ...r,
         details: safeJson(r.details),
-        releasable: (RELEASABLE_REASONS as readonly string[]).includes(r.reason),
+        releasable: canRelease(r, user),
+        own: isOwnAddress(r.address, user),
       })),
       total: total?.n ?? 0,
       limit,
@@ -102,7 +117,7 @@ export function suppressionRoutes() {
   });
 
   /**
-   * Eintrag freigeben – nur Hardbounce und manuelle Sperre.
+   * Eintrag freigeben – Hardbounce und manuelle Sperre; Abmeldung/Beschwerde nur bei der eigenen Adresse.
    * Der Kontakt-Status wird bewusst NICHT geändert: Ein Newsletter geht weiterhin nur an „subscribed“.
    */
   app.delete("/:id", async (c) => {
@@ -112,12 +127,13 @@ export function suppressionRoutes() {
       .bind(c.req.param("id"))
       .first<SuppressionRow>();
     if (!row) return c.json({ error: "not_found" }, 404);
-    if (!(RELEASABLE_REASONS as readonly string[]).includes(row.reason)) {
+    const user = c.get("user").email;
+    if (!canRelease(row, user)) {
       return c.json({ error: "not_releasable", reason: row.reason }, 403);
     }
 
     await c.env.DB.batch([
-      c.env.DB.prepare(`DELETE FROM suppressions WHERE id = ? AND reason IN ('hard_bounce', 'manual')`).bind(row.id),
+      c.env.DB.prepare(`DELETE FROM suppressions WHERE id = ?`).bind(row.id),
       insertEventStmt(c.env.DB, {
         type: "suppression.removed",
         channel: row.channel,
@@ -127,7 +143,8 @@ export function suppressionRoutes() {
           source: row.source,
           details: safeJson(row.details),
           suppressedAt: row.created_at,
-          by: c.get("user").email,
+          by: user,
+          self: isOwnAddress(row.address, user),
         },
       }),
     ]);

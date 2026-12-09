@@ -36,3 +36,4 @@ td.address { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; w
 .small { font-size: .85rem; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; white-space: nowrap; }
 .badge.neutral { background: #eef0f4; color: #374151; }
+.badge.own { margin-left: 6px; font-family: system-ui, sans-serif; }

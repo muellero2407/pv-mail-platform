@@ -32,7 +32,7 @@ async function auth(): Promise<Record<string, string>> {
 const unique = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}@example.test`;
 
 interface ListResponse {
-  items: { id: string; address: string; reason: string; releasable: boolean; details: Record<string, unknown> }[];
+  items: { id: string; address: string; reason: string; releasable: boolean; own: boolean; details: Record<string, unknown> }[];
   total: number;
 }
 
@@ -130,6 +130,18 @@ describe("Sperrliste im Admin", () => {
 
     const again = await app().request(`/api/admin/suppressions/${id}`, { method: "DELETE", headers: await auth() }, env);
     expect(again.status).toBe(404);
+  });
+
+  it("erlaubt die Reaktivierung der eigenen Adresse, auch nach Abmeldung", async () => {
+    // auth() meldet „team@example.test“ an.
+    await addSuppression(env.DB, { channel: "email", address: "team@example.test", reason: "unsubscribe", source: "one_click" });
+    const item = (await list(`?q=team%40example.test`)).items.find((i) => i.address === "team@example.test")!;
+    expect(item).toMatchObject({ releasable: true, own: true });
+
+    const res = await app().request(`/api/admin/suppressions/${item.id}`, { method: "DELETE", headers: await auth() }, env);
+    expect(res.status).toBe(200);
+    expect(await countRows("suppressions", "address = 'team@example.test'")).toBe(0);
+    expect(await countRows("events", "type = 'suppression.removed' AND data LIKE '%\"self\":true%' AND data LIKE '%team@example.test%'")).toBe(1);
   });
 
   it("verweigert die Freigabe von Abmeldungen und Beschwerden (DSGVO)", async () => {
