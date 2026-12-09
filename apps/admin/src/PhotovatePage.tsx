@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { crmApi, type CrmContactRow, type CrmStatus, type CrmTestResult, type SyncJob } from "./api";
+import { crmApi, writebackApi, type CrmContactRow, type CrmStatus, type CrmTestResult, type SyncJob, type WritebackCategory, type WritebackItem, type WritebackPreview } from "./api";
 
 const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin" });
 const num = new Intl.NumberFormat("de-DE");
@@ -234,6 +234,7 @@ export function PhotovatePage() {
         )}
       </section>
 
+      <WritebackCard refreshKey={last?.finished_at ?? ""} />
       <LookupsCard lookups={status.lookups} />
       <ContactsCard refreshKey={last?.finished_at ?? ""} />
     </>
@@ -387,6 +388,121 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
         <button type="button" className="secondary" onClick={() => void load(items.length)}>
           Weitere laden
         </button>
+      )}
+    </section>
+  );
+}
+
+const WB: { key: WritebackCategory; label: string; help: string; cls: string }[] = [
+  { key: "set_flag", label: "Haken setzen", help: "In Photovate vorhanden, bei uns angemeldet – Haken „Newsletter“ fehlt.", cls: "ok" },
+  { key: "create", label: "Neu in Photovate anlegen", help: "Nur bei uns (z. B. aus HubSpot) und angemeldet.", cls: "ok" },
+  { key: "review", label: "Erst prüfen (möglicher Doppelgänger)", help: "Die E-Mail steht in Photovate schon als weitere Adresse eines Kontakts – nicht automatisch anlegen.", cls: "warn" },
+  { key: "clear_flag", label: "Haken entfernen", help: "Haken gesetzt, aber bei uns abgemeldet, unzustellbar oder gesperrt.", cls: "warn" },
+  { key: "flag_no_consent", label: "Nur Hinweis: Haken ohne Einwilligung", help: "Haken in Photovate gesetzt, bei uns aber keine Einwilligung. Wird nicht geändert.", cls: "neutral" },
+];
+
+function WritebackCard({ refreshKey }: { refreshKey: string }) {
+  const [data, setData] = useState<WritebackPreview | null>(null);
+  const [category, setCategory] = useState<WritebackCategory | null>(null);
+  const [items, setItems] = useState<WritebackItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async (cat: WritebackCategory | null, offset = 0) => {
+    setLoading(true);
+    try {
+      const res = await writebackApi.preview(cat ?? undefined, offset);
+      setData(res);
+      setItems((prev) => (offset === 0 ? (res.list?.items ?? []) : [...prev, ...(res.list?.items ?? [])]));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(category);
+  }, [load, category, refreshKey]);
+
+  const total = data?.list?.total ?? 0;
+  return (
+    <section className="card">
+      <h2>Rückübertragung nach Photovate – Probelauf</h2>
+      <p className="msg neutral-box">
+        Nur eine Vorschau: <strong>Es wird nichts nach Photovate geschrieben.</strong> Die Übertragung wird erst eingebaut, wenn
+        Photovate bestätigt hat, wie Kontakte über die Schnittstelle angelegt und geändert werden.
+      </p>
+      {data && (
+        <p className="small">
+          Quelle für neue Kontakte: „{data.sourceName}“{" "}
+          {data.source ? <span className="badge ok">in Photovate vorhanden</span> : <span className="badge warn">in Photovate nicht gefunden</span>}
+        </p>
+      )}
+      {error && <p className="msg error">Fehler: {error}</p>}
+      <div className="stats">
+        {WB.map((w) => (
+          <button
+            key={w.key}
+            type="button"
+            className={`stat stat-button ${category === w.key ? "active" : ""}`}
+            onClick={() => setCategory(category === w.key ? null : w.key)}
+            title={w.help}
+          >
+            <div className="stat-value">{data ? num.format(data.counts[w.key]) : "…"}</div>
+            <div className="stat-label">
+              <span className={`badge ${w.cls}`}>{w.label}</span>
+            </div>
+            <div className="hint">{w.help}</div>
+          </button>
+        ))}
+      </div>
+      <p className="hint">Auf eine Kachel klicken, um die Kontakte zu sehen.</p>
+
+      {category && (
+        <>
+          <p className="hint">{loading ? "Lade …" : `${num.format(total)} Kontakte`}</p>
+          {items.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name / Firma</th>
+                    <th>E-Mail</th>
+                    <th>Status bei uns</th>
+                    <th>{category === "review" ? "Gefunden in Photovate bei" : "Herkunft"}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((i) => (
+                    <tr key={i.id}>
+                      <td>{[i.first_name, i.last_name].filter(Boolean).join(" ") || i.company || "–"}</td>
+                      <td className="address">{i.email ?? "–"}</td>
+                      <td>
+                        <span className={`badge ${i.status === "subscribed" ? "ok" : "neutral"}`}>{CONTACT_STATUS[i.status] ?? i.status}</span>
+                      </td>
+                      <td className="small">
+                        {category === "review"
+                          ? (i.matches ?? []).map((m) => m.name || m.photovate_id).join(", ")
+                          : i.photovate_id
+                            ? "Photovate"
+                            : i.source === "hubspot"
+                              ? "HubSpot"
+                              : (i.source ?? "–")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {items.length < total && !loading && (
+            <button type="button" className="secondary" onClick={() => void load(category, items.length)}>
+              Weitere laden
+            </button>
+          )}
+        </>
       )}
     </section>
   );

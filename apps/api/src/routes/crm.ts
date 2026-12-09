@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { createPhotovateAdapter } from "../crm/photovate.js";
 import { createPhotovateSync, photovateConfigured } from "../crm/run.js";
 import type { JobKind } from "../crm/sync.js";
+import { WRITEBACK_CATEGORIES, WRITEBACK_SOURCE_NAME, writebackCounts, writebackList, type WritebackCategory } from "../crm/writeback.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import type { Env } from "../env.js";
 
@@ -159,6 +160,23 @@ export function crmRoutes(deps: AppDeps) {
         .first<{ n: number }>(),
     ]);
     return c.json({ items: rows.results, total: total?.n ?? 0, limit, offset });
+  });
+
+  /** Probelauf der Rückübertragung nach Photovate – liest nur, schreibt nichts. */
+  app.get("/writeback", async (c) => {
+    const category = (c.req.query("category") ?? "") as WritebackCategory | "";
+    if (category && !(WRITEBACK_CATEGORIES as readonly string[]).includes(category)) return c.json({ error: "invalid_category" }, 400);
+    const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "50", 10) || 50, 1), MAX_LIMIT);
+    const offset = Math.max(Number.parseInt(c.req.query("offset") ?? "0", 10) || 0, 0);
+
+    const [counts, source, list] = await Promise.all([
+      writebackCounts(c.env.DB),
+      c.env.DB.prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE kind = 'source' AND name = ? LIMIT 1`)
+        .bind(WRITEBACK_SOURCE_NAME)
+        .first<{ id: string; name: string }>(),
+      category ? writebackList(c.env.DB, category, limit, offset) : Promise.resolve(null),
+    ]);
+    return c.json({ counts, source: source ?? null, sourceName: WRITEBACK_SOURCE_NAME, list });
   });
 
   return app;

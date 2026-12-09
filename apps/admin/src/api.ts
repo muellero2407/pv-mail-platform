@@ -213,3 +213,38 @@ export const importApi = {
     request<{ status: string }>("/api/admin/import/hubspot/finish", { method: "POST", body: JSON.stringify({ importId, aborted }) }),
   history: () => request<{ items: ImportHistoryItem[] }>("/api/admin/import/hubspot/history"),
 };
+
+// ---------------------------------------------------------------------------
+// Rückübertragung nach Photovate (Probelauf)
+// ---------------------------------------------------------------------------
+
+export type WritebackCategory = "set_flag" | "clear_flag" | "create" | "review" | "flag_no_consent";
+
+export interface WritebackItem {
+  id: string;
+  photovate_id: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  status: string;
+  source: string | null;
+  crm_newsletter_flag: number;
+  matches?: { photovate_id: string; name: string }[];
+}
+
+export interface WritebackPreview {
+  counts: Record<WritebackCategory, number>;
+  source: { id: string; name: string } | null;
+  sourceName: string;
+  list: { items: WritebackItem[]; total: number } | null;
+}
+
+export const writebackApi = {
+  preview: (category?: WritebackCategory, offset = 0) => {
+    const qs = new URLSearchParams();
+    if (category) qs.set("category", category);
+    if (offset) qs.set("offset", String(offset));
+    return request<WritebackPreview>(`/api/admin/crm/writeback?${qs}`);
+  },
+};
