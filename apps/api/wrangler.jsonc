@@ -42,9 +42,13 @@
     "MAIL_REPLY_TO": "",
     "SES_REGION": "eu-north-1",
     "SES_CONFIGURATION_SET": "pv-mail-default",
-    "SNS_ALLOWED_TOPIC_ARNS": "arn:aws:sns:eu-north-1:453388807338:ses-events" // kommagetrennt
+    "SNS_ALLOWED_TOPIC_ARNS": "arn:aws:sns:eu-north-1:453388807338:ses-events", // kommagetrennt
+    // Photovate PV2 (nur Admin-Worker). Anon-Key ist öffentlich (steht in der Photovate-API-Doku), kein Geheimnis.
+    // Geheim ist nur PHOTOVATE_API_TOKEN → im Dashboard als Geheimnis.
+    "PHOTOVATE_REST_URL": "https://wciphslhsvbebhtdedsz.supabase.co/rest/v1",
+    "PHOTOVATE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjaXBoc2xoc3ZiZWJodGRlZHN6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAzNDIyMjQsImV4cCI6MjA3NTkxODIyNH0.iXpbBCsNIcjvfXHpYj2zY5ZhUkPIvJr98bxqlPmypzk"
   },
-  // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET
+  // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET, PHOTOVATE_API_TOKEN
   // → wrangler secret put <NAME>   bzw. lokal in .dev.vars
 
   "d1_databases": [

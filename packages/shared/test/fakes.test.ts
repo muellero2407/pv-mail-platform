@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeCrmAdapter, FakeLeadSource, normalizeAddress } from "../src/index.js";
+import { crmContact, FakeCrmAdapter, FakeLeadSource, normalizeAddress } from "../src/index.js";
 
 const req = (headers: Record<string, string>, body: unknown) => ({
   method: "POST",
@@ -11,12 +11,12 @@ const req = (headers: Record<string, string>, body: unknown) => ({
 describe("FakeCrmAdapter", () => {
   it("blättert Kontakte seitenweise", async () => {
     const crm = new FakeCrmAdapter(
-      Array.from({ length: 5 }, (_, i) => ({ externalId: `pv-${i}`, attributes: {} })),
+      Array.from({ length: 5 }, (_, i) => crmContact({ externalId: `pv-${i}` })),
     );
     const first = await crm.listContacts({ limit: 3 });
-    expect(first.contacts).toHaveLength(3);
+    expect(first.items).toHaveLength(3);
     const second = await crm.listContacts({ limit: 3, cursor: first.nextCursor });
-    expect(second.contacts.map((c) => c.externalId)).toEqual(["pv-3", "pv-4"]);
+    expect(second.items.map((c) => c.externalId)).toEqual(["pv-3", "pv-4"]);
     expect(second.nextCursor).toBeNull();
   });
 

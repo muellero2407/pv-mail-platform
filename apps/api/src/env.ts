@@ -19,8 +19,14 @@ export interface Env {
   SES_CONFIGURATION_SET?: string;
   SNS_ALLOWED_TOPIC_ARNS: string;
 
+  /** Photovate PV2 (Supabase/PostgREST), nur Admin-Worker. */
+  PHOTOVATE_REST_URL?: string;
+  /** Öffentlicher Anon-Key aus der Photovate-Doku (kein Geheimnis). */
+  PHOTOVATE_ANON_KEY?: string;
+
   // Secrets
   AWS_ACCESS_KEY_ID?: string;
   AWS_SECRET_ACCESS_KEY?: string;
   UNSUBSCRIBE_SECRET?: string;
+  PHOTOVATE_API_TOKEN?: string;
 }

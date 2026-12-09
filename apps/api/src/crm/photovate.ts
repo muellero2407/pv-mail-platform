@@ -1,0 +1,276 @@
+import {
+  isValidEmail,
+  normalizeEmail,
+  type CrmAdapter,
+  type CrmContact,
+  type CrmDeal,
+  type CrmLookupItem,
+  type CrmLookups,
+  type ListParams,
+  type ListResult,
+} from "@pv/shared";
+
+/**
+ * Photovate 2 über die „PV2 Supabase API“ (PostgREST), nur LESEND.
+ * Felder live geprüft am 2026-12-09 (die veröffentlichte Spezifikation ist unvollständig,
+ * z. B. fehlt dort `newsletter`). Bewusst NICHT abgefragt: IBAN, Steuernummern, Geburtsdatum,
+ * Geo-Koordinaten, Bemerkungen.
+ */
+
+export const CONTACT_COLUMNS = [
+  "id",
+  "type",
+  "first_name",
+  "last_name",
+  "company_name",
+  "primary_email",
+  "all_emails",
+  "primary_phone",
+  "street",
+  "postal_code",
+  "city",
+  "country_code",
+  "tags",
+  "archive",
+  "newsletter",
+  "updated_at",
+] as const;
+
+export const DEAL_COLUMNS = [
+  "id",
+  "contact_id",
+  "deal_number",
+  "status_id",
+  "project_type_id",
+  "source_id",
+  "is_archived",
+  "order_amount",
+  "created_at",
+  "updated_at",
+] as const;
+
+const MAX_LIMIT = 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PhotovateConfig {
+  /** z. B. https://<projekt>.supabase.co/rest/v1 */
+  restUrl: string;
+  /** Öffentlicher Anon-Key (steht in der Photovate-Doku). */
+  anonKey: string;
+  /** Geheimer API-Schlüssel des Mandanten. */
+  apiToken: string;
+  fetch?: typeof fetch;
+  /** Für Tests: Wartezeit zwischen Wiederholungen. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export class PhotovateApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = "PhotovateApiError";
+  }
+}
+
+type Row = Record<string, unknown>;
+
+export class PhotovateAdapter implements CrmAdapter {
+  readonly name = "photovate";
+  private readonly fetchImpl: typeof fetch;
+  private readonly sleep: (ms: number) => Promise<void>;
+
+  constructor(private readonly config: PhotovateConfig) {
+    if (!config.restUrl.startsWith("https://")) throw new Error("PHOTOVATE_REST_URL muss mit https:// beginnen");
+    if (!config.anonKey || !config.apiToken) throw new Error("Photovate-Zugang ist nicht konfiguriert");
+    this.fetchImpl = config.fetch ?? ((input, init) => fetch(input, init));
+    this.sleep = config.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  async listContacts(params: ListParams = {}): Promise<ListResult<CrmContact>> {
+    // enhanced_contacts.updated_at ist „timestamp without time zone“ → Vergleichswert ohne Zone.
+    const rows = await this.listRows("enhanced_contacts", CONTACT_COLUMNS, params, toNaiveUtc);
+    return { items: rows.items.map(mapContact), nextCursor: rows.nextCursor };
+  }
+
+  async getContact(externalId: string): Promise<CrmContact | null> {
+    if (!UUID_RE.test(externalId)) return null;
+    const rows = await this.get("enhanced_contacts", { select: CONTACT_COLUMNS.join(","), id: `eq.${externalId}`, limit: "1" });
+    return rows[0] ? mapContact(rows[0]) : null;
+  }
+
+  async listDeals(params: ListParams = {}): Promise<ListResult<CrmDeal>> {
+    const rows = await this.listRows("deals", DEAL_COLUMNS, params, (iso) => iso);
+    return { items: rows.items.map(mapDeal), nextCursor: rows.nextCursor };
+  }
+
+  async getLookups(): Promise<CrmLookups> {
+    const [statuses, sources, tags, types] = await Promise.all([
+      this.get("deal_statuses", { select: "id,status,internal_id,sort_order,is_template", order: "sort_order.asc" }),
+      this.get("sources", { select: "id,name,is_deleted,is_system", order: "sort_order.asc" }),
+      this.get("tags", { select: "id,name", order: "sort_order.asc" }),
+      this.get("project_types", { select: "id,name,is_deleted", order: "name.asc" }),
+    ]);
+    return {
+      dealStatuses: statuses.map((r) =>
+        lookup(r, "status", { internalId: r.internal_id ?? null, sortOrder: r.sort_order ?? null, isTemplate: r.is_template === true }),
+      ),
+      sources: sources.map((r) => lookup(r, "name", { deleted: r.is_deleted === true, system: r.is_system === true })),
+      tags: tags.map((r) => lookup(r, "name")),
+      projectTypes: types.map((r) => lookup(r, "name", { deleted: r.is_deleted === true })),
+    };
+  }
+
+  /** Blättern per Schlüssel (id aufsteigend) – stabil, auch wenn sich Daten währenddessen ändern. */
+  private async listRows(
+    table: string,
+    columns: readonly string[],
+    params: ListParams,
+    formatSince: (iso: string) => string,
+  ): Promise<ListResult<Row>> {
+    const limit = Math.min(Math.max(params.limit ?? MAX_LIMIT, 1), MAX_LIMIT);
+    const query: Record<string, string> = { select: columns.join(","), order: "id.asc", limit: String(limit) };
+    if (params.cursor) {
+      if (!UUID_RE.test(params.cursor)) throw new Error("Ungültiger Cursor");
+      query.id = `gt.${params.cursor}`;
+    }
+    if (params.updatedSince) {
+      const since = new Date(params.updatedSince);
+      if (Number.isNaN(since.getTime())) throw new Error("Ungültiges updatedSince");
+      query.updated_at = `gte.${formatSince(since.toISOString())}`;
+    }
+    const items = await this.get(table, query);
+    const last = items.at(-1);
+    return { items, nextCursor: items.length === limit && last ? String(last.id) : null };
+  }
+
+  private async get(table: string, query: Record<string, string>): Promise<Row[]> {
+    const url = `${this.config.restUrl.replace(/\/+$/, "")}/${table}?${new URLSearchParams(query)}`;
+    const delays = [500, 2000];
+    for (let attempt = 0; ; attempt++) {
+      let error: PhotovateApiError;
+      try {
+        const res = await this.fetchImpl(url, {
+          headers: {
+            apikey: this.config.anonKey,
+            authorization: `Bearer ${this.config.apiToken}`,
+            accept: "application/json",
+          },
+          redirect: "manual", // Workers kennt redirect: "error" nicht
+        });
+        if (res.ok) {
+          const body: unknown = await res.json();
+          if (!Array.isArray(body)) throw new PhotovateApiError(res.status, `Unerwartete Antwort von ${table}`, false);
+          return body as Row[];
+        }
+        const retryable = res.status === 429 || res.status >= 500;
+        error = new PhotovateApiError(res.status, `Photovate ${table}: HTTP ${res.status} ${await errorText(res)}`, retryable);
+      } catch (e) {
+        if (e instanceof PhotovateApiError) throw e;
+        error = new PhotovateApiError(0, `Photovate ${table}: ${e instanceof Error ? e.message : String(e)}`, true);
+      }
+      const delay = delays[attempt];
+      if (!error.retryable || delay === undefined) throw error;
+      await this.sleep(delay);
+    }
+  }
+}
+
+export function createPhotovateAdapter(env: {
+  PHOTOVATE_REST_URL?: string;
+  PHOTOVATE_ANON_KEY?: string;
+  PHOTOVATE_API_TOKEN?: string;
+}): PhotovateAdapter {
+  return new PhotovateAdapter({
+    restUrl: env.PHOTOVATE_REST_URL ?? "",
+    anonKey: env.PHOTOVATE_ANON_KEY ?? "",
+    apiToken: env.PHOTOVATE_API_TOKEN ?? "",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Abbildung Photovate → neutrale Typen
+// ---------------------------------------------------------------------------
+
+export function mapContact(r: Row): CrmContact {
+  const emails: string[] = [];
+  const add = (raw: unknown) => {
+    if (typeof raw !== "string") return;
+    for (const part of raw.split(/[,;]/)) {
+      const e = normalizeEmail(part);
+      if (e && isValidEmail(e) && !emails.includes(e)) emails.push(e);
+    }
+  };
+  add(r.primary_email);
+  add(r.all_emails);
+  return {
+    externalId: String(r.id),
+    email: emails[0] ?? null,
+    emails,
+    phone: text(r.primary_phone),
+    firstName: text(r.first_name),
+    lastName: text(r.last_name),
+    company: text(r.company_name),
+    street: text(r.street),
+    postalCode: text(r.postal_code),
+    city: text(r.city),
+    country: text(r.country_code)?.toUpperCase() ?? null,
+    tags: typeof r.tags === "string" ? r.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
+    contactType: text(r.type),
+    archived: r.archive === true,
+    newsletterFlag: r.newsletter === true,
+    updatedAt: toUtcIso(r.updated_at),
+  };
+}
+
+export function mapDeal(r: Row): CrmDeal {
+  const amount = typeof r.order_amount === "number" ? r.order_amount : Number.parseFloat(String(r.order_amount ?? ""));
+  return {
+    externalId: String(r.id),
+    contactExternalId: String(r.contact_id),
+    dealNumber: text(r.deal_number),
+    statusId: text(r.status_id),
+    projectTypeId: text(r.project_type_id),
+    sourceId: text(r.source_id),
+    archived: r.is_archived === true,
+    amount: Number.isFinite(amount) ? amount : null,
+    createdAt: toUtcIso(r.created_at),
+    updatedAt: toUtcIso(r.updated_at),
+  };
+}
+
+/**
+ * Photovate liefert teils „timestamp without time zone“ (z. B. 2026-11-11T07:55:31).
+ * Supabase speichert in UTC → ohne Zone als UTC lesen.
+ */
+export function toUtcIso(value: unknown): string | null {
+  if (typeof value !== "string" || !value) return null;
+  const hasZone = /(Z|[+-]\d{2}(:?\d{2})?)$/.test(value);
+  const d = new Date(hasZone ? value : `${value}Z`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function toNaiveUtc(iso: string): string {
+  return iso.replace(/Z$/, "");
+}
+
+function text(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t ? t : null;
+}
+
+function lookup(r: Row, nameField: string, meta?: Record<string, unknown>): CrmLookupItem {
+  return { id: String(r.id), name: String(r[nameField] ?? "").trim(), ...(meta ? { meta } : {}) };
+}
+
+async function errorText(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { message?: string; code?: string };
+    return [body.code, body.message].filter(Boolean).join(" ").slice(0, 200);
+  } catch {
+    return "";
+  }
+}
