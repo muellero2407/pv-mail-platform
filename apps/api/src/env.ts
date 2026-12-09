@@ -35,6 +35,8 @@ export interface Env {
   PRIVACY_POLICY_URL?: string;
   /** Optional: eigener Einwilligungstext; sonst Standardtext aus src/doi/texts.ts. */
   NEWSLETTER_CONSENT_TEXT?: string;
+  /** E-Mail-Adresse(n) des Teams für Benachrichtigungen über neue Leads (kommagetrennt). Leer = keine Benachrichtigung. */
+  LEAD_NOTIFY_EMAIL?: string;
 
   // Secrets
   AWS_ACCESS_KEY_ID?: string;
@@ -44,4 +46,6 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
   /** Schlüssel aus dem Google-Ads-Lead-Formular (google_key); mehrere kommagetrennt (Schlüsselwechsel). Nur Public-Worker. */
   GOOGLE_ADS_LEAD_KEY?: string;
+  /** Schlüssel für Website-Anfragen von Servern (Header x-lead-key), mehrere kommagetrennt. Nur Public-Worker. */
+  LANDINGPAGE_LEAD_KEY?: string;
 }

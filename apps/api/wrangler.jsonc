@@ -64,7 +64,8 @@
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.
   // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),
   // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular),
-  // GOOGLE_ADS_LEAD_KEY (Schlüssel aus dem Google-Ads-Lead-Formular; mehrere kommagetrennt).
+  // GOOGLE_ADS_LEAD_KEY (Schlüssel aus dem Google-Ads-Lead-Formular; mehrere kommagetrennt),
+  // LANDINGPAGE_LEAD_KEY (optional: Website-Anfragen von Servern, Header x-lead-key).
   "env": {
     "public": {
       "name": "pv-mail-public",
@@ -89,7 +90,9 @@
         // Turnstile-Site-Key ist öffentlich. Leer = Formular zeigt „noch nicht eingerichtet“.
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGoFpt0UsYoQASRU",
         // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
-        "PRIVACY_POLICY_URL": "https://mueller-systems.eu/datenschutzerklaerung/"
+        "PRIVACY_POLICY_URL": "https://mueller-systems.eu/datenschutzerklaerung/",
+        // Team-Benachrichtigung über neue Leads/Anfragen (kommagetrennt). Leer = keine Benachrichtigung.
+        "LEAD_NOTIFY_EMAIL": ""
       },
       "d1_databases": [
         {

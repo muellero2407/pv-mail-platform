@@ -11,3 +11,5 @@ PHOTOVATE_API_TOKEN=
 TURNSTILE_SECRET_KEY=
 # Google-Ads-Lead-Formular: Schlüssel (google_key), mehrere kommagetrennt
 GOOGLE_ADS_LEAD_KEY=
+# Website-Anfragen von Servern (Header x-lead-key), optional
+LANDINGPAGE_LEAD_KEY=

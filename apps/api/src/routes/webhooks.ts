@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { GOOGLE_ADS_MAX_BODY, GoogleAdsLeadSource } from "../leads/google-ads.js";
 import { ingestLead } from "../leads/service.js";
+import { notifyTeam } from "../leads/notify.js";
+import { createMailProvider } from "../mail/factory.js";
+import { leadWebhookHandler } from "./lead-form.js";
 import { handleSesEvent } from "../sns/ses-events.js";
 import { parseSnsMessage, SnsVerificationError, verifySnsMessage } from "../sns/verify.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -79,8 +82,12 @@ export function webhookRoutes(deps: AppDeps) {
     const result = await ingestLead(c.env.DB, lead, new Date().toISOString());
     if (result.status === "rejected") return c.json({ message: result.reason }, 400);
     console.log("Google-Ads-Lead", result.status, lead.isTest ? "(Test)" : "");
+    if (result.status === "stored") await notifyTeam(c.env, (deps.mailProvider ?? createMailProvider)(c.env), lead);
     return c.json({});
   });
+
+  /** Website-Anfragen von Servern (z. B. Formular-Plugin der Website), Schlüssel im Header x-lead-key. */
+  app.post("/leads", leadWebhookHandler(deps));
 
   return app;
 }

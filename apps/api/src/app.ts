@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { accessAuth } from "./auth/access.js";
 import { adminRoutes } from "./routes/admin.js";
+import { leadFormRoutes } from "./routes/lead-form.js";
 import { formRoutes } from "./routes/forms.js";
 import { unsubscribeRoutes } from "./routes/unsubscribe.js";
 import { webhookRoutes } from "./routes/webhooks.js";
@@ -33,6 +34,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/webhooks", webhookRoutes(deps));
   app.route("/u", unsubscribeRoutes());
   app.route("/f", formRoutes(deps));
+  app.route("/f", leadFormRoutes(deps));
 
   // Admin-API: nur mit Cloudflare-Access-Login
   app.use("/api/admin/*", requireAccess);

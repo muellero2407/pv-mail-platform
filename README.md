@@ -254,6 +254,14 @@ Der öffentliche Worker (`--env public`) braucht `UNSUBSCRIBE_SECRET`, `AWS_ACCE
 - Format laut https://developers.google.com/google-ads/webhook/docs/implementation: `lead_id` (Dedupe), `user_column_data`, `form_id`, `campaign_id`, `gcl_id`, `is_test` …; Antwort `200 {}`, `4xx` ohne Wiederholung, `5xx` mit Wiederholung.
 - Lead → Tabelle `leads` (Quelle, Kampagne, gclid, Rohdaten ohne `google_key`). Kontakt per E-Mail (sonst Telefon) zuordnen oder neu anlegen mit Status `none` – **keine Einwilligung**. Test-Leads legen keinen Kontakt an. Ereignis `lead.received` für Automationen.
 
+## Website-Anfragen (Lead-Eingang)
+
+- Fertiges Formular: `https://<public-worker>/f/anfrage` (iframe mit `?embed=1&source=…`). Einbau-Code mit Übernahme von gclid/gbraid/wbraid/fbclid/utm_* (90 Tage in `localStorage` der Website) steht auf der Admin-Seite „Leads“; die Höhe passt sich per `postMessage` an.
+- Browser: `POST /f/lead` (JSON, CORS nur `FORM_ALLOWED_ORIGINS`, Turnstile, Honeypot `website`, `submissionId` gegen Doppel-Absenden).
+- Server-zu-Server: `POST /webhooks/leads` mit Header `x-lead-key` = Geheimnis `LANDINGPAGE_LEAD_KEY`.
+- Felder: `firstName`, `lastName`, `email` und/oder `phone` (deutsche Schreibweise wird nach E.164 umgewandelt), `company`, `street`, `postalCode`, `city`, `message`, `answers` (Objekt), `formName`, `pageUrl`, `tracking` (`gclid` … `utm_content`), `newsletter` (true → Double-Opt-in).
+- Lead ist **keine** Einwilligung: Kontakt `none`; nur das optionale Newsletter-Häkchen startet das DOI. Team-Benachrichtigung an `LEAD_NOTIFY_EMAIL` (auch für Google-Ads-Leads, nicht für Test-Leads).
+
 ## Deploy
 
 ```bash

@@ -56,7 +56,7 @@ export function leadRoutes() {
       items: rows.results,
       total: total?.n ?? 0,
       summary: summary.results,
-      webhooks: { google_ads: `${base}/webhooks/google-ads/leads` },
+      webhooks: { google_ads: `${base}/webhooks/google-ads/leads`, landingpage: `${base}/webhooks/leads`, form: `${base}/f/anfrage` },
     });
   });
 

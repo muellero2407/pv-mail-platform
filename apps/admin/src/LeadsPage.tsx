@@ -5,7 +5,7 @@ const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyl
 const num = new Intl.NumberFormat("de-DE");
 const fmtDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
 
-const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Landingpage" };
+const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website" };
 const CONTACT_STATUS: Record<string, string> = {
   none: "keine Einwilligung",
   pending: "DOI ausstehend",
@@ -15,6 +15,34 @@ const CONTACT_STATUS: Record<string, string> = {
   complained: "Beschwerde",
 };
 
+/** Einbau-Code für die Website: merkt sich gclid/fbclid/utm (90 Tage) und bettet das Anfrageformular ein. */
+function embedSnippet(formUrl: string): string {
+  return `<div id="pv-anfrage"></div>
+<script>
+(function () {
+  var K = "pv_attr", keys = ["gclid","gbraid","wbraid","fbclid","utm_source","utm_medium","utm_campaign","utm_term","utm_content"];
+  var p = new URLSearchParams(location.search), a = {};
+  try { a = JSON.parse(localStorage.getItem(K) || "{}"); } catch (e) {}
+  if (a.t && Date.now() - a.t > 90 * 864e5) a = {};
+  var found = false;
+  keys.forEach(function (k) { if (p.get(k)) { if (!found) { a = {}; found = true; } a[k] = p.get(k); } });
+  if (found) { a.t = Date.now(); try { localStorage.setItem(K, JSON.stringify(a)); } catch (e) {} }
+  var box = document.getElementById("pv-anfrage");
+  if (!box) return;
+  var q = new URLSearchParams({ embed: "1", source: "website", page: location.href.split("#")[0] });
+  keys.forEach(function (k) { if (a[k]) q.set(k, a[k]); });
+  var f = document.createElement("iframe");
+  f.src = "${formUrl}?" + q.toString();
+  f.title = "Anfrageformular";
+  f.style.cssText = "width:100%;height:900px;border:0;";
+  box.appendChild(f);
+  window.addEventListener("message", function (e) {
+    if (e.source === f.contentWindow && e.data && e.data.type === "pv-anfrage-height") f.style.height = (e.data.height + 20) + "px";
+  });
+})();
+</script>`;
+}
+
 export function LeadsPage() {
   const [q, setQ] = useState("");
   const [tests, setTests] = useState(false);
@@ -22,7 +50,7 @@ export function LeadsPage() {
   const [items, setItems] = useState<LeadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
 
   const load = useCallback(
     async (offset = 0) => {
@@ -47,12 +75,13 @@ export function LeadsPage() {
   }, [load]);
 
   const google = data?.summary.find((s) => s.source === "google_ads");
+  const website = data?.summary.find((s) => s.source === "landingpage");
 
-  async function copy(text: string) {
+  async function copy(what: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
       /* Kopieren nicht erlaubt – Adresse steht ja sichtbar da */
     }
@@ -62,6 +91,53 @@ export function LeadsPage() {
     <>
       <h1>Leads</h1>
       <section className="card">
+        <h2>Anfrageformular für die Website</h2>
+        <p className="small">
+          Fertiges Formular mit Spamschutz. Es merkt sich die Google- bzw. Meta-Klick-ID (gclid/fbclid) und UTM-Angaben aus der
+          Anzeige, damit wir Aufträge später der Kampagne zuordnen können. Optional können Interessenten den Newsletter
+          mitbestellen (mit Bestätigungs-E-Mail).
+        </p>
+        {data && (
+          <>
+            <p className="small">
+              Vorschau:{" "}
+              <a href={`${data.webhooks.form}?source=vorschau`} target="_blank" rel="noopener noreferrer">
+                {data.webhooks.form}
+              </a>
+            </p>
+            <p className="small">
+              Einbau-Code (an der Stelle der Website einfügen, an der das Formular erscheinen soll – z. B. in WordPress als
+              Block „Individuelles HTML“):
+            </p>
+            <textarea className="snippet" readOnly value={embedSnippet(data.webhooks.form)} rows={8} onFocus={(e) => e.currentTarget.select()} />
+            <div className="row wrap">
+              <button type="button" className="secondary small-button" onClick={() => void copy("snippet", embedSnippet(data.webhooks.form))}>
+                {copied === "snippet" ? "Kopiert" : "Einbau-Code kopieren"}
+              </button>
+            </div>
+            <p className="hint">
+              Eigene Formulare können stattdessen per Server an <code>{data.webhooks.landingpage}</code> senden (Header{" "}
+              <code>x-lead-key</code> = Geheimnis <code>LANDINGPAGE_LEAD_KEY</code>). Benachrichtigung über neue Anfragen geht an die
+              Adresse(n) in <code>LEAD_NOTIFY_EMAIL</code>.
+            </p>
+          </>
+        )}
+        <div className="stats">
+          <div className="stat">
+            <div className="stat-value">{website ? num.format(website.leads) : "0"}</div>
+            <div className="stat-label">Anfragen insgesamt</div>
+          </div>
+          <div className="stat">
+            <div className="stat-value">{website ? num.format(website.last_7d) : "0"}</div>
+            <div className="stat-label">letzte 7 Tage</div>
+          </div>
+          <div className="stat">
+            <div className="stat-value small">{fmtDate(website?.last_at ?? null)}</div>
+            <div className="stat-label">zuletzt empfangen</div>
+          </div>
+        </div>
+      </section>
+      <section className="card">
         <h2>Google-Ads-Lead-Formulare</h2>
         <p className="small">
           Webhook-Adresse für das Lead-Formular in Google Ads (Feld „Webhook-URL“):
@@ -69,8 +145,8 @@ export function LeadsPage() {
         {data && (
           <div className="row wrap">
             <code className="address">{data.webhooks.google_ads}</code>
-            <button type="button" className="secondary small-button" onClick={() => void copy(data.webhooks.google_ads)}>
-              {copied ? "Kopiert" : "Kopieren"}
+            <button type="button" className="secondary small-button" onClick={() => void copy("google", data.webhooks.google_ads)}>
+              {copied === "google" ? "Kopiert" : "Kopieren"}
             </button>
           </div>
         )}

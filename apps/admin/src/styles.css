@@ -75,3 +75,4 @@ tbody tr { cursor: default; }
 button.small-button { padding: 4px 10px; font-size: 0.8rem; }
 label.check-inline { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; white-space: nowrap; }
 code.address { background: #f1f3f6; padding: 6px 10px; border-radius: 6px; word-break: break-all; }
+textarea.snippet { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; padding: 8px; border: 1px solid #c8ced8; border-radius: 8px; background: #f8f9fb; }

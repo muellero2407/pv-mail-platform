@@ -200,7 +200,7 @@ export function originsOf(env: Env): string[] {
     .filter((s) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s));
 }
 
-function allowedOrigin(c: Context<AppEnv>): string | null {
+export function allowedOrigin(c: Context<AppEnv>): string | null {
   const origin = c.req.header("origin");
   if (!origin) return null;
   let own: string | null = null;
@@ -212,7 +212,7 @@ function allowedOrigin(c: Context<AppEnv>): string | null {
   return origin === own || originsOf(c.env).includes(origin) ? origin : null;
 }
 
-function setCors(c: Context<AppEnv>, origin: string) {
+export function setCors(c: Context<AppEnv>, origin: string) {
   c.header("Access-Control-Allow-Origin", origin);
   c.header("Vary", "Origin");
 }
@@ -222,7 +222,7 @@ function expiredBody(env: Env): string {
 <p><a href="${escapeHtml(env.PUBLIC_BASE_URL.replace(/\/+$/, ""))}/f/newsletter">Bitte melden Sie sich erneut an.</a></p>`;
 }
 
-function page(title: string, body: string, embed = false): string {
+export function page(title: string, body: string, embed = false): string {
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>${escapeHtml(title)}</title>
@@ -230,11 +230,14 @@ function page(title: string, body: string, embed = false): string {
  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:${embed ? "transparent" : "#f5f6f8"};color:#1d2433;margin:0}
  main{max-width:520px;margin:${embed ? "0" : "10vh auto"};background:#fff;padding:${embed ? "16px" : "32px"};border-radius:12px;${embed ? "" : "box-shadow:0 1px 3px rgba(0,0,0,.08)"}}
  h1{font-size:1.4rem;margin-top:0} label{display:block;font-size:.9rem;margin:12px 0 4px}
- input:not([type=checkbox]){width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #c8ced8;border-radius:8px;font-size:1rem}
+ input:not([type=checkbox]),textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #c8ced8;border-radius:8px;font-size:1rem}
  .row{display:flex;gap:12px}.row>div{flex:1}
  label.check{display:flex;gap:10px;align-items:flex-start;font-size:.85rem;line-height:1.4;margin:16px 0}
  label.check input{margin-top:3px;flex:none} .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
- .cf-turnstile{margin:12px 0}
+ .cf-turnstile{margin:12px 0} textarea{font:inherit;min-height:90px;resize:vertical}
+ fieldset{border:0;padding:0;margin:12px 0 0} legend{font-size:.9rem;margin-bottom:4px}
+ label.opt{display:inline-flex;gap:6px;align-items:center;margin:4px 16px 4px 0;font-size:.95rem}
+ .note{font-size:.8rem;color:#5b6475;line-height:1.4}
  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:1rem;cursor:pointer} button:disabled{opacity:.6}
  #msg{margin-top:12px} #msg.ok{color:#14532d} #msg.err{color:#7f1d1d}
  a{color:#1d4ed8} img.logo{display:block;max-width:60%;height:auto;margin:0 0 20px}
