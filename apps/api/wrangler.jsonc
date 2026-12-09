@@ -86,7 +86,7 @@
         // Websites, die das Formular einbinden bzw. per JavaScript senden dürfen (exakte Origins, kommagetrennt).
         "FORM_ALLOWED_ORIGINS": "https://mueller-systems.eu,https://www.mueller-systems.eu",
         // Turnstile-Site-Key ist öffentlich. Leer = Formular zeigt „noch nicht eingerichtet“.
-        "TURNSTILE_SITE_KEY": "",
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGoFpt0UsYoQASRU",
         // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
         "PRIVACY_POLICY_URL": ""
       },
