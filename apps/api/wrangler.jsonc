@@ -68,6 +68,7 @@
       "name": "pv-mail-public",
       "workers_dev": true,
       "preview_urls": false,
+      "triggers": { "crons": [] }, // kein Photovate-Abgleich im öffentlichen Worker
       "vars": {
         "ENVIRONMENT": "production",
         "WORKER_ROLE": "public",
@@ -91,12 +92,14 @@
         }
       ]
     }
-  }
+  },
 
   // Folgende Bindings kommen in späteren Phasen dazu (Ressourcen werden erst nach Freigabe angelegt):
   // "queues":    { "producers": [{ "binding": "SEND_QUEUE", "queue": "pv-mail-send" }],
   //                "consumers": [{ "queue": "pv-mail-send", "max_batch_size": 10, "max_concurrency": 1 }] },
   // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }],
   // "workflows":  [{ "binding": "AUTOMATION", "name": "pv-automation", "class_name": "AutomationWorkflow" }],
-  // "triggers":   { "crons": ["15 2 * * *", "30 5 * * *"] }
+  // Cron jede Minute: setzt den Photovate-Abgleich in Etappen fort (Free-Tarif: ~10 ms CPU je Aufruf).
+  // Nur Admin-Worker – im env "public" ausdrücklich leer.
+  "triggers": { "crons": ["* * * * *"] }
 }

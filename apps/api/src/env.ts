@@ -23,6 +23,9 @@ export interface Env {
   PHOTOVATE_REST_URL?: string;
   /** Öffentlicher Anon-Key aus der Photovate-Doku (kein Geheimnis). */
   PHOTOVATE_ANON_KEY?: string;
+  /** Abgleich in Etappen: Datensätze je Seite (Standard 250) und Etappen je Aufruf (Standard 1). */
+  SYNC_PAGE_SIZE?: string;
+  SYNC_STEPS_PER_TICK?: string;
 
   // Secrets
   AWS_ACCESS_KEY_ID?: string;
