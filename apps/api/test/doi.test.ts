@@ -153,3 +153,14 @@ describe("Newsletter-Anmeldung mit Double-Opt-in", () => {
     expect(r.status).toBe(503);
   });
 });
+
+describe("Logo", () => {
+  it("liefert das Logo als PNG mit Cache-Header aus", async () => {
+    const res = await createApp().request("/f/logo.png", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toContain("max-age");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
+  });
+});

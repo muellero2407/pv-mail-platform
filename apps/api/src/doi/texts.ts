@@ -1,3 +1,4 @@
+import { LOGO_HEIGHT, LOGO_WIDTH } from "../brand/logo.js";
 import type { Env } from "../env.js";
 
 /**
@@ -30,6 +31,7 @@ export function doiMail(env: Env, confirmUrl: string, firstName: string | null) 
   const company = env.MAIL_FROM_NAME || "Newsletter";
   const greeting = firstName ? `Hallo ${firstName},` : "Hallo,";
   const privacy = env.PRIVACY_POLICY_URL?.trim();
+  const logoUrl = `${env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/f/logo.png`;
   const subject = `Bitte bestätigen Sie Ihre Newsletter-Anmeldung`;
   const text = [
     greeting,
@@ -50,6 +52,7 @@ export function doiMail(env: Env, confirmUrl: string, firstName: string | null) 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px">
 <tr><td style="padding:32px">
+<img src="${esc(logoUrl)}" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="Müller systems" style="display:block;border:0;margin:0 0 24px">
 <p style="margin:0 0 16px">${esc(greeting)}</p>
 <p style="margin:0 0 16px">vielen Dank für Ihr Interesse am Newsletter der ${esc(company)}. Bitte bestätigen Sie Ihre Anmeldung:</p>
 <p style="margin:24px 0"><a href="${esc(confirmUrl)}" style="background:#1d4ed8;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block">Anmeldung bestätigen</a></p>

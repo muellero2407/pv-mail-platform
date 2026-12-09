@@ -2,6 +2,7 @@ import { isValidEmail } from "@pv/shared";
 import { Hono, type Context } from "hono";
 import { confirmSubscription, checkConfirmToken, requestSubscription } from "../doi/service.js";
 import { consentText } from "../doi/texts.js";
+import { LOGO_HEIGHT, LOGO_PNG_BASE64, LOGO_WIDTH } from "../brand/logo.js";
 import { verifyTurnstile } from "../doi/turnstile.js";
 import type { Env } from "../env.js";
 import { escapeHtml } from "../lib/encoding.js";
@@ -21,10 +22,19 @@ export function formRoutes(deps: AppDeps) {
 
   app.use("*", async (c, next) => {
     await next();
-    c.header("Cache-Control", "no-store");
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex, nofollow");
     c.header("Referrer-Policy", "strict-origin-when-cross-origin");
     c.header("X-Content-Type-Options", "nosniff");
+  });
+
+  // Logo für Formularseiten und Mails (öffentlich, lange cachebar).
+  const logoBytes = Uint8Array.from(atob(LOGO_PNG_BASE64), (ch) => ch.charCodeAt(0));
+  app.get("/logo.png", (c) => {
+    c.header("Content-Type", "image/png");
+    c.header("Cache-Control", "public, max-age=86400");
+    c.header("Cross-Origin-Resource-Policy", "cross-origin");
+    return c.body(logoBytes);
   });
 
   app.options("/subscribe", (c) => {
@@ -227,7 +237,7 @@ function page(title: string, body: string, embed = false): string {
  .cf-turnstile{margin:12px 0}
  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:1rem;cursor:pointer} button:disabled{opacity:.6}
  #msg{margin-top:12px} #msg.ok{color:#14532d} #msg.err{color:#7f1d1d}
- a{color:#1d4ed8}
+ a{color:#1d4ed8} img.logo{display:block;max-width:60%;height:auto;margin:0 0 20px}
 </style></head>
-<body><main>${embed ? "" : `<h1>${escapeHtml(title)}</h1>`}${body}</main></body></html>`;
+<body><main>${embed ? "" : `<img class="logo" src="/f/logo.png" width="${Math.round(LOGO_WIDTH / 2)}" height="${Math.round(LOGO_HEIGHT / 2)}" alt="Müller systems"><h1>${escapeHtml(title)}</h1>`}${body}</main></body></html>`;
 }
