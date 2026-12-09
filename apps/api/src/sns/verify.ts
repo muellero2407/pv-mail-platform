@@ -123,7 +123,8 @@ export function clearSnsCertCache(): void {
 }
 
 async function defaultFetchCert(url: string): Promise<string> {
-  const res = await fetch(url, { redirect: "error" });
+  // Workers kennt redirect: "error" nicht → "manual"; Weiterleitungen gelten als Fehler (res.ok ist dann false).
+  const res = await fetch(url, { redirect: "manual" });
   if (!res.ok) throw new SnsVerificationError(`Zertifikat nicht ladbar (${res.status})`);
   return res.text();
 }

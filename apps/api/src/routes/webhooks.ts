@@ -39,7 +39,7 @@ export function webhookRoutes(deps: AppDeps) {
         const confirm =
           deps.confirmSnsSubscription ??
           (async (url: string) => {
-            const res = await fetch(url, { redirect: "error" });
+            const res = await fetch(url, { redirect: "manual" }); // keine Weiterleitungen folgen
             if (!res.ok) throw new Error(`SNS-Bestätigung fehlgeschlagen: ${res.status}`);
           });
         await confirm(msg.SubscribeURL!);
