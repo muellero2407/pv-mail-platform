@@ -40,7 +40,7 @@
     "MAIL_REPLY_TO": "",
     "SES_REGION": "eu-north-1",
     "SES_CONFIGURATION_SET": "pv-mail-default",
-    "SNS_ALLOWED_TOPIC_ARNS": ""       // kommagetrennt, z. B. arn:aws:sns:eu-north-1:123456789012:ses-events
+    "SNS_ALLOWED_TOPIC_ARNS": "arn:aws:sns:eu-north-1:453388807338:ses-events" // kommagetrennt
   },
   // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET
   // → wrangler secret put <NAME>   bzw. lokal in .dev.vars
