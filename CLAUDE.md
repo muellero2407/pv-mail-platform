@@ -73,7 +73,9 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - AWS: Konto existiert („neue AWS Experience“ mit Projekt, Region eu-north-1). **SES-Produktionszugang bereits gewährt** (50.000 Mails/24 h, 14/s, Tarif „Essentials“). DNS-Einträge (3× DKIM, MAIL FROM MX+TXT, DMARC) bei DomainFactory angelegt am 2026-12-09. AWS-Agenten-Toolkit bewusst NICHT eingerichtet – Nutzer wird per Konsole angeleitet (keine AWS-Credentials in der Cloud-Sitzung).
 - Absendername: „Müller Systems GmbH“ (MAIL_FROM_NAME, Umlaut wird RFC-2047-kodiert).
 - SNS-Topic: `arn:aws:sns:eu-north-1:453388807338:ses-events`, Configuration Set `pv-mail-default`.
-- Offen: IAM-Benutzer + Access Key, Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
+- IAM-Benutzer `pv-mail-worker` mit Access Key angelegt (Schlüssel nur beim Nutzer; kommt als Worker-Secret über das Cloudflare-Dashboard).
+- Deploy-Plan: Cloudflare Workers Builds (GitHub-Repo verbunden), Deploy-Befehl `pnpm run deploy:ci`; D1 legt der Nutzer im Dashboard an (EU).
+- Offen: Cloudflare-Account-ID, D1-`database_id`, `PUBLIC_BASE_URL` (workers.dev), Cloudflare-API-Token, SES-Einrichtung.
 
 ## Architektur-Entscheidungen (Phase 1)
 - Ein Worker für alles; `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Zwei Hostnamen: `admin.` (Access) und `go.` (öffentlich).
