@@ -50,7 +50,7 @@
       "binding": "DB",
       "database_name": "pv-mail",
       // Nach `wrangler d1 create pv-mail --jurisdiction eu` die ID hier eintragen.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "1bc2fbac-57f9-4376-ac71-e91c82bbeec0",
       "migrations_dir": "migrations"
     }
   ]
