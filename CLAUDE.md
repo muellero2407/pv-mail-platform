@@ -28,7 +28,7 @@ Eigene E-Mail-Marketing-Plattform (Newsletter, Automationen, Lead-Eingang, ähnl
 6. Werbe-Cockpit: Kennzahlen aus Google Ads API / Meta Marketing API täglich; Steuerung (pausieren, Budget) nur nach Bestätigung; Aufträge als Conversions zurückmelden (Google Offline-Conversions, Meta CAPI)
 7. WhatsApp als weiterer Kanal
 
-**Stand:** Phase 1 in Arbeit (siehe Abschnitt „Status“ unten).
+**Stand:** Phase 1 abgenommen (siehe Abschnitt „Status“ unten).
 
 ## Datenmodell (D1, `apps/api/migrations`)
 Tabellen: contacts, consents, tags, contact_tags, segments, templates, campaigns, messages, events, automations, automation_runs, suppressions, sync_log, leads, ad_accounts, ad_campaign_stats.
@@ -66,7 +66,7 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 ```
 
 ## Status
-- **Phase 1: Code fertig, Tests grün.** Abnahme (echte Testmail mit DKIM, Bounce über SES-Mailbox-Simulator) steht aus – benötigt Cloud-Einrichtung durch den Nutzer bzw. nach Freigabe (README „Abnahme Phase 1“).
+- **Phase 1: abgenommen am 2026-12-09.** Testmail: SPF/DKIM (news.mueller-systems.eu)/DMARC PASS, Posteingang. Bounce über SES-Simulator → `suppressions` (hard_bounce).
 - Repo: https://github.com/muellero2407/pv-mail-platform (privat, Branch `main`).
 - **Domain: `mueller-systems.eu`** – liegt bei **DomainFactory** (Nameserver domaincontrol.com), E-Mail läuft über Google Workspace. **Weg 1 gewählt:** KEIN Nameserver-Umzug; Worker auf workers.dev, Access per Self-hosted-App + Bypass für `/u`, `/webhooks`, `/api/health`; SES-DNS-Einträge für `news.mueller-systems.eu` trägt der Nutzer bei DomainFactory ein. Weg 2 (Umzug, `admin.`/`go.`) evtl. später.
 - Nutzer ist kein Entwickler → Schritt für Schritt anleiten, keine lokalen Befehle voraussetzen. Claude in Chrome ist in dieser Cloud-Sitzung nicht verfügbar; Cloudflare-MCP-Login aus der Cloud-Sitzung klappte nicht.
@@ -81,7 +81,10 @@ pnpm dev:api       # wrangler dev (lokal, D1 lokal)
 - Access auf workers.dev aktiv (Umfang: gesamter Traffic, Richtlinie „E-Mail-Domäne“ mueller-systems.eu), AUD in wrangler.jsonc.
 - **Zwei Worker** (Access-Bypass per Pfad auf workers.dev nicht möglich): `pv-mail-platform` (Admin, Access) und `pv-mail-public` (`--env public`, WORKER_ROLE=public, nur /u, /webhooks, /api/health). PUBLIC_BASE_URL = https://pv-mail-public.mueller-1ae.workers.dev. Public-Worker braucht Secret UNSUBSCRIBE_SECRET (gleicher Wert).
 - Workers Builds setzt `WRANGLER_CI_OVERRIDE_NAME`/`WRANGLER_CI_MATCH_TAG` → jeder Deploy ginge auf `pv-mail-platform`. Darum läuft `deploy --env public` in `deploy:ci` mit `env -u …` (sonst überschreibt der Public-Deploy den Admin-Worker).
-- Offen: Secret beim Public-Worker, SNS-Abo auf https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses, Abnahme.
+- SNS-Abo HTTPS → https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses bestätigt. **Rohnachrichtenzustellung muss AUS sein** (sonst fehlt Signatur → Worker lehnt ab: „Feld Type fehlt“).
+- Workers fetch: `redirect: "error"` wirft in workerd → immer `"manual"` verwenden.
+- Noch zu prüfen durch Nutzer: alte D1 `pv-mail` löschen; Gerichtsbarkeit EU bei `pv-mail-eu` bestätigen.
+- Nächster Schritt: Phase 2 (Photovate) erst nach Rücksprache.
 
 ## Architektur-Entscheidungen (Phase 1)
 - Ein Code für zwei Worker (Admin mit Access, Public mit WORKER_ROLE=public); `run_worker_first: true` → auch Admin-Assets nur mit Access-JWT. Bei Weg 2 später zwei Hostnamen `admin.`/`go.`.

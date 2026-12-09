@@ -151,7 +151,7 @@ Bestehende Einträge (MX, SPF, `google._domainkey`, Website) **nicht ändern**.
 3. **SES → Configuration sets → Create set**, Name `pv-mail-default` (= `SES_CONFIGURATION_SET`).
 4. Im Set → **Event destinations → Add destination**: Ereignistypen **Bounces, Complaints, Deliveries, Rejects** (optional Delivery delays) → Ziel **Amazon SNS** → Topic `ses-events`. SES ergänzt die Topic-Policy dabei selbst.
 5. Topic-ARN als `SNS_ALLOWED_TOPIC_ARNS` eintragen und **deployen**. Erst danach abonnieren:
-6. **SNS → Topic `ses-events` → Create subscription** → Protokoll **HTTPS** → Endpoint `https://go.example.de/webhooks/ses`, „Enable raw message delivery“ **aus**. Der Worker prüft die Signatur und bestätigt das Abo selbst. Der Status wechselt dann auf „Confirmed“.
+6. **SNS → Topic `ses-events` → Create subscription** → Protokoll **HTTPS** → Endpoint `https://pv-mail-public.mueller-1ae.workers.dev/webhooks/ses`, „Enable raw message delivery“ (deutsch: „Übermittlung unformatierter Nachrichten aktivieren“) **aus** – sonst fehlt die Signatur und der Worker verwirft jedes Ereignis („Feld Type fehlt“). Der Worker prüft die Signatur und bestätigt das Abo selbst. Der Status wechselt dann auf „Confirmed“.
 
 ### 3. Sperrliste auf Kontoebene
 **SES → Configuration → Account dashboard → Suppression list**: „Bounces and complaints“ aktiviert lassen. Unsere eigene Tabelle `suppressions` ist die führende Sperrliste. Die SES-Liste dient nur als zweites Netz.
