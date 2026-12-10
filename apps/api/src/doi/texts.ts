@@ -6,7 +6,8 @@ import type { Env } from "../env.js";
  * VORSCHLAG – vor dem Livegang rechtlich prüfen lassen. Änderungen am Text erhalten
  * eine neue Version, damit im Protokoll nachvollziehbar bleibt, welchem Wortlaut zugestimmt wurde.
  */
-export const CONSENT_TEXT_VERSION = "2026-12-09";
+// 2026-12-10: um Auswertung von Öffnungen und Klicks ergänzt (Wunsch des Nutzers). Frühere Fassung 2026-12-09 ohne diesen Satz.
+export const CONSENT_TEXT_VERSION = "2026-12-10";
 
 export function consentText(env: Env): string {
   const custom = env.NEWSLETTER_CONSENT_TEXT?.trim();
@@ -15,6 +16,8 @@ export function consentText(env: Env): string {
   return (
     `Ja, ich möchte den Newsletter der ${company} per E-Mail erhalten – mit Informationen zu Photovoltaik, ` +
     `Stromspeichern, Wallboxen und Wärmepumpen, Angeboten und Veranstaltungen. ` +
+    `Ich bin einverstanden, dass das Öffnen der Newsletter und Klicks auf Links personenbezogen ausgewertet werden, ` +
+    `um die Inhalte an meine Interessen anzupassen. ` +
     `Meine Einwilligung kann ich jederzeit widerrufen, z. B. über den Abmeldelink in jedem Newsletter.`
   );
 }
