@@ -256,7 +256,7 @@ Der öffentliche Worker (`--env public`) braucht `UNSUBSCRIBE_SECRET`, `AWS_ACCE
 
 ## Website-Anfragen (Lead-Eingang)
 
-- Fertiges Formular: `https://<public-worker>/f/anfrage` (iframe mit `?embed=1&source=…`). Einbau-Code mit Übernahme von gclid/gbraid/wbraid/fbclid/utm_* (90 Tage in `localStorage` der Website) steht auf der Admin-Seite „Leads“; die Höhe passt sich per `postMessage` an.
+- Fertiges Formular: `https://<public-worker>/f/anfrage` (iframe mit `?embed=1&source=…`). Einbau-Code mit Übernahme von gclid/gbraid/wbraid/fbclid/utm_* aus der aktuellen Seitenadresse (speichert nichts im Browser → keine Einwilligung nach § 25 TDDDG nötig; Anzeige muss direkt auf die Formularseite führen) steht auf der Admin-Seite „Leads“; die Höhe passt sich per `postMessage` an.
 - Browser: `POST /f/lead` (JSON, CORS nur `FORM_ALLOWED_ORIGINS`, Turnstile, Honeypot `website`, `submissionId` gegen Doppel-Absenden).
 - Server-zu-Server: `POST /webhooks/leads` mit Header `x-lead-key` = Geheimnis `LANDINGPAGE_LEAD_KEY`.
 - Felder: `firstName`, `lastName`, `email` und/oder `phone` (deutsche Schreibweise wird nach E.164 umgewandelt), `company`, `street`, `postalCode`, `city`, `message`, `answers` (Objekt), `formName`, `pageUrl`, `tracking` (`gclid` … `utm_content`), `newsletter` (true → Double-Opt-in).

@@ -15,22 +15,21 @@ const CONTACT_STATUS: Record<string, string> = {
   complained: "Beschwerde",
 };
 
-/** Einbau-Code für die Website: merkt sich gclid/fbclid/utm (90 Tage) und bettet das Anfrageformular ein. */
+/**
+ * Einbau-Code für die Website: bettet das Anfrageformular ein und gibt gclid/fbclid/utm aus der aktuellen
+ * Seitenadresse weiter. Speichert bewusst NICHTS im Browser (kein localStorage/Cookie → keine Einwilligung
+ * nach § 25 TDDDG nötig). Die Anzeige muss daher direkt auf die Seite mit dem Formular führen.
+ */
 function embedSnippet(formUrl: string): string {
   return `<div id="pv-anfrage"></div>
 <script>
 (function () {
-  var K = "pv_attr", keys = ["gclid","gbraid","wbraid","fbclid","utm_source","utm_medium","utm_campaign","utm_term","utm_content"];
-  var p = new URLSearchParams(location.search), a = {};
-  try { a = JSON.parse(localStorage.getItem(K) || "{}"); } catch (e) {}
-  if (a.t && Date.now() - a.t > 90 * 864e5) a = {};
-  var found = false;
-  keys.forEach(function (k) { if (p.get(k)) { if (!found) { a = {}; found = true; } a[k] = p.get(k); } });
-  if (found) { a.t = Date.now(); try { localStorage.setItem(K, JSON.stringify(a)); } catch (e) {} }
   var box = document.getElementById("pv-anfrage");
   if (!box) return;
-  var q = new URLSearchParams({ embed: "1", source: "website", page: location.href.split("#")[0] });
-  keys.forEach(function (k) { if (a[k]) q.set(k, a[k]); });
+  var keys = ["gclid","gbraid","wbraid","fbclid","utm_source","utm_medium","utm_campaign","utm_term","utm_content"];
+  var p = new URLSearchParams(location.search);
+  var q = new URLSearchParams({ embed: "1", source: "website", page: location.origin + location.pathname });
+  keys.forEach(function (k) { if (p.get(k)) q.set(k, p.get(k)); });
   var f = document.createElement("iframe");
   f.src = "${formUrl}?" + q.toString();
   f.title = "Anfrageformular";
@@ -93,8 +92,9 @@ export function LeadsPage() {
       <section className="card">
         <h2>Anfrageformular für die Website</h2>
         <p className="small">
-          Fertiges Formular mit Spamschutz. Es merkt sich die Google- bzw. Meta-Klick-ID (gclid/fbclid) und UTM-Angaben aus der
-          Anzeige, damit wir Aufträge später der Kampagne zuordnen können. Optional können Interessenten den Newsletter
+          Fertiges Formular mit Spamschutz. Es übernimmt die Google- bzw. Meta-Klick-ID (gclid/fbclid) und UTM-Angaben aus der
+          Adresse der Seite, damit wir Aufträge später der Kampagne zuordnen können – die Anzeige sollte daher direkt auf die
+          Seite mit dem Formular führen. Optional können Interessenten den Newsletter
           mitbestellen (mit Bestätigungs-E-Mail).
         </p>
         {data && (
