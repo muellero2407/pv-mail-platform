@@ -92,7 +92,7 @@
         // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
         "PRIVACY_POLICY_URL": "https://mueller-systems.eu/datenschutzerklaerung/",
         // Team-Benachrichtigung über neue Leads/Anfragen (kommagetrennt). Leer = keine Benachrichtigung.
-        "LEAD_NOTIFY_EMAIL": ""
+        "LEAD_NOTIFY_EMAIL": "info@mueller-systems.eu"
       },
       "d1_databases": [
         {
