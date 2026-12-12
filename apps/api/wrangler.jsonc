@@ -97,7 +97,7 @@
         "LEAD_NOTIFY_EMAIL": "info@mueller-systems.eu",
         // Meta Lead Ads: Graph-API-Version für den Lead-Abruf; optional nur bestimmte Facebook-Seiten (IDs, kommagetrennt).
         "META_GRAPH_VERSION": "v27.0",
-        "META_PAGE_IDS": ""
+        "META_PAGE_IDS": "1561646734109635" // Facebook-Seite „Müller systems GmbH“
       },
       "d1_databases": [
         {
