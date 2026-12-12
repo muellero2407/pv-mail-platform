@@ -3,6 +3,7 @@ import { isValidEmail } from "@pv/shared";
 import { SendService } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
+import { campaignRoutes } from "./campaigns.js";
 import { crmRoutes } from "./crm.js";
 import { importRoutes } from "./import.js";
 import { leadRoutes } from "./leads.js";
@@ -26,6 +27,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/crm", crmRoutes(deps));
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
+  app.route("/campaigns", campaignRoutes(deps));
 
   app.post("/test-mail", async (c) => {
     const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });

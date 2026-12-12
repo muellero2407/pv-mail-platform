@@ -2,11 +2,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
 import { ImportPage } from "./ImportPage";
 import { LeadsPage } from "./LeadsPage";
+import { NewsletterPage } from "./NewsletterPage";
 import { PhotovatePage } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-type Page = "start" | "sperrliste" | "photovate" | "import" | "leads";
+type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter";
+const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const pageFromHash = (): Page => {
+  if (window.location.hash.startsWith("#/newsletter")) return "newsletter";
   switch (window.location.hash) {
     case "#/sperrliste":
       return "sperrliste";
@@ -26,9 +29,13 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [health, setHealth] = useState<string>("…");
   const [page, setPage] = useState<Page>(pageFromHash);
+  const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
 
   useEffect(() => {
-    const onHash = () => setPage(pageFromHash());
+    const onHash = () => {
+      setPage(pageFromHash());
+      setNewsletterId(newsletterIdFromHash());
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -63,6 +70,7 @@ export function App() {
         <strong>Mail-Plattform</strong>
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
+          <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
           <a href="#/leads" className={page === "leads" ? "active" : ""}>Leads</a>
           <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
           <a href="#/import" className={page === "import" ? "active" : ""}>HubSpot-Import</a>
@@ -81,6 +89,8 @@ export function App() {
           <ImportPage />
         ) : page === "leads" ? (
           <LeadsPage />
+        ) : page === "newsletter" ? (
+          <NewsletterPage id={newsletterId} />
         ) : (
           <>
             <h1>Start</h1>

@@ -1,0 +1,110 @@
+import { env } from "cloudflare:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { personalize } from "../src/lib/personalize.js";
+import { RecordingMailProvider } from "./helpers.js";
+
+let privateKey: CryptoKey;
+let keys: JWTVerifyGetKey;
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey as CryptoKey;
+  keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" }] });
+});
+
+async function auth(): Promise<Record<string, string>> {
+  const t = await new SignJWT({ email: "team@example.test" })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setSubject("user-1")
+    .setIssuer("https://test-team.cloudflareaccess.com")
+    .setAudience("test-aud")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return { "cf-access-jwt-assertion": t, "content-type": "application/json" };
+}
+
+function setup() {
+  const provider = new RecordingMailProvider();
+  const app = createApp({ accessKeys: () => keys, mailProvider: () => provider });
+  const call = async (path: string, method = "GET", body?: unknown) =>
+    app.request(`/api/admin/campaigns${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, env);
+  return { provider, call };
+}
+
+const HTML = `<html><body><p>Hallo {{vorname|liebe Leserin, lieber Leser}},</p><a href="{{unsubscribe_url}}">Abmelden</a></body></html>`;
+const TEXT = `Hallo {{vorname|liebe Leserin, lieber Leser}},\n\nAbmelden: {{unsubscribe_url}}`;
+
+describe("Personalisierung", () => {
+  it("ersetzt Platzhalter, maskiert HTML und nutzt Ersatztexte", () => {
+    expect(personalize("Hallo {{vorname}} {{ NACHNAME }}", { firstName: "Erika", lastName: "<Muster>" }, "html")).toBe("Hallo Erika &lt;Muster&gt;");
+    expect(personalize("Hallo {{vorname|Kundin}}!", { firstName: "  " }, "text")).toBe("Hallo Kundin!");
+    expect(personalize("{{email}} {{unsubscribe_url}} {{andere}}", { email: "a@b.de" }, "text")).toBe("a@b.de {{unsubscribe_url}} {{andere}}");
+  });
+});
+
+describe("Newsletter (Admin)", () => {
+  it("verlangt Anmeldung", async () => {
+    const res = await createApp({ accessKeys: () => keys }).request("/api/admin/campaigns", {}, env);
+    expect(res.status).toBe(401);
+  });
+
+  it("legt an, speichert, dupliziert und löscht Entwürfe", async () => {
+    const { call } = setup();
+    const created = await call("", "POST", { name: "Dezember-News" });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+
+    const design = { version: 1, blocks: [{ id: "b1", type: "text", text: "Hallo" }] };
+    expect((await call(`/${id}`, "PUT", { subject: "Neu: Förderung 2027", design, mjml: "<mjml/>", html: HTML, text: TEXT })).status).toBe(200);
+
+    const got = (await (await call(`/${id}`)).json()) as { campaign: { subject: string; status: string }; design: unknown; html: string; assets: { logoUrl: string | null } };
+    expect(got.campaign).toMatchObject({ subject: "Neu: Förderung 2027", status: "draft" });
+    expect(got.design).toEqual(design);
+    expect(got.html).toBe(HTML);
+
+    // Ohne Abmeldelink wird nicht gespeichert.
+    expect((await call(`/${id}`, "PUT", { html: "<p>ohne</p>", text: TEXT })).status).toBe(400);
+
+    const dup = (await (await call(`/${id}/duplicate`, "POST", {})).json()) as { id: string };
+    const copy = (await (await call(`/${dup.id}`)).json()) as { campaign: { name: string }; html: string };
+    expect(copy.campaign.name).toBe("Dezember-News (Kopie)");
+    expect(copy.html).toBe(HTML);
+
+    const list = (await (await call("")).json()) as { items: { id: string }[] };
+    expect(list.items.map((i) => i.id)).toEqual(expect.arrayContaining([id, dup.id]));
+
+    expect((await call(`/${dup.id}`, "DELETE")).status).toBe(200);
+    expect((await call(`/${dup.id}`)).status).toBe(404);
+  });
+
+  it("verschickt Testmails personalisiert mit Abmeldelink", async () => {
+    const { call, provider } = setup();
+    const { id } = (await (await call("", "POST", { name: "Test-News" })).json()) as { id: string };
+    expect((await call(`/${id}/test`, "POST", {})).status).toBe(400); // noch nicht gespeichert
+    await call(`/${id}`, "PUT", { subject: "Hallo {{vorname|du}}", design: { version: 1, blocks: [] }, html: HTML, text: TEXT });
+
+    const email = `nl-test-${crypto.randomUUID()}@example.test`;
+    const now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO contacts (id, email, first_name, status, created_at, updated_at) VALUES (?, ?, 'Erika', 'none', ?, ?)`)
+      .bind(`c-${crypto.randomUUID()}`, email, now, now)
+      .run();
+
+    const res = await call(`/${id}/test`, "POST", { to: [email, "team@example.test"] });
+    expect(res.status).toBe(200);
+    const { results } = (await res.json()) as { results: { to: string; status: string }[] };
+    expect(results.map((r) => r.status)).toEqual(["sent", "sent"]);
+
+    const [first, second] = provider.sent.slice(-2);
+    expect(first!.subject).toBe("[Test] Hallo Erika");
+    expect(first!.html).toContain("Hallo Erika,");
+    expect(first!.html).not.toContain("{{unsubscribe_url}}");
+    expect(first!.html).toContain("/u/");
+    expect(second!.html).toContain("Hallo liebe Leserin, lieber Leser,");
+
+    expect((await call(`/${id}/test`, "POST", { to: ["kaputt"] })).status).toBe(400);
+    expect((await call(`/${id}/test`, "POST", { to: ["a@x.de", "b@x.de", "c@x.de", "d@x.de", "e@x.de", "f@x.de"] })).status).toBe(400);
+  });
+});
