@@ -25,4 +25,6 @@ export interface AppDeps {
   crmAdapter?: (env: Env) => CrmAdapter;
   /** Turnstile-Prüfung (Tests). */
   verifyTurnstile?: TurnstileVerifier;
+  /** Abrufe bei der Meta Graph API (Tests). */
+  metaFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }

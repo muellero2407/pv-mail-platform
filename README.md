@@ -254,6 +254,13 @@ Der öffentliche Worker (`--env public`) braucht `UNSUBSCRIBE_SECRET`, `AWS_ACCE
 - Format laut https://developers.google.com/google-ads/webhook/docs/implementation: `lead_id` (Dedupe), `user_column_data`, `form_id`, `campaign_id`, `gcl_id`, `is_test` …; Antwort `200 {}`, `4xx` ohne Wiederholung, `5xx` mit Wiederholung.
 - Lead → Tabelle `leads` (Quelle, Kampagne, gclid, Rohdaten ohne `google_key`). Kontakt per E-Mail (sonst Telefon) zuordnen oder neu anlegen mit Status `none` – **keine Einwilligung**. Test-Leads legen keinen Kontakt an. Ereignis `lead.received` für Automationen.
 
+## Meta Lead Ads (Facebook/Instagram)
+
+- Rückruf-URL: `https://<public-worker>/webhooks/meta/leads` (Admin-Seite „Leads“). Meta-App → Webhooks → Objekt „Page“ → Feld `leadgen`; App auf der Seite installieren (`POST /{page-id}/subscribed_apps?subscribed_fields=leadgen`).
+- Geheimnisse beim öffentlichen Worker: `META_APP_SECRET` (Signatur `X-Hub-Signature-256`, mehrere kommagetrennt), `META_VERIFY_TOKEN` (Prüftext für die GET-Prüfung), `META_PAGE_ACCESS_TOKEN` (dauerhaftes Token mit `leads_retrieval`). Variablen: `META_GRAPH_VERSION` (z. B. `v27.0`), optional `META_PAGE_IDS`.
+- Die Benachrichtigung enthält nur IDs; der Lead wird per `GET graph.facebook.com/<version>/<leadgen_id>?fields=created_time,id,ad_id,campaign_id,form_id,field_data,custom_disclaimer_responses` geholt. Scheitert der Abruf → `500`, Meta wiederholt bis 36 h; bekannte `leadgen_id` werden übersprungen.
+- Lead ist **keine** Einwilligung (auch kein angehaktes Zusatz-Häkchen im Meta-Formular). Testtool-Leads („<test lead: …>“) legen keinen Kontakt an.
+
 ## Website-Anfragen (Lead-Eingang)
 
 - Fertiges Formular: `https://<public-worker>/f/anfrage` (iframe mit `?embed=1&source=…`). Einbau-Code mit Übernahme von gclid/gbraid/wbraid/fbclid/utm_* aus der aktuellen Seitenadresse (speichert nichts im Browser → keine Einwilligung nach § 25 TDDDG nötig; Anzeige muss direkt auf die Formularseite führen) steht auf der Admin-Seite „Leads“; die Höhe passt sich per `postMessage` an.

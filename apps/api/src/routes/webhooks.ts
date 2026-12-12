@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { GOOGLE_ADS_MAX_BODY, GoogleAdsLeadSource } from "../leads/google-ads.js";
 import { ingestLead } from "../leads/service.js";
+import { fetchMetaLead, META_MAX_BODY, parseLeadgenNotification, toParsedMetaLead, verifyMetaSignature } from "../leads/meta-ads.js";
+import { sameSecret } from "../leads/google-ads.js";
 import { notifyTeam } from "../leads/notify.js";
 import { createMailProvider } from "../mail/factory.js";
 import { leadWebhookHandler } from "./lead-form.js";
@@ -84,6 +86,72 @@ export function webhookRoutes(deps: AppDeps) {
     console.log("Google-Ads-Lead", result.status, lead.isTest ? "(Test)" : "");
     if (result.status === "stored") await notifyTeam(c.env, (deps.mailProvider ?? createMailProvider)(c.env), lead);
     return c.json({});
+  });
+
+  /**
+   * Meta Lead Ads – Prüfanfrage beim Einrichten des Webhooks (App-Dashboard → Webhooks → Page → leadgen).
+   * Antwort: hub.challenge als Text, wenn hub.verify_token = META_VERIFY_TOKEN.
+   */
+  app.get("/meta/leads", async (c) => {
+    const expected = (c.env.META_VERIFY_TOKEN ?? "").trim();
+    if (!expected) return c.text("not configured", 503);
+    const mode = c.req.query("hub.mode");
+    const token = c.req.query("hub.verify_token") ?? "";
+    const challenge = c.req.query("hub.challenge") ?? "";
+    if (mode !== "subscribe" || !(await sameSecret(token, expected)) || !/^[\w-]{1,200}$/.test(challenge)) {
+      return c.text("forbidden", 403);
+    }
+    return c.text(challenge, 200);
+  });
+
+  /**
+   * Meta Lead Ads – Benachrichtigungen. Signatur X-Hub-Signature-256 (App-Geheimnis) wird geprüft,
+   * jeder Lead per Graph API abgerufen. Klappt ein Abruf nicht → 500, Meta stellt bis zu 36 h erneut zu
+   * (bereits gespeicherte Leads werden dann übersprungen).
+   */
+  app.post("/meta/leads", async (c) => {
+    const secrets = (c.env.META_APP_SECRET ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const token = (c.env.META_PAGE_ACCESS_TOKEN ?? "").trim();
+    if (!secrets.length || !token) return c.json({ error: "not_configured" }, 503);
+    const body = await c.req.arrayBuffer();
+    if (body.byteLength > META_MAX_BODY) return c.json({ error: "too_large" }, 413);
+    if (!(await verifyMetaSignature(body, c.req.header("x-hub-signature-256") ?? null, secrets))) {
+      console.warn("Meta-Lead: Signatur ungültig");
+      return c.json({ error: "invalid_signature" }, 403);
+    }
+    const changes = parseLeadgenNotification(new TextDecoder().decode(body));
+    if (!changes) return c.json({ error: "invalid_payload" }, 400);
+
+    const pages = (c.env.META_PAGE_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const fetchFn = deps.metaFetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
+    const provider = (deps.mailProvider ?? createMailProvider)(c.env);
+    let stored = 0;
+    let failed = 0;
+    for (const change of changes) {
+      if (pages.length && (!change.pageId || !pages.includes(change.pageId))) {
+        console.warn("Meta-Lead von nicht freigegebener Seite ignoriert");
+        continue;
+      }
+      const known = await c.env.DB.prepare(`SELECT 1 AS x FROM leads WHERE source = 'meta_ads' AND external_lead_id = ?`)
+        .bind(change.leadgenId)
+        .first();
+      if (known) continue;
+      try {
+        const metaLead = await fetchMetaLead(fetchFn, c.env.META_GRAPH_VERSION ?? "v27.0", token, change.leadgenId);
+        const lead = toParsedMetaLead(change, metaLead);
+        const result = await ingestLead(c.env.DB, lead, new Date().toISOString());
+        console.log("Meta-Lead", result.status, lead.isTest ? "(Test)" : "");
+        if (result.status === "stored") {
+          stored++;
+          await notifyTeam(c.env, provider, lead);
+        }
+      } catch (err) {
+        failed++;
+        console.error("Meta-Lead konnte nicht abgerufen werden:", err instanceof Error ? err.message : "unbekannter Fehler");
+      }
+    }
+    if (failed) return c.json({ error: "retry", stored, failed }, 500);
+    return c.json({ ok: true, stored });
   });
 
   /** Website-Anfragen von Servern (z. B. Formular-Plugin der Website), Schlüssel im Header x-lead-key. */

@@ -75,6 +75,7 @@ export function LeadsPage() {
 
   const google = data?.summary.find((s) => s.source === "google_ads");
   const website = data?.summary.find((s) => s.source === "landingpage");
+  const meta = data?.summary.find((s) => s.source === "meta_ads");
 
   async function copy(what: string, text: string) {
     try {
@@ -170,6 +171,43 @@ export function LeadsPage() {
           </div>
           <div className="stat">
             <div className="stat-value small">{fmtDate(google?.last_at ?? null)}</div>
+            <div className="stat-label">zuletzt empfangen</div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Meta Lead Ads (Facebook/Instagram)</h2>
+        <p className="small">Rückruf-URL für den Webhook in der Meta-App (Produkt „Webhooks“ → Objekt „Page“ → Feld „leadgen“):</p>
+        {data && (
+          <div className="row wrap">
+            <code className="address">{data.webhooks.meta_ads}</code>
+            <button type="button" className="secondary small-button" onClick={() => void copy("meta", data.webhooks.meta_ads)}>
+              {copied === "meta" ? "Kopiert" : "Kopieren"}
+            </button>
+          </div>
+        )}
+        <p className="hint">
+          Beim Worker <strong>pv-mail-public</strong> als Geheimnis eintragen: <code>META_APP_SECRET</code> (App-Geheimnis),{" "}
+          <code>META_VERIFY_TOKEN</code> (selbst gewählter Prüftext, gleicher Wert wie „Verifizierungstoken“ bei Meta) und{" "}
+          <code>META_PAGE_ACCESS_TOKEN</code> (dauerhaftes Zugriffstoken mit Berechtigung leads_retrieval). Ein Lead ist{" "}
+          <strong>keine</strong> Newsletter-Einwilligung.
+        </p>
+        <div className="stats">
+          <div className="stat">
+            <div className="stat-value">{meta ? num.format(meta.leads) : "0"}</div>
+            <div className="stat-label">Leads insgesamt</div>
+          </div>
+          <div className="stat">
+            <div className="stat-value">{meta ? num.format(meta.last_7d) : "0"}</div>
+            <div className="stat-label">letzte 7 Tage</div>
+          </div>
+          <div className="stat">
+            <div className="stat-value">{meta ? num.format(meta.tests) : "0"}</div>
+            <div className="stat-label">Test-Leads</div>
+          </div>
+          <div className="stat">
+            <div className="stat-value small">{fmtDate(meta?.last_at ?? null)}</div>
             <div className="stat-label">zuletzt empfangen</div>
           </div>
         </div>

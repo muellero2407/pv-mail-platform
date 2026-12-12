@@ -65,7 +65,9 @@
   // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),
   // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular),
   // GOOGLE_ADS_LEAD_KEY (Schlüssel aus dem Google-Ads-Lead-Formular; mehrere kommagetrennt),
-  // LANDINGPAGE_LEAD_KEY (optional: Website-Anfragen von Servern, Header x-lead-key).
+  // LANDINGPAGE_LEAD_KEY (optional: Website-Anfragen von Servern, Header x-lead-key),
+  // META_APP_SECRET (App-Geheimnis der Meta-App), META_VERIFY_TOKEN (selbst gewählter Prüftext), META_PAGE_ACCESS_TOKEN
+  // (dauerhaftes Token mit leads_retrieval).
   "env": {
     "public": {
       "name": "pv-mail-public",
@@ -92,7 +94,10 @@
         // Link zur Datenschutzerklärung unter dem Einwilligungstext (wird im Einwilligungsprotokoll gespeichert).
         "PRIVACY_POLICY_URL": "https://mueller-systems.eu/datenschutzerklaerung/",
         // Team-Benachrichtigung über neue Leads/Anfragen (kommagetrennt). Leer = keine Benachrichtigung.
-        "LEAD_NOTIFY_EMAIL": "info@mueller-systems.eu"
+        "LEAD_NOTIFY_EMAIL": "info@mueller-systems.eu",
+        // Meta Lead Ads: Graph-API-Version für den Lead-Abruf; optional nur bestimmte Facebook-Seiten (IDs, kommagetrennt).
+        "META_GRAPH_VERSION": "v27.0",
+        "META_PAGE_IDS": ""
       },
       "d1_databases": [
         {

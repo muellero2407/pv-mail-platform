@@ -37,6 +37,10 @@ export interface Env {
   NEWSLETTER_CONSENT_TEXT?: string;
   /** E-Mail-Adresse(n) des Teams für Benachrichtigungen über neue Leads (kommagetrennt). Leer = keine Benachrichtigung. */
   LEAD_NOTIFY_EMAIL?: string;
+  /** Meta Graph API-Version für den Lead-Abruf, z. B. "v27.0". */
+  META_GRAPH_VERSION?: string;
+  /** Optional: nur Leads dieser Facebook-Seiten annehmen (Seiten-IDs, kommagetrennt). Leer = alle. */
+  META_PAGE_IDS?: string;
 
   // Secrets
   AWS_ACCESS_KEY_ID?: string;
@@ -48,4 +52,10 @@ export interface Env {
   GOOGLE_ADS_LEAD_KEY?: string;
   /** Schlüssel für Website-Anfragen von Servern (Header x-lead-key), mehrere kommagetrennt. Nur Public-Worker. */
   LANDINGPAGE_LEAD_KEY?: string;
+  /** Meta Lead Ads: App-Geheimnis (Signatur X-Hub-Signature-256), mehrere kommagetrennt. Nur Public-Worker. */
+  META_APP_SECRET?: string;
+  /** Meta Lead Ads: selbst gewählter Prüftext („Verifizierungstoken“ im Webhook-Setup). Nur Public-Worker. */
+  META_VERIFY_TOKEN?: string;
+  /** Meta Lead Ads: dauerhaftes Zugriffstoken (Systemnutzer bzw. Seite) mit leads_retrieval. Nur Public-Worker. */
+  META_PAGE_ACCESS_TOKEN?: string;
 }
