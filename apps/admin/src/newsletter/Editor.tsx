@@ -1,0 +1,1080 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { ApiError } from "../api";
+import { assetsApi, newsletterApi, type AssetItem, type CampaignDetail } from "./api";
+import {
+  BLOCK_ICON,
+  BLOCK_LABEL,
+  defaultDesign,
+  fontStack,
+  logoUrl,
+  migrateDesign,
+  newBlock,
+  newBlockId,
+  normalizeLink,
+  previewPersonalize,
+  safeImageUrl,
+  safeUrl,
+  toMjml,
+  toText,
+  warnings,
+  type Align,
+  type Block,
+  type BlockType,
+  type BrandContext,
+  type Design,
+} from "./design";
+import { createVideoThumbnail, uploadImage, UPLOAD_ERRORS } from "./images";
+import { PlainEditable, RichText } from "./RichText";
+
+const ERRORS: Record<string, string> = {
+  ...UPLOAD_ERRORS,
+  unsubscribe_link_missing: "Der Abmeldelink fehlt.",
+  too_large: "Zu groß (zu viel Inhalt bzw. Bild über 5 MB).",
+  not_editable: "Dieser Newsletter ist kein Entwurf mehr und kann nicht geändert werden.",
+  not_saved: "Bitte zuerst speichern.",
+  not_deletable: "Nur Entwürfe ohne Versand können gelöscht werden.",
+  subject_missing: "Bitte einen Betreff eintragen und speichern.",
+  invalid_email: "Mindestens eine Adresse ist ungültig.",
+  too_many_recipients: "Höchstens 5 Testadressen.",
+};
+export const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.message] ?? e.message : e instanceof Error ? e.message : String(e));
+
+const MIME_NEW = "application/x-pv-new-block";
+const MIME_MOVE = "application/x-pv-move-block";
+const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "divider", "spacer"];
+
+type Compiled = { html: string; errors: string[] };
+type Msg = { kind: "ok" | "error" | "warn"; text: string } | null;
+
+const hasType = (e: DragEvent, t: string) => Array.from(e.dataTransfer.types).includes(t);
+const isOurDrag = (e: DragEvent) => hasType(e, MIME_NEW) || hasType(e, MIME_MOVE) || hasType(e, "Files");
+const imageFiles = (e: DragEvent) => Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+
+export function NewsletterEditor({ id }: { id: string }) {
+  const [data, setData] = useState<CampaignDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [subject, setSubject] = useState("");
+  const [design, setDesign] = useState<Design | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [compiled, setCompiled] = useState<Compiled | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<Msg>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState(false);
+  const [library, setLibrary] = useState<((url: string) => void) | null>(null);
+  const history = useRef<Design[]>([]);
+
+  useEffect(() => {
+    newsletterApi
+      .get(id)
+      .then((d) => {
+        setData(d);
+        setName(d.campaign.name);
+        setSubject(d.campaign.subject ?? "");
+        setDesign(d.design ? migrateDesign(d.design) : defaultDesign());
+        setDirty(!d.design);
+      })
+      .catch((e: unknown) => setLoadError(errorText(e)));
+  }, [id]);
+
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const ctx: BrandContext | null = useMemo(
+    () => (data ? { brand: data.brand, builtinLogoUrl: data.builtinLogoUrl, companyName: data.companyName } : null),
+    [data],
+  );
+  const mjml = useMemo(() => (design && ctx ? toMjml(design, subject, ctx) : ""), [design, subject, ctx]);
+
+  // MJML im Browser umwandeln (Bibliothek wird erst hier geladen).
+  useEffect(() => {
+    if (!mjml) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void import("mjml-browser").then(({ default: mjml2html }) => {
+        if (cancelled) return;
+        const r = mjml2html(mjml, { validationLevel: "soft" });
+        setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage) });
+      });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [mjml]);
+
+  const editable = data?.campaign.status === "draft";
+
+  const update = useCallback((fn: (d: Design) => Design, snapshot = true) => {
+    setDesign((d) => {
+      if (!d) return d;
+      if (snapshot) history.current = [...history.current.slice(-49), d];
+      return fn(d);
+    });
+    setDirty(true);
+  }, []);
+  const updateBlock = useCallback(
+    (bid: string, patch: Partial<Block>, snapshot = false) =>
+      update((d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === bid ? ({ ...b, ...patch } as Block) : b)) }), snapshot),
+    [update],
+  );
+  const undo = useCallback(() => {
+    const prev = history.current.pop();
+    if (prev) {
+      setDesign(prev);
+      setDirty(true);
+    }
+  }, []);
+
+  // Strg+Z außerhalb von Textfeldern = Rückgängig; Entf = markierten Baustein löschen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undo();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selected && editable) {
+        e.preventDefault();
+        update((d) => ({ ...d, blocks: d.blocks.filter((b) => b.id !== selected) }));
+        setSelected(null);
+      } else if (e.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, selected, editable, update]);
+
+  const setBusyFor = (bid: string, text: string | null) =>
+    setBusy((b) => {
+      const n = { ...b };
+      if (text) n[bid] = text;
+      else delete n[bid];
+      return n;
+    });
+
+  /** Bild hochladen und in den Baustein eintragen. */
+  const uploadInto = useCallback(
+    async (bid: string, file: File) => {
+      setBusyFor(bid, "Bild wird hochgeladen …");
+      try {
+        const { url } = await uploadImage(file);
+        const alt = file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").slice(0, 120);
+        setDesign((d) =>
+          d ? { ...d, blocks: d.blocks.map((b) => (b.id === bid && (b.type === "image" || b.type === "columns") ? ({ ...b, src: url, alt: b.alt || alt } as Block) : b)) } : d,
+        );
+        setDirty(true);
+      } catch (e) {
+        setMessage({ kind: "error", text: errorText(e) });
+      } finally {
+        setBusyFor(bid, null);
+      }
+    },
+    [],
+  );
+
+  const insertAt = (index: number, blocks: Block[]) => {
+    update((d) => {
+      const next = [...d.blocks];
+      next.splice(index, 0, ...blocks);
+      return { ...d, blocks: next };
+    });
+    if (blocks[0]) setSelected(blocks[0].id);
+  };
+
+  const onDropAt = (index: number, e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (!editable) return;
+    const moveId = e.dataTransfer.getData(MIME_MOVE);
+    const newType = e.dataTransfer.getData(MIME_NEW) as BlockType;
+    if (moveId) {
+      update((d) => {
+        const from = d.blocks.findIndex((b) => b.id === moveId);
+        if (from < 0) return d;
+        const next = [...d.blocks];
+        const [b] = next.splice(from, 1);
+        next.splice(from < index ? index - 1 : index, 0, b!);
+        return { ...d, blocks: next };
+      });
+      setSelected(moveId);
+    } else if (newType && newType in BLOCK_LABEL) {
+      insertAt(index, [newBlock(newType)]);
+    } else {
+      const files = imageFiles(e);
+      if (!files.length) return;
+      const blocks = files.map(() => newBlock("image"));
+      insertAt(index, blocks);
+      files.forEach((f, i) => void uploadInto(blocks[i]!.id, f));
+    }
+  };
+
+  async function save(): Promise<boolean> {
+    if (!design || !compiled || !ctx) return false;
+    if (Object.keys(busy).length) {
+      setMessage({ kind: "warn", text: "Bitte warten, bis alle Bilder hochgeladen sind." });
+      return false;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      await newsletterApi.save(id, { name, subject, design, mjml, html: compiled.html, text: toText(design, ctx) });
+      setDirty(false);
+      setMessage({ kind: "ok", text: "Gespeichert." });
+      return true;
+    } catch (e) {
+      setMessage({ kind: "error", text: errorText(e) });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loadError) return <p className="msg error">{loadError}</p>;
+  if (!data || !design || !ctx) return <p>Lade …</p>;
+
+  const brand = ctx.brand;
+  const sel = design.blocks.find((b) => b.id === selected) ?? null;
+  const hints = warnings(design, subject, ctx);
+  const logo = logoUrl(ctx);
+  const canvasStyle: CSSProperties = { fontFamily: fontStack(brand.font), color: brand.textColor, background: brand.contentBackground };
+
+  return (
+    <div className="nle" onDragEnd={() => setDragging(false)}>
+      <div className="nle-top">
+        <a href="#/newsletter" className="small">← Alle Newsletter</a>
+        <input
+          className="nle-name"
+          value={name}
+          onChange={(e) => (setName(e.target.value), setDirty(true))}
+          disabled={!editable}
+          maxLength={200}
+          aria-label="Name (intern)"
+          title="Name (nur intern sichtbar)"
+        />
+        <span className={`badge ${dirty ? "warn" : "ok"}`}>{dirty ? "nicht gespeichert" : "gespeichert"}</span>
+        <span className="spacer" />
+        {editable && (
+          <button type="button" className="secondary" onClick={undo} disabled={!history.current.length} title="Rückgängig (Strg+Z)">
+            ↶ Rückgängig
+          </button>
+        )}
+        <button type="button" className="secondary" onClick={() => setPreview(true)} disabled={!compiled}>
+          👁 Vorschau
+        </button>
+        {editable && (
+          <button type="button" onClick={() => void save()} disabled={saving || !compiled}>
+            {saving ? "Speichere …" : "Speichern"}
+          </button>
+        )}
+      </div>
+      {message && <p className={`msg ${message.kind}`}>{message.text}</p>}
+      {!editable && (
+        <p className="msg warn">Dieser Newsletter ist kein Entwurf mehr und kann nicht mehr geändert werden. Mit „Duplizieren“ in der Liste erstellst du eine bearbeitbare Kopie.</p>
+      )}
+
+      <div className="nle-grid">
+        {/* Bausteine */}
+        <aside className="nle-palette">
+          <h3>Bausteine</h3>
+          <p className="hint">In den Newsletter ziehen – oder anklicken, um sie unten anzufügen.</p>
+          {PALETTE_ORDER.map((t) => (
+            <div
+              key={t}
+              className={`nle-tile ${editable ? "" : "disabled"}`}
+              draggable={editable}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(MIME_NEW, t);
+                e.dataTransfer.effectAllowed = "copy";
+                setDragging(true);
+              }}
+              onClick={() => editable && insertAt(sel ? design.blocks.indexOf(sel) + 1 : design.blocks.length, [newBlock(t)])}
+              role="button"
+              tabIndex={0}
+            >
+              <span className="nle-tile-icon">{BLOCK_ICON[t]}</span>
+              {BLOCK_LABEL[t]}
+            </div>
+          ))}
+          <p className="hint" style={{ marginTop: 12 }}>
+            Tipp: Bilder kannst du auch direkt vom Computer in den Newsletter ziehen.
+          </p>
+        </aside>
+
+        {/* Arbeitsfläche */}
+        <main
+          className={`nle-canvas-wrap ${dragging ? "dragging" : ""}`}
+          style={{ background: brand.background }}
+          onClick={() => setSelected(null)}
+          onDragOver={(e) => {
+            if (isOurDrag(e) && editable) {
+              e.preventDefault();
+              if (!dragging) setDragging(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDragging(false);
+          }}
+          onDrop={(e) => onDropAt(design.blocks.length, e)}
+        >
+          <div className="nle-canvas" style={canvasStyle}>
+            {design.header && (
+              <div className="nle-header" style={{ borderBottomColor: brand.primaryColor }}>
+                {logo ? <img src={logo} alt="Logo" style={{ width: brand.logoWidth, maxWidth: "100%" }} /> : <span className="hint">Logo</span>}
+              </div>
+            )}
+            {design.blocks.length === 0 && (
+              <div className="nle-empty">Zieh einen Baustein von links hierher, um zu beginnen.</div>
+            )}
+            {design.blocks.map((b, i) => (
+              <div key={b.id}>
+                <DropZone active={dragging} onDrop={(e) => onDropAt(i, e)} />
+                <div
+                  className={`nle-block ${selected === b.id ? "selected" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelected(b.id);
+                  }}
+                >
+                  {editable && selected === b.id && (
+                    <div className="nle-block-tools" onClick={(e) => e.stopPropagation()}>
+                      <span
+                        className="nle-grip"
+                        draggable
+                        title={`${BLOCK_LABEL[b.type]} – zum Verschieben ziehen`}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(MIME_MOVE, b.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          const blockEl = (e.currentTarget as HTMLElement).closest(".nle-block");
+                          if (blockEl) e.dataTransfer.setDragImage(blockEl, 20, 20);
+                          setDragging(true);
+                        }}
+                      >
+                        ⠿
+                      </span>
+                      <button type="button" title="nach oben" disabled={i === 0} onClick={() => update((d) => ({ ...d, blocks: swap(d.blocks, i, i - 1) }))}>↑</button>
+                      <button type="button" title="nach unten" disabled={i === design.blocks.length - 1} onClick={() => update((d) => ({ ...d, blocks: swap(d.blocks, i, i + 1) }))}>↓</button>
+                      <button type="button" title="Duplizieren" onClick={() => insertAt(i + 1, [{ ...structuredClone(b), id: newBlockId() }])}>⧉</button>
+                      <button
+                        type="button"
+                        title="Löschen (Entf)"
+                        className="danger"
+                        onClick={() => {
+                          update((d) => ({ ...d, blocks: d.blocks.filter((x) => x.id !== b.id) }));
+                          setSelected(null);
+                        }}
+                      >
+                        🗑
+                      </button>
+                    </div>
+                  )}
+                  <BlockView
+                    block={b}
+                    ctx={ctx}
+                    editable={editable}
+                    active={selected === b.id}
+                    busy={busy[b.id]}
+                    onChange={(p, snap) => updateBlock(b.id, p, snap)}
+                    onUpload={(f) => void uploadInto(b.id, f)}
+                    onLibrary={() => setLibrary(() => (url: string) => updateBlock(b.id, { src: url } as Partial<Block>, true))}
+                    onVideo={async (url) => {
+                      setBusyFor(b.id, "Vorschaubild wird erstellt …");
+                      try {
+                        const v = await createVideoThumbnail(url);
+                        updateBlock(b.id, { url: v.url, thumb: v.thumb, title: v.title } as Partial<Block>, true);
+                      } catch (e) {
+                        setMessage({ kind: "error", text: errorText(e) });
+                      } finally {
+                        setBusyFor(b.id, null);
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+            <DropZone active={dragging} last onDrop={(e) => onDropAt(design.blocks.length, e)} />
+            <div className="nle-footer" title="Die Fußzeile kommt aus der Markenvorlage.">
+              {brand.footer.split("\n").map((l, i) => (
+                <div key={i}>{l}</div>
+              ))}
+              <div style={{ marginTop: 8 }}>
+                <u>Vom Newsletter abmelden</u>
+              </div>
+              <a href="#/marke" className="nle-footer-edit" onClick={(e) => e.stopPropagation()}>
+                Fußzeile in der Markenvorlage ändern
+              </a>
+            </div>
+          </div>
+        </main>
+
+        {/* Einstellungen */}
+        <aside className="nle-settings">
+          {sel ? (
+            <>
+              <div className="row" style={{ alignItems: "center" }}>
+                <h3 style={{ flex: 1 }}>{BLOCK_LABEL[sel.type]}</h3>
+                <button type="button" className="secondary small-button" onClick={() => setSelected(null)}>
+                  Fertig
+                </button>
+              </div>
+              <BlockSettings
+                block={sel}
+                ctx={ctx}
+                disabled={!editable}
+                onChange={(p, snap) => updateBlock(sel.id, p, snap)}
+                onUpload={(f) => void uploadInto(sel.id, f)}
+                onLibrary={() => setLibrary(() => (url: string) => updateBlock(sel.id, { src: url } as Partial<Block>, true))}
+              />
+            </>
+          ) : (
+            <NewsletterSettings
+              id={id}
+              subject={subject}
+              setSubject={(s) => (setSubject(s), setDirty(true))}
+              design={design}
+              update={update}
+              editable={editable}
+              hints={hints}
+              compileErrors={compiled?.errors ?? []}
+              dirty={dirty}
+              save={save}
+              setMessage={setMessage}
+            />
+          )}
+        </aside>
+      </div>
+
+      {preview && compiled && <PreviewModal html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
+      {library && (
+        <MediaLibrary
+          onClose={() => setLibrary(null)}
+          onPick={(url) => {
+            library(url);
+            setLibrary(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function swap<T>(arr: T[], a: number, b: number): T[] {
+  if (b < 0 || b >= arr.length) return arr;
+  const next = [...arr];
+  [next[a], next[b]] = [next[b]!, next[a]!];
+  return next;
+}
+
+function DropZone({ active, onDrop, last }: { active: boolean; onDrop: (e: DragEvent) => void; last?: boolean }) {
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={`nle-drop ${active ? "active" : ""} ${over ? "over" : ""} ${last ? "last" : ""}`}
+      onDragOver={(e) => {
+        if (!isOurDrag(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!over) setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.stopPropagation();
+        setOver(false);
+        onDrop(e);
+      }}
+    >
+      {over && <span>Hier ablegen</span>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Darstellung der Bausteine in der Arbeitsfläche (nah an der fertigen Mail)
+// ---------------------------------------------------------------------------
+
+function ImageDrop({ busy, editable, onUpload, onLibrary, compact }: { busy?: string; editable: boolean; onUpload: (f: File) => void; onLibrary: () => void; compact?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  if (busy) return <div className={`nle-imgdrop ${compact ? "compact" : ""}`}>⏳ {busy}</div>;
+  return (
+    <div
+      className={`nle-imgdrop ${over ? "over" : ""} ${compact ? "compact" : ""}`}
+      onDragOver={(e) => {
+        if (hasType(e, "Files") && editable) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(true);
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (!hasType(e, "Files")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        const f = imageFiles(e)[0];
+        if (f) onUpload(f);
+      }}
+    >
+      <div>🖼</div>
+      <div>Bild hierher ziehen</div>
+      {editable && (
+        <div className="row" style={{ justifyContent: "center", marginTop: 8 }}>
+          <button type="button" className="small-button" onClick={(e) => (e.stopPropagation(), input.current?.click())}>
+            Vom Computer
+          </button>
+          <button type="button" className="secondary small-button" onClick={(e) => (e.stopPropagation(), onLibrary())}>
+            Mediathek
+          </button>
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onUpload(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+function BlockView({
+  block: b,
+  ctx,
+  editable,
+  active,
+  busy,
+  onChange,
+  onUpload,
+  onLibrary,
+  onVideo,
+}: {
+  block: Block;
+  ctx: BrandContext;
+  editable: boolean;
+  active: boolean;
+  busy?: string;
+  onChange: (p: Partial<Block>, snapshot?: boolean) => void;
+  onUpload: (f: File) => void;
+  onLibrary: () => void;
+  onVideo: (url: string) => Promise<void>;
+}) {
+  const brand = ctx.brand;
+  switch (b.type) {
+    case "heading":
+      return (
+        <div style={{ textAlign: b.align, padding: "14px 24px 6px" }}>
+          <PlainEditable
+            value={b.text}
+            disabled={!editable}
+            onChange={(text) => onChange({ text })}
+            style={{
+              fontFamily: fontStack(brand.headingFont),
+              fontSize: b.size === "large" ? 28 : 21,
+              fontWeight: 700,
+              lineHeight: 1.2,
+              color: b.color ?? brand.headingColor,
+              textTransform: brand.headingUppercase ? "uppercase" : "none",
+              letterSpacing: brand.headingUppercase ? ".02em" : undefined,
+            }}
+          />
+        </div>
+      );
+    case "text":
+      return (
+        <div style={{ padding: "6px 24px", textAlign: b.align, ["--pv-link" as string]: brand.primaryColor }}>
+          <RichText value={b.html} onChange={(html) => onChange({ html })} disabled={!editable} active={active} />
+        </div>
+      );
+    case "image":
+      return (
+        <div style={{ padding: "8px 24px", textAlign: b.align }}>
+          {b.src && !busy ? (
+            <img src={b.src} alt={b.alt} style={{ width: `${b.width}%`, display: "inline-block" }} />
+          ) : (
+            <ImageDrop busy={busy} editable={editable} onUpload={onUpload} onLibrary={onLibrary} />
+          )}
+        </div>
+      );
+    case "button":
+      return (
+        <div style={{ padding: "14px 24px", textAlign: b.align }}>
+          <span
+            className="nle-button"
+            style={{ background: b.color ?? brand.primaryColor, color: brand.buttonTextColor, borderRadius: brand.buttonRadius }}
+          >
+            <PlainEditable value={b.label} disabled={!editable} onChange={(label) => onChange({ label })} />
+          </span>
+          {!safeUrl(b.href) && <div className="nle-warn">Link fehlt – rechts eintragen</div>}
+        </div>
+      );
+    case "video":
+      return (
+        <div style={{ padding: "8px 24px" }}>
+          {busy ? (
+            <div className="nle-imgdrop">⏳ {busy}</div>
+          ) : b.thumb ? (
+            <img src={b.thumb} alt={b.title} style={{ width: "100%", display: "block" }} />
+          ) : (
+            <VideoInput disabled={!editable} onSubmit={onVideo} />
+          )}
+        </div>
+      );
+    case "columns": {
+      const image = b.src && !busy ? <img src={b.src} alt={b.alt} style={{ width: "100%", display: "block" }} /> : (
+        <ImageDrop compact busy={busy} editable={editable} onUpload={onUpload} onLibrary={onLibrary} />
+      );
+      return (
+        <div className="nle-columns" style={{ flexDirection: b.imageSide === "right" ? "row-reverse" : "row", ["--pv-link" as string]: brand.primaryColor }}>
+          <div style={{ flex: "0 0 45%" }}>{image}</div>
+          <div style={{ flex: 1 }}>
+            <RichText value={b.html} onChange={(html) => onChange({ html })} disabled={!editable} active={active} />
+          </div>
+        </div>
+      );
+    }
+    case "divider":
+      return (
+        <div style={{ padding: "14px 24px" }}>
+          <div style={{ borderTop: `2px solid ${brand.primaryColor}` }} />
+        </div>
+      );
+    case "spacer":
+      return <div className="nle-spacer" style={{ height: b.height }} />;
+  }
+}
+
+function VideoInput({ disabled, onSubmit }: { disabled: boolean; onSubmit: (url: string) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  return (
+    <div className="nle-imgdrop" onClick={(e) => e.stopPropagation()}>
+      <div>▶</div>
+      <div>YouTube- oder Vimeo-Link einfügen</div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" disabled={disabled} />
+        <button type="button" className="small-button" disabled={disabled || !url.trim()} onClick={() => void onSubmit(normalizeLink(url))}>
+          Übernehmen
+        </button>
+      </div>
+      <p className="hint" style={{ margin: "8px 0 0" }}>
+        E-Mail-Programme spielen keine Videos ab. Es erscheint ein Vorschaubild mit Play-Symbol, das zum Video führt.
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen (rechte Spalte)
+// ---------------------------------------------------------------------------
+
+function AlignButtons({ value, onChange, disabled }: { value: Align; onChange: (a: Align) => void; disabled: boolean }) {
+  const opts: [Align, string][] = [
+    ["left", "links"],
+    ["center", "mittig"],
+    ["right", "rechts"],
+  ];
+  return (
+    <div className="seg">
+      {opts.map(([v, l]) => (
+        <button key={v} type="button" className={value === v ? "on" : ""} onClick={() => onChange(v)} disabled={disabled}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ColorChoice({ value, onChange, ctx, disabled, defaultLabel }: { value: string | null; onChange: (c: string | null) => void; ctx: BrandContext; disabled: boolean; defaultLabel: string }) {
+  return (
+    <div className="swatches">
+      <button type="button" className={`swatch default ${value === null ? "on" : ""}`} onClick={() => onChange(null)} disabled={disabled} title="Farbe aus der Markenvorlage">
+        {defaultLabel}
+      </button>
+      {ctx.brand.palette.map((c) => (
+        <button key={c} type="button" className={`swatch ${value?.toUpperCase() === c ? "on" : ""}`} style={{ background: c }} onClick={() => onChange(c)} disabled={disabled} title={c} />
+      ))}
+    </div>
+  );
+}
+
+function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <div className="sfield">
+      <div className="sfield-label">{label}</div>
+      {children}
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+function LinkInput({ value, onChange, disabled, placeholder }: { value: string; onChange: (v: string) => void; disabled: boolean; placeholder?: string }) {
+  const valid = !value.trim() || !!safeUrl(value);
+  return (
+    <>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => e.target.value.trim() && onChange(normalizeLink(e.target.value))}
+        disabled={disabled}
+        placeholder={placeholder ?? "https://…"}
+        className={valid ? "" : "invalid"}
+      />
+      {!valid && <div className="hint" style={{ color: "#b91c1c" }}>Bitte eine vollständige Adresse eingeben (https://…).</div>}
+    </>
+  );
+}
+
+function BlockSettings({
+  block: b,
+  ctx,
+  disabled,
+  onChange,
+  onUpload,
+  onLibrary,
+}: {
+  block: Block;
+  ctx: BrandContext;
+  disabled: boolean;
+  onChange: (p: Partial<Block>, snapshot?: boolean) => void;
+  onUpload: (f: File) => void;
+  onLibrary: () => void;
+}) {
+  const file = useRef<HTMLInputElement>(null);
+  const imageButtons = (
+    <div className="row wrap">
+      <button type="button" className="small-button" onClick={() => file.current?.click()} disabled={disabled}>
+        Bild hochladen
+      </button>
+      <button type="button" className="secondary small-button" onClick={onLibrary} disabled={disabled}>
+        Mediathek
+      </button>
+      <input
+        ref={file}
+        type="file"
+        hidden
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onUpload(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+  switch (b.type) {
+    case "heading":
+      return (
+        <>
+          <p className="hint">Den Text direkt im Newsletter anklicken und tippen.</p>
+          <Field label="Größe">
+            <div className="seg">
+              <button type="button" className={b.size === "large" ? "on" : ""} onClick={() => onChange({ size: "large" }, true)} disabled={disabled}>groß</button>
+              <button type="button" className={b.size === "medium" ? "on" : ""} onClick={() => onChange({ size: "medium" }, true)} disabled={disabled}>mittel</button>
+            </div>
+          </Field>
+          <Field label="Ausrichtung">
+            <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
+          </Field>
+          <Field label="Farbe">
+            <ColorChoice value={b.color} onChange={(color) => onChange({ color }, true)} ctx={ctx} disabled={disabled} defaultLabel="Standard" />
+          </Field>
+        </>
+      );
+    case "text":
+      return (
+        <>
+          <p className="hint">
+            Text direkt im Newsletter bearbeiten. Wörter markieren und mit der Leiste darüber <strong>fett</strong>, <em>kursiv</em> oder zum Link machen (Strg+K).
+          </p>
+          <Field label="Ausrichtung">
+            <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
+          </Field>
+          <PlaceholderHint />
+        </>
+      );
+    case "image":
+      return (
+        <>
+          {imageButtons}
+          <Field label="Bildbeschreibung" hint="Wird angezeigt, wenn das E-Mail-Programm Bilder blockiert.">
+            <input value={b.alt} onChange={(e) => onChange({ alt: e.target.value })} disabled={disabled} maxLength={200} />
+          </Field>
+          <Field label="Link beim Klick (optional)">
+            <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
+          </Field>
+          <Field label={`Breite: ${b.width} %`}>
+            <input type="range" min={20} max={100} step={5} value={b.width} onChange={(e) => onChange({ width: Number(e.target.value) })} disabled={disabled} />
+          </Field>
+          <Field label="Ausrichtung">
+            <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
+          </Field>
+        </>
+      );
+    case "button":
+      return (
+        <>
+          <Field label="Beschriftung">
+            <input value={b.label} onChange={(e) => onChange({ label: e.target.value })} disabled={disabled} maxLength={80} />
+          </Field>
+          <Field label="Link">
+            <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
+          </Field>
+          <Field label="Ausrichtung">
+            <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
+          </Field>
+          <Field label="Farbe">
+            <ColorChoice value={b.color} onChange={(color) => onChange({ color }, true)} ctx={ctx} disabled={disabled} defaultLabel="Grün" />
+          </Field>
+        </>
+      );
+    case "video":
+      return (
+        <>
+          {b.url ? (
+            <>
+              <Field label="Video">
+                <a href={b.url} target="_blank" rel="noreferrer" className="small">{b.title || b.url}</a>
+              </Field>
+              <button type="button" className="secondary small-button" onClick={() => onChange({ url: "", thumb: "", title: "" }, true)} disabled={disabled}>
+                Anderes Video wählen
+              </button>
+            </>
+          ) : (
+            <p className="hint">Den Link zum YouTube- oder Vimeo-Video im Baustein einfügen.</p>
+          )}
+          <p className="hint">
+            Videos lassen sich in E-Mails nicht abspielen. Wir zeigen ein Vorschaubild mit Play-Symbol; ein Klick öffnet das Video. Das Vorschaubild liegt bei uns, beim Öffnen der Mail werden keine Daten an YouTube übertragen.
+          </p>
+        </>
+      );
+    case "columns":
+      return (
+        <>
+          {imageButtons}
+          <Field label="Bild-Seite">
+            <div className="seg">
+              <button type="button" className={b.imageSide === "left" ? "on" : ""} onClick={() => onChange({ imageSide: "left" }, true)} disabled={disabled}>links</button>
+              <button type="button" className={b.imageSide === "right" ? "on" : ""} onClick={() => onChange({ imageSide: "right" }, true)} disabled={disabled}>rechts</button>
+            </div>
+          </Field>
+          <Field label="Bildbeschreibung">
+            <input value={b.alt} onChange={(e) => onChange({ alt: e.target.value })} disabled={disabled} maxLength={200} />
+          </Field>
+          <Field label="Link beim Klick aufs Bild (optional)">
+            <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
+          </Field>
+          <p className="hint">Auf dem Handy stehen Bild und Text untereinander.</p>
+        </>
+      );
+    case "divider":
+      return <p className="hint">Trennlinie in der Hausfarbe.</p>;
+    case "spacer":
+      return (
+        <Field label={`Höhe: ${b.height} px`}>
+          <input type="range" min={8} max={96} step={4} value={b.height} onChange={(e) => onChange({ height: Number(e.target.value) })} disabled={disabled} />
+        </Field>
+      );
+  }
+}
+
+function PlaceholderHint() {
+  return (
+    <p className="hint">
+      Persönliche Anrede: <code>{"{{vorname}}"}</code>, <code>{"{{nachname}}"}</code>. Mit Ersatz, falls der Name fehlt: <code>{"{{vorname|liebe Leserin, lieber Leser}}"}</code>
+    </p>
+  );
+}
+
+function NewsletterSettings({
+  id,
+  subject,
+  setSubject,
+  design,
+  update,
+  editable,
+  hints,
+  compileErrors,
+  dirty,
+  save,
+  setMessage,
+}: {
+  id: string;
+  subject: string;
+  setSubject: (s: string) => void;
+  design: Design;
+  update: (fn: (d: Design) => Design, snapshot?: boolean) => void;
+  editable: boolean;
+  hints: string[];
+  compileErrors: string[];
+  dirty: boolean;
+  save: () => Promise<boolean>;
+  setMessage: (m: Msg) => void;
+}) {
+  const [testTo, setTestTo] = useState("");
+  const [testing, setTesting] = useState(false);
+
+  async function sendTest() {
+    if (dirty && !(await save())) return;
+    setTesting(true);
+    setMessage(null);
+    try {
+      const to = testTo.split(/[,;\s]+/).filter(Boolean);
+      const r = await newsletterApi.test(id, to);
+      const failed = r.results.filter((x) => x.status !== "sent");
+      setMessage(
+        failed.length
+          ? { kind: "warn", text: `Nicht verschickt: ${failed.map((f) => `${f.to} (${f.status === "suppressed" ? "auf der Sperrliste" : f.error ?? f.status})`).join(", ")}` }
+          : { kind: "ok", text: `Testmail verschickt an ${r.results.map((x) => x.to).join(", ")}.` },
+      );
+    } catch (e) {
+      setMessage({ kind: "error", text: errorText(e) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>Newsletter</h3>
+      <Field label="Betreff">
+        <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
+      </Field>
+      <Field label="Vorschautext" hint="Erscheint im Posteingang neben dem Betreff.">
+        <input value={design.preheader} onChange={(e) => update((d) => ({ ...d, preheader: e.target.value }), false)} disabled={!editable} maxLength={200} />
+      </Field>
+      <label className="check-inline" style={{ marginBottom: 12 }}>
+        <input type="checkbox" checked={design.header} onChange={(e) => update((d) => ({ ...d, header: e.target.checked }))} disabled={!editable} />
+        Logo-Kopf anzeigen
+      </label>
+      <PlaceholderHint />
+      <p className="hint">
+        Farben, Schriften, Logo und Fußzeile kommen aus der <a href="#/marke">Markenvorlage</a> und gelten für alle Newsletter.
+      </p>
+
+      {(hints.length > 0 || compileErrors.length > 0) && (
+        <ul className="msg warn nl-hints">
+          {hints.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+          {compileErrors.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+      )}
+
+      <h3 style={{ marginTop: 20 }}>Testversand</h3>
+      <input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="leer = an dich selbst" />
+      <button type="button" style={{ marginTop: 8, width: "100%" }} onClick={() => void sendTest()} disabled={testing}>
+        {testing ? "Sende …" : "Testmail senden"}
+      </button>
+      <p className="hint">Bis zu 5 Adressen, mit Komma getrennt. Betreff mit „[Test]“. Ungespeicherte Änderungen werden vorher gespeichert.</p>
+      <p className="hint">Klick auf einen Baustein im Newsletter, um ihn zu bearbeiten.</p>
+    </>
+  );
+}
+
+function PreviewModal({ html, subject, preheader, onClose }: { html: string; subject: string; preheader: string; onClose: () => void }) {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box wide" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
+          <div style={{ flex: 1 }}>
+            <strong>{previewPersonalize(subject) || "(ohne Betreff)"}</strong>
+            {preheader && <div className="hint">{previewPersonalize(preheader)}</div>}
+          </div>
+          <div className="seg">
+            <button type="button" className={!mobile ? "on" : ""} onClick={() => setMobile(false)}>Desktop</button>
+            <button type="button" className={mobile ? "on" : ""} onClick={() => setMobile(true)}>Handy</button>
+          </div>
+          <button type="button" className="secondary" onClick={onClose}>Schließen</button>
+        </div>
+        <iframe title="Vorschau" className="nl-preview" style={{ width: mobile ? 375 : "100%" }} sandbox="" srcDoc={previewPersonalize(html)} />
+        <p className="hint">So sieht die fertige Mail aus – mit Beispieldaten (Vorname „Erika“).</p>
+      </div>
+    </div>
+  );
+}
+
+export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick: (url: string) => void }) {
+  const [items, setItems] = useState<AssetItem[] | null>(null);
+  const [configured, setConfigured] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    assetsApi
+      .list()
+      .then((r) => {
+        setItems(r.items);
+        setConfigured(r.configured);
+      })
+      .catch((e: unknown) => setError(errorText(e)));
+  }, []);
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
+          <h2 style={{ margin: 0, flex: 1 }}>Mediathek</h2>
+          <button type="button" onClick={() => file.current?.click()} disabled={uploading || !configured}>
+            {uploading ? "Lade hoch …" : "Neues Bild hochladen"}
+          </button>
+          <button type="button" className="secondary" onClick={onClose}>Schließen</button>
+          <input
+            ref={file}
+            type="file"
+            hidden
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              setUploading(true);
+              try {
+                const { url } = await uploadImage(f);
+                onPick(url);
+              } catch (err) {
+                setError(errorText(err));
+              } finally {
+                setUploading(false);
+              }
+            }}
+          />
+        </div>
+        {error && <p className="msg error">{error}</p>}
+        {!configured && <p className="msg warn">{UPLOAD_ERRORS.storage_not_configured}</p>}
+        {!items ? (
+          <p>Lade …</p>
+        ) : items.length === 0 ? (
+          <p className="hint">Noch keine Bilder hochgeladen.</p>
+        ) : (
+          <div className="media-grid">
+            {items.map((i) => (
+              <button key={i.id} type="button" className="media-item" onClick={() => onPick(i.url)} title={i.name ?? ""}>
+                <img src={i.url} alt={i.name ?? ""} loading="lazy" />
+                <span>{i.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

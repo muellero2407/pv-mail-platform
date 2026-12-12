@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { isValidEmail, normalizeEmail } from "@pv/shared";
+import { loadBrand } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { personalize } from "../lib/personalize.js";
 import { createMailProvider } from "../mail/factory.js";
@@ -91,7 +92,10 @@ export function campaignRoutes(deps: AppDeps) {
       campaign: found.campaign,
       design,
       html: found.template?.html ?? null,
-      assets: { logoUrl: base ? `${base}/f/logo.png` : null, companyName: c.env.MAIL_FROM_NAME ?? "" },
+      brand: await loadBrand(c.env.DB, c.env.PUBLIC_BASE_URL),
+      builtinLogoUrl: base ? `${base}/f/logo.png` : null,
+      companyName: c.env.MAIL_FROM_NAME ?? "",
+      imagesConfigured: !!c.env.IMAGES,
     });
   });
 

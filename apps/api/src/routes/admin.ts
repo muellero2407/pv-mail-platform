@@ -3,6 +3,7 @@ import { isValidEmail } from "@pv/shared";
 import { SendService } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
+import { assetRoutes, brandRoutes } from "./assets.js";
 import { campaignRoutes } from "./campaigns.js";
 import { crmRoutes } from "./crm.js";
 import { importRoutes } from "./import.js";
@@ -17,7 +18,9 @@ export function adminRoutes(deps: AppDeps) {
   app.use("*", async (c, next) => {
     if (["POST", "PUT", "PATCH"].includes(c.req.method)) {
       const type = c.req.header("content-type") ?? "";
-      if (!type.toLowerCase().startsWith("application/json")) return c.json({ error: "json_required" }, 415);
+      // Ausnahme: Bild-Upload als Rohdaten – nur mit eigenem Header (erzwingt bei fremden Origins einen CORS-Preflight).
+      const upload = c.req.path === "/api/admin/assets" && c.req.header("x-pv-upload") === "1" && /^image\//i.test(type);
+      if (!upload && !type.toLowerCase().startsWith("application/json")) return c.json({ error: "json_required" }, 415);
     }
     return next();
   });
@@ -28,6 +31,8 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
   app.route("/campaigns", campaignRoutes(deps));
+  app.route("/brand", brandRoutes());
+  app.route("/assets", assetRoutes(deps));
 
   app.post("/test-mail", async (c) => {
     const body = await c.req.json<{ to?: string }>().catch(() => ({}) as { to?: string });

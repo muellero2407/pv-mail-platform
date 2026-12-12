@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
+import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { LeadsPage } from "./LeadsPage";
 import { NewsletterPage } from "./NewsletterPage";
 import { PhotovatePage } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter";
+type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter" | "marke";
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const pageFromHash = (): Page => {
   if (window.location.hash.startsWith("#/newsletter")) return "newsletter";
@@ -19,6 +20,8 @@ const pageFromHash = (): Page => {
       return "import";
     case "#/leads":
       return "leads";
+    case "#/marke":
+      return "marke";
     default:
       return "start";
   }
@@ -70,7 +73,7 @@ export function App() {
         <strong>Mail-Plattform</strong>
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
-          <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
+          <a href="#/newsletter" className={page === "newsletter" || page === "marke" ? "active" : ""}>Newsletter</a>
           <a href="#/leads" className={page === "leads" ? "active" : ""}>Leads</a>
           <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
           <a href="#/import" className={page === "import" ? "active" : ""}>HubSpot-Import</a>
@@ -80,8 +83,10 @@ export function App() {
         <span className="muted">{me.email}</span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className="page">
-        {page === "sperrliste" ? (
+      <main className={`page ${page === "newsletter" && newsletterId ? "page-wide" : ""} ${page === "marke" ? "page-brand" : ""}`}>
+        {page === "marke" ? (
+          <BrandPage />
+        ) : page === "sperrliste" ? (
           <SuppressionsPage />
         ) : page === "photovate" ? (
           <PhotovatePage />

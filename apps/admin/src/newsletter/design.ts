@@ -1,44 +1,58 @@
 /**
  * Newsletter-Design (Editor-Zustand) und Umwandlung in MJML bzw. Text.
+ * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
+import { FONT_CHOICES, type Brand } from "@pv/shared";
 
 export type Align = "left" | "center" | "right";
 
 export type Block =
-  | { id: string; type: "logo"; align: Align }
-  | { id: string; type: "heading"; text: string; align: Align }
-  | { id: string; type: "text"; text: string }
-  | { id: string; type: "image"; src: string; alt: string; href: string; width: number }
-  | { id: string; type: "button"; label: string; href: string; align: Align }
+  | { id: string; type: "heading"; text: string; align: Align; size: "large" | "medium"; color: string | null }
+  | { id: string; type: "text"; html: string; align: Align }
+  | { id: string; type: "image"; src: string; alt: string; href: string; width: number; align: Align }
+  | { id: string; type: "button"; label: string; href: string; align: Align; color: string | null }
+  | { id: string; type: "video"; url: string; thumb: string; title: string }
+  | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right" }
   | { id: string; type: "divider" }
   | { id: string; type: "spacer"; height: number };
 
 export type BlockType = Block["type"];
 
 export interface Design {
-  version: 1;
+  version: 2;
   preheader: string;
-  brandColor: string;
-  textColor: string;
-  background: string;
-  footer: string;
+  /** Logo-Kopf aus der Markenvorlage anzeigen. */
+  header: boolean;
   blocks: Block[];
 }
 
-export interface Assets {
-  logoUrl: string | null;
+export interface BrandContext {
+  brand: Brand;
+  builtinLogoUrl: string | null;
   companyName: string;
 }
 
 export const BLOCK_LABEL: Record<BlockType, string> = {
-  logo: "Logo",
   heading: "Überschrift",
   text: "Text",
   image: "Bild",
   button: "Button",
+  video: "Video",
+  columns: "Bild + Text",
   divider: "Trennlinie",
   spacer: "Abstand",
+};
+
+export const BLOCK_ICON: Record<BlockType, string> = {
+  heading: "H",
+  text: "¶",
+  image: "🖼",
+  button: "▭",
+  video: "▶",
+  columns: "◧",
+  divider: "—",
+  spacer: "↕",
 };
 
 export const newBlockId = () => Math.random().toString(36).slice(2, 10);
@@ -46,16 +60,18 @@ export const newBlockId = () => Math.random().toString(36).slice(2, 10);
 export function newBlock(type: BlockType): Block {
   const id = newBlockId();
   switch (type) {
-    case "logo":
-      return { id, type, align: "center" };
     case "heading":
-      return { id, type, text: "Überschrift", align: "left" };
+      return { id, type, text: "Überschrift", align: "left", size: "large", color: null };
     case "text":
-      return { id, type, text: "Ihr Text …" };
+      return { id, type, html: "<p>Ihr Text …</p>", align: "left" };
     case "image":
-      return { id, type, src: "", alt: "", href: "", width: 600 };
+      return { id, type, src: "", alt: "", href: "", width: 100, align: "center" };
     case "button":
-      return { id, type, label: "Mehr erfahren", href: "https://mueller-systems.eu/", align: "center" };
+      return { id, type, label: "Mehr erfahren", href: "https://mueller-systems.eu/", align: "center", color: null };
+    case "video":
+      return { id, type, url: "", thumb: "", title: "" };
+    case "columns":
+      return { id, type, src: "", alt: "", href: "", html: "<p><strong>Titel</strong></p><p>Kurzer Text zum Bild.</p>", imageSide: "left" };
     case "divider":
       return { id, type };
     case "spacer":
@@ -63,21 +79,18 @@ export function newBlock(type: BlockType): Block {
   }
 }
 
-export function defaultDesign(companyName: string): Design {
+export function defaultDesign(): Design {
   return {
-    version: 1,
+    version: 2,
     preheader: "",
-    brandColor: "#1d4ed8",
-    textColor: "#1d2433",
-    background: "#f3f4f6",
-    footer: `${companyName || "Müller systems GmbH"}\n[Anschrift ergänzen] · info@mueller-systems.eu\nSie erhalten diesen Newsletter, weil Sie ihn bei uns abonniert haben.`,
+    header: true,
     blocks: [
-      newBlock("logo"),
-      { id: newBlockId(), type: "heading", text: "Neuigkeiten von uns", align: "left" },
+      { id: newBlockId(), type: "heading", text: "Neuigkeiten von uns", align: "left", size: "large", color: null },
       {
         id: newBlockId(),
         type: "text",
-        text: "Hallo {{vorname|liebe Leserin, lieber Leser}},\n\nhier steht Ihr Text. **Fett** geht mit Sternchen, Links so: [Unsere Website](https://mueller-systems.eu/).",
+        html: '<p>Hallo {{vorname|liebe Leserin, lieber Leser}},</p><p>hier steht Ihr Text. Markieren Sie Wörter, um sie <strong>fett</strong> zu machen oder einen <a href="https://mueller-systems.eu/">Link</a> einzufügen.</p>',
+        align: "left",
       },
       newBlock("button"),
     ],
@@ -93,94 +106,236 @@ export function safeUrl(url: string): string | null {
 }
 export const safeImageUrl = (url: string): string | null => (/^https:\/\/[^\s"<>]+$/i.test(url.trim()) ? url.trim() : null);
 
-const LINK = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+/** Ergänzt fehlendes https:// bei Eingaben wie „www.example.de“. */
+export function normalizeLink(url: string): string {
+  const u = url.trim();
+  if (!u) return "";
+  if (/^[\w.+-]+@[\w-]+\.[\w.-]+$/.test(u)) return `mailto:${u}`;
+  if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+  return `https://${u}`;
+}
 
-/** Einfaches Textformat: **fett**, [Linktext](https://…), Zeilen mit "- " als Aufzählung, Leerzeile = neuer Absatz. */
-export function textToHtml(text: string, linkColor: string): string {
+// ---------------------------------------------------------------------------
+// Rich-Text: nur eine kleine Positivliste an Tags (keine Attribute außer href).
+// ---------------------------------------------------------------------------
+
+const ALLOWED: Record<string, string> = { P: "p", BR: "br", STRONG: "strong", B: "strong", EM: "em", I: "em", U: "u", A: "a", UL: "ul", OL: "ol", LI: "li", DIV: "p", H1: "p", H2: "p", H3: "p" };
+
+/** Bereinigt HTML aus dem Text-Editor (z. B. auch eingefügte Inhalte aus Word/Websites). */
+export function sanitizeHtml(html: string): string {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const walk = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return esc(node.textContent ?? "");
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as Element;
+    const inner = Array.from(el.childNodes).map(walk).join("");
+    const tag = ALLOWED[el.tagName];
+    if (!tag) return ["SCRIPT", "STYLE", "TITLE", "HEAD", "META"].includes(el.tagName) ? "" : inner;
+    if (tag === "br") return "<br>";
+    if (tag === "a") {
+      const href = safeUrl(el.getAttribute("href") ?? "");
+      return href ? `<a href="${esc(href)}">${inner}</a>` : inner;
+    }
+    if (tag === "p" && !inner.trim()) return "";
+    return `<${tag}>${inner}</${tag}>`;
+  };
+  let out = Array.from(doc.body.childNodes).map(walk).join("");
+  // Loser Text ohne Absatz → in <p> packen.
+  if (out && !/^<(p|ul|ol)>/.test(out)) out = `<p>${out}</p>`;
+  return out.replace(/(<br>)+(<\/p>)/g, "$2");
+}
+
+/** Inline-Stile für E-Mail-Programme ergänzen (bereinigtes HTML hat keine Attribute außer href). */
+function styleHtml(html: string, linkColor: string): string {
+  return html
+    .replace(/<p>/g, '<p style="margin:0 0 12px">')
+    .replace(/<ul>/g, '<ul style="margin:0 0 12px;padding-left:22px">')
+    .replace(/<ol>/g, '<ol style="margin:0 0 12px;padding-left:22px">')
+    .replace(/<li>/g, '<li style="margin:0 0 4px">')
+    .replace(/<a href=/g, `<a style="color:${linkColor};text-decoration:underline" href=`);
+}
+
+function htmlToPlain(html: string): string {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const walk = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const el = node as Element;
+    const inner = Array.from(el.childNodes).map(walk).join("");
+    switch (el.tagName) {
+      case "BR":
+        return "\n";
+      case "P":
+        return `${inner.trim()}\n\n`;
+      case "LI":
+        return `- ${inner.trim()}\n`;
+      case "UL":
+      case "OL":
+        return `${inner}\n`;
+      case "A": {
+        const href = el.getAttribute("href") ?? "";
+        return href && href !== inner ? `${inner} (${href.replace(/^mailto:/, "")})` : inner;
+      }
+      default:
+        return inner;
+    }
+  };
+  return Array.from(doc.body.childNodes).map(walk).join("").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Alte Entwürfe (Version 1, Textformat mit **fett** und [Link](…)) übernehmen. */
+function legacyTextToHtml(text: string): string {
   const inline = (s: string) =>
     esc(s)
       .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-      .replace(LINK, (_m, label: string, url: string) => {
+      .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => {
         const target = safeUrl(url.replace(/&amp;/g, "&"));
-        return target ? `<a href="${esc(target)}" style="color:${linkColor}">${label}</a>` : label;
+        return target ? `<a href="${esc(target)}">${label}</a>` : label;
       });
   return text
     .replace(/\r\n/g, "\n")
     .split(/\n{2,}/)
     .map((para) => {
       const lines = para.split("\n");
-      if (lines.every((l) => /^\s*[-•]\s+/.test(l))) {
-        return `<ul style="margin:0 0 12px;padding-left:20px">${lines.map((l) => `<li>${inline(l.replace(/^\s*[-•]\s+/, ""))}</li>`).join("")}</ul>`;
-      }
-      return `<p style="margin:0 0 12px">${lines.map(inline).join("<br>")}</p>`;
+      if (lines.every((l) => /^\s*[-•]\s+/.test(l))) return `<ul>${lines.map((l) => `<li>${inline(l.replace(/^\s*[-•]\s+/, ""))}</li>`).join("")}</ul>`;
+      return `<p>${lines.map(inline).join("<br>")}</p>`;
     })
     .join("");
 }
 
-function textToPlain(text: string): string {
-  return text.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(LINK, (_m, label: string, url: string) => (safeUrl(url) ? `${label} (${url})` : label));
-}
-
-const color = (c: string, fallback: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
-
-export function toMjml(design: Design, subject: string, assets: Assets): string {
-  const brand = color(design.brandColor, "#1d4ed8");
-  const textColor = color(design.textColor, "#1d2433");
-  const background = color(design.background, "#f3f4f6");
-  const parts = design.blocks.map((b) => {
+/** Lädt ein gespeichertes Design (auch ältere Fassungen). */
+export function migrateDesign(raw: unknown): Design {
+  const d = (raw && typeof raw === "object" ? raw : {}) as { version?: number; preheader?: string; header?: boolean; blocks?: unknown[] };
+  if (d.version === 2 && Array.isArray(d.blocks)) return { version: 2, preheader: d.preheader ?? "", header: d.header !== false, blocks: d.blocks as Block[] };
+  const blocks: Block[] = [];
+  let header = false;
+  for (const b of (d.blocks ?? []) as Record<string, unknown>[]) {
+    const id = typeof b.id === "string" ? b.id : newBlockId();
+    const align = (["left", "center", "right"].includes(b.align as string) ? b.align : "left") as Align;
     switch (b.type) {
       case "logo":
-        return assets.logoUrl
-          ? `<mj-image src="${esc(assets.logoUrl)}" width="240px" align="${b.align}" alt="${esc(assets.companyName)}" padding="8px 24px" />`
-          : "";
+        header = true;
+        break;
       case "heading":
-        return `<mj-text font-size="24px" font-weight="700" line-height="1.3" align="${b.align}" padding="12px 24px 4px">${esc(b.text)}</mj-text>`;
+        blocks.push({ id, type: "heading", text: String(b.text ?? ""), align, size: "large", color: null });
+        break;
       case "text":
-        return `<mj-text padding="8px 24px">${textToHtml(b.text, brand)}</mj-text>`;
+        blocks.push({ id, type: "text", html: legacyTextToHtml(String(b.text ?? "")), align: "left" });
+        break;
+      case "image":
+        blocks.push({ id, type: "image", src: String(b.src ?? ""), alt: String(b.alt ?? ""), href: String(b.href ?? ""), width: Math.round((Math.min(600, Number(b.width) || 600) / 600) * 100), align: "center" });
+        break;
+      case "button":
+        blocks.push({ id, type: "button", label: String(b.label ?? ""), href: String(b.href ?? ""), align, color: null });
+        break;
+      case "divider":
+        blocks.push({ id, type: "divider" });
+        break;
+      case "spacer":
+        blocks.push({ id, type: "spacer", height: Number(b.height) || 24 });
+        break;
+    }
+  }
+  return { version: 2, preheader: d.preheader ?? "", header, blocks };
+}
+
+// ---------------------------------------------------------------------------
+// MJML
+// ---------------------------------------------------------------------------
+
+const hex = (c: string | null | undefined, fallback: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
+export const fontStack = (f: keyof typeof FONT_CHOICES) => FONT_CHOICES[f] ?? FONT_CHOICES.arial;
+const BODY_WIDTH = 600;
+const PAD = 24;
+
+export function logoUrl(ctx: BrandContext): string | null {
+  return ctx.brand.logoUrl ?? ctx.builtinLogoUrl;
+}
+
+export function toMjml(design: Design, subject: string, ctx: BrandContext): string {
+  const b = ctx.brand;
+  const primary = hex(b.primaryColor, "#6FC724");
+  const textColor = hex(b.textColor, "#404040");
+  const headingColor = hex(b.headingColor, textColor);
+  const contentBg = hex(b.contentBackground, "#FFFFFF");
+  const font = fontStack(b.font);
+  const headingFont = fontStack(b.headingFont);
+  const section = (inner: string, padding = "0") => `<mj-section background-color="${contentBg}" padding="${padding}"><mj-column>${inner}</mj-column></mj-section>`;
+  const headingAttrs = (size: "large" | "medium") =>
+    `font-family="${esc(headingFont)}" font-size="${size === "large" ? 28 : 21}px" font-weight="700" line-height="1.2"${b.headingUppercase ? ' css-class="pv-upper"' : ""}`;
+  const headingText = (t: string) => esc(b.headingUppercase ? t.toUpperCase() : t);
+
+  const parts = design.blocks.map((blk) => {
+    switch (blk.type) {
+      case "heading":
+        return section(`<mj-text ${headingAttrs(blk.size)} color="${hex(blk.color, headingColor)}" align="${blk.align}" padding="14px ${PAD}px 6px">${headingText(blk.text)}</mj-text>`);
+      case "text":
+        return section(`<mj-text align="${blk.align}" padding="6px ${PAD}px">${styleHtml(blk.html, primary)}</mj-text>`);
       case "image": {
-        const src = safeImageUrl(b.src);
+        const src = safeImageUrl(blk.src);
         if (!src) return "";
-        const href = safeUrl(b.href);
-        const width = Math.max(50, Math.min(600, Math.round(b.width) || 600));
-        return `<mj-image src="${esc(src)}" alt="${esc(b.alt)}" width="${width}px"${href ? ` href="${esc(href)}"` : ""} padding="8px 24px" />`;
+        const href = safeUrl(blk.href);
+        const width = Math.round(((BODY_WIDTH - 2 * PAD) * Math.max(10, Math.min(100, blk.width || 100))) / 100);
+        return section(`<mj-image src="${esc(src)}" alt="${esc(blk.alt)}" width="${width}px" align="${blk.align}"${href ? ` href="${esc(href)}"` : ""} padding="8px ${PAD}px" />`);
       }
       case "button": {
-        const href = safeUrl(b.href);
+        const href = safeUrl(blk.href);
         if (!href) return "";
-        return `<mj-button href="${esc(href)}" align="${b.align}" background-color="${brand}" color="#ffffff" border-radius="6px" font-size="16px" font-weight="600" inner-padding="12px 24px" padding="12px 24px">${esc(b.label)}</mj-button>`;
+        return section(
+          `<mj-button href="${esc(href)}" align="${blk.align}" background-color="${hex(blk.color, primary)}" color="${hex(b.buttonTextColor, "#FFFFFF")}" border-radius="${b.buttonRadius}px" font-size="16px" font-weight="700" inner-padding="13px 28px" padding="14px ${PAD}px">${esc(blk.label)}</mj-button>`,
+        );
+      }
+      case "video": {
+        const thumb = safeImageUrl(blk.thumb);
+        const href = safeUrl(blk.url);
+        if (!thumb || !href) return "";
+        return section(`<mj-image src="${esc(thumb)}" alt="${esc(blk.title ? `Video: ${blk.title}` : "Video ansehen")}" href="${esc(href)}" padding="8px ${PAD}px" />`);
+      }
+      case "columns": {
+        const src = safeImageUrl(blk.src);
+        const href = safeUrl(blk.href);
+        const img = src ? `<mj-column width="45%" vertical-align="middle"><mj-image src="${esc(src)}" alt="${esc(blk.alt)}"${href ? ` href="${esc(href)}"` : ""} padding="8px ${PAD}px" /></mj-column>` : "";
+        const txt = `<mj-column width="${src ? "55%" : "100%"}" vertical-align="middle"><mj-text padding="8px ${PAD}px">${styleHtml(blk.html, primary)}</mj-text></mj-column>`;
+        return `<mj-section background-color="${contentBg}" padding="0"${blk.imageSide === "right" && src ? ' direction="rtl"' : ""}>${img}${txt}</mj-section>`;
       }
       case "divider":
-        return `<mj-divider border-color="#e5e7eb" border-width="1px" padding="12px 24px" />`;
+        return section(`<mj-divider border-color="${primary}" border-width="2px" padding="14px ${PAD}px" />`);
       case "spacer":
-        return `<mj-spacer height="${Math.max(4, Math.min(120, Math.round(b.height) || 24))}px" />`;
+        return section(`<mj-spacer height="${Math.max(4, Math.min(120, Math.round(blk.height) || 24))}px" />`);
     }
   });
-  const footer = esc(design.footer.trim()).replace(/\n/g, "<br>");
+
+  const logo = logoUrl(ctx);
+  const head =
+    design.header && logo
+      ? `<mj-section background-color="${contentBg}" padding="20px 0 8px"><mj-column><mj-image src="${esc(logo)}" width="${b.logoWidth}px" alt="${esc(ctx.companyName || "Logo")}" href="https://mueller-systems.eu/" padding="0 ${PAD}px" /></mj-column></mj-section>
+    <mj-section background-color="${contentBg}" padding="0"><mj-column><mj-divider border-color="${primary}" border-width="3px" padding="8px ${PAD}px 4px" /></mj-column></mj-section>`
+      : "";
+  const footer = esc(b.footer.trim()).replace(/\n/g, "<br>");
   return `<mjml>
   <mj-head>
     <mj-title>${esc(subject)}</mj-title>
     ${design.preheader.trim() ? `<mj-preview>${esc(design.preheader.trim())}</mj-preview>` : ""}
     <mj-attributes>
-      <mj-all font-family="Arial, Helvetica, sans-serif" />
-      <mj-text font-size="16px" line-height="1.5" color="${textColor}" />
+      <mj-all font-family="${esc(font)}" />
+      <mj-text font-size="16px" line-height="1.55" color="${textColor}" />
     </mj-attributes>
+    <mj-style>.pv-upper div { text-transform: uppercase; letter-spacing: .02em; } a { color: ${primary}; }</mj-style>
   </mj-head>
-  <mj-body background-color="${background}" width="600px">
-    <mj-section background-color="#ffffff" padding="16px 0">
-      <mj-column>
-        ${parts.filter(Boolean).join("\n        ")}
-      </mj-column>
-    </mj-section>
+  <mj-body background-color="${hex(b.background, "#F2F2F2")}" width="${BODY_WIDTH}px">
+    ${head}
+    ${parts.filter(Boolean).join("\n    ")}
+    <mj-section background-color="${contentBg}" padding="0 0 16px"><mj-column><mj-spacer height="8px" /></mj-column></mj-section>
     <mj-section padding="16px 0">
       <mj-column>
-        <mj-text font-size="12px" line-height="1.5" color="#6b7280" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:#6b7280">Vom Newsletter abmelden</a></mj-text>
+        <mj-text font-size="12px" line-height="1.5" color="#6b6b6b" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:#6b6b6b">Vom Newsletter abmelden</a></mj-text>
       </mj-column>
     </mj-section>
   </mj-body>
 </mjml>`;
 }
 
-export function toText(design: Design): string {
+export function toText(design: Design, ctx: BrandContext): string {
   const out: string[] = [];
   for (const b of design.blocks) {
     switch (b.type) {
@@ -188,13 +343,19 @@ export function toText(design: Design): string {
         out.push(b.text.toUpperCase());
         break;
       case "text":
-        out.push(textToPlain(b.text));
+        out.push(htmlToPlain(b.html));
         break;
       case "image":
         if (safeImageUrl(b.src) && b.alt) out.push(`[${b.alt}]`);
         break;
       case "button":
         if (safeUrl(b.href)) out.push(`${b.label}: ${b.href.trim()}`);
+        break;
+      case "video":
+        if (safeUrl(b.url)) out.push(`Video${b.title ? ` „${b.title}“` : ""}: ${b.url.trim()}`);
+        break;
+      case "columns":
+        out.push(htmlToPlain(b.html));
         break;
       case "divider":
         out.push("----------");
@@ -203,21 +364,22 @@ export function toText(design: Design): string {
         break;
     }
   }
-  out.push("--", design.footer.trim(), "", "Vom Newsletter abmelden: {{unsubscribe_url}}");
+  out.push("--", ctx.brand.footer.trim(), "", "Vom Newsletter abmelden: {{unsubscribe_url}}");
   return out.join("\n\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /** Hinweise vor dem Speichern/Versand (keine harten Fehler). */
-export function warnings(design: Design, subject: string): string[] {
+export function warnings(design: Design, subject: string, ctx: BrandContext): string[] {
   const w: string[] = [];
   if (!subject.trim()) w.push("Betreff fehlt.");
-  if (design.footer.includes("[")) w.push("Fußzeile: Anschrift ergänzen (Pflichtangabe im Newsletter).");
+  if (ctx.brand.footer.includes("[")) w.push("Fußzeile: Anschrift fehlt noch – bitte unter „Markenvorlage“ eintragen (Pflichtangabe).");
   for (const b of design.blocks) {
-    if (b.type === "button" && !safeUrl(b.href)) w.push(`Button „${b.label}“: Link fehlt oder ist ungültig (https://…).`);
-    if (b.type === "image" && !safeImageUrl(b.src)) w.push("Bild: Adresse fehlt oder beginnt nicht mit https://.");
-    if (b.type === "text" && [...b.text.matchAll(LINK)].some((m) => !safeUrl(m[2]!))) w.push("Text: ein Link ist ungültig (https://…).");
+    if (b.type === "button" && !safeUrl(b.href)) w.push(`Button „${b.label}“: Link fehlt oder ist ungültig.`);
+    if ((b.type === "image" || b.type === "columns") && !safeImageUrl(b.src)) w.push(`${BLOCK_LABEL[b.type]}: noch kein Bild ausgewählt (wird sonst weggelassen).`);
+    if (b.type === "image" && safeImageUrl(b.src) && !b.alt.trim()) w.push("Bild: Bildbeschreibung fehlt (wird angezeigt, wenn Bilder blockiert sind).");
+    if (b.type === "video" && (!safeImageUrl(b.thumb) || !safeUrl(b.url))) w.push("Video: noch kein Video-Link übernommen (wird sonst weggelassen).");
   }
-  return w;
+  return [...new Set(w)];
 }
 
 /** Vorschau: Platzhalter mit Beispieldaten füllen. */

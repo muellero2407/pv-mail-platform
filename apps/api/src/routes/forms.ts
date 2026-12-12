@@ -37,6 +37,19 @@ export function formRoutes(deps: AppDeps) {
     return c.body(logoBytes);
   });
 
+  // Newsletter-Bilder aus R2 (öffentlich, unveränderlich → lange cachebar).
+  app.get("/img/:name", async (c) => {
+    const name = c.req.param("name");
+    if (!/^[0-9A-HJKMNP-TV-Z]{26}\.(jpg|png|gif|webp)$/.test(name) || !c.env.IMAGES) return c.text("Not Found", 404);
+    const obj = await c.env.IMAGES.get(`img/${name}`);
+    if (!obj) return c.text("Not Found", 404);
+    c.header("Content-Type", obj.httpMetadata?.contentType ?? "application/octet-stream");
+    c.header("Cache-Control", "public, max-age=31536000, immutable");
+    c.header("Cross-Origin-Resource-Policy", "cross-origin");
+    c.header("ETag", obj.httpEtag);
+    return c.body(obj.body);
+  });
+
   app.options("/subscribe", (c) => {
     const origin = allowedOrigin(c);
     if (!origin) return c.body(null, 403);

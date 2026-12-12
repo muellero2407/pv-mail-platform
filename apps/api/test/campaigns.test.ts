@@ -60,10 +60,11 @@ describe("Newsletter (Admin)", () => {
     const design = { version: 1, blocks: [{ id: "b1", type: "text", text: "Hallo" }] };
     expect((await call(`/${id}`, "PUT", { subject: "Neu: Förderung 2027", design, mjml: "<mjml/>", html: HTML, text: TEXT })).status).toBe(200);
 
-    const got = (await (await call(`/${id}`)).json()) as { campaign: { subject: string; status: string }; design: unknown; html: string; assets: { logoUrl: string | null } };
+    const got = (await (await call(`/${id}`)).json()) as { campaign: { subject: string; status: string }; design: unknown; html: string; brand: { primaryColor: string } };
     expect(got.campaign).toMatchObject({ subject: "Neu: Förderung 2027", status: "draft" });
     expect(got.design).toEqual(design);
     expect(got.html).toBe(HTML);
+    expect(got.brand.primaryColor).toBe("#6FC724");
 
     // Ohne Abmeldelink wird nicht gespeichert.
     expect((await call(`/${id}`, "PUT", { html: "<p>ohne</p>", text: TEXT })).status).toBe(400);

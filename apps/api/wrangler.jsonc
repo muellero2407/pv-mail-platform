@@ -61,6 +61,9 @@
     }
   ],
 
+  // Bilder für Newsletter (R2 mit EU-Gerichtsbarkeit, im Dashboard angelegt). Ausgeliefert über den Public-Worker (/f/img/…).
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }],
+
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.
   // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),
   // AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (gleiche Werte, für die Bestätigungsmail), TURNSTILE_SECRET_KEY (Anmeldeformular),
@@ -107,14 +110,14 @@
           "database_id": "2c37d521-d2e5-4f04-b0da-909b6d0d8842",
           "migrations_dir": "migrations"
         }
-      ]
+      ],
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }]
     }
   },
 
   // Folgende Bindings kommen in späteren Phasen dazu (Ressourcen werden erst nach Freigabe angelegt):
   // "queues":    { "producers": [{ "binding": "SEND_QUEUE", "queue": "pv-mail-send" }],
   //                "consumers": [{ "queue": "pv-mail-send", "max_batch_size": 10, "max_concurrency": 1 }] },
-  // "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }],
   // "workflows":  [{ "binding": "AUTOMATION", "name": "pv-automation", "class_name": "AutomationWorkflow" }],
   // Cron jede Minute: setzt den Photovate-Abgleich in Etappen fort (Free-Tarif: ~10 ms CPU je Aufruf).
   // Nur Admin-Worker – im env "public" ausdrücklich leer.

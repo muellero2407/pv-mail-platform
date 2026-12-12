@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  /** Newsletter-Bilder (R2, EU). Optional, bis der Bucket angelegt ist. */
+  IMAGES?: R2Bucket;
   ASSETS: Fetcher;
 
   ENVIRONMENT: string;

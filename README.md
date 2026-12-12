@@ -329,7 +329,7 @@ Diese Freigaben dauern Tage bis Wochen. Am besten parallel zu Phase 1 und 2 star
 
 ## Datenschutz-Hinweise
 
-- **Speicherorte:** D1 mit `--jurisdiction eu`, R2 (später) mit `jurisdiction: eu`, SES und SNS in eu-north-1. Der Worker lehnt SES-Regionen außerhalb der EU ab.
+- **Speicherorte:** D1 mit `--jurisdiction eu`, R2-Bucket `pv-mail-images` (Newsletter-Bilder) mit `jurisdiction: eu`, SES und SNS in eu-north-1. Der Worker lehnt SES-Regionen außerhalb der EU ab.
 - **Verarbeitung:** Cloudflare Workers laufen im globalen Edge-Netz. Anfragen können also außerhalb der EU *verarbeitet* werden, auch wenn die Daten in der EU *gespeichert* sind. Eine reine EU-Verarbeitung (Regional Services) gibt es nur im Enterprise-Tarif. Das gehört ins Verzeichnis der Verarbeitungstätigkeiten.
 - **Auftragsverarbeitung:** AVV/DPA mit Cloudflare (im Dashboard abschließbar) und AWS (GDPR DPA in den AWS Service Terms) dokumentieren.
 - **Einwilligung:** Newsletter gehen nur an Kontakte mit Status `subscribed`. Ein Lead ist keine Newsletter-Einwilligung. Abmeldungen werden mit Zeitpunkt, Methode, IP und User-Agent in `consents` protokolliert.
