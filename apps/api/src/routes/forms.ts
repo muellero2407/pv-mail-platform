@@ -238,6 +238,8 @@ export function page(title: string, body: string, embed = false): string {
  fieldset{border:0;padding:0;margin:12px 0 0} legend{font-size:.9rem;margin-bottom:4px}
  label.opt{display:inline-flex;gap:6px;align-items:center;margin:4px 16px 4px 0;font-size:.95rem}
  .note{font-size:.8rem;color:#5b6475;line-height:1.4}
+ .nl-box{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin:16px 0}
+ .nl-box .nl-title{margin:0 0 4px;font-weight:600;font-size:.95rem;color:#1e3a8a} .nl-box label.check{margin:8px 0 0}
  button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:1rem;cursor:pointer} button:disabled{opacity:.6}
  #msg{margin-top:12px} #msg.ok{color:#14532d} #msg.err{color:#7f1d1d}
  a{color:#1d4ed8} img.logo{display:block;max-width:60%;height:auto;margin:0 0 20px}

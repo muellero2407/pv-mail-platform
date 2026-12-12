@@ -155,8 +155,11 @@ export function leadFormRoutes(deps: AppDeps) {
   <label for="message">Ihre Nachricht</label>
   <textarea id="message" name="message" maxlength="5000"></textarea>
   <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-  <label class="check"><input id="newsletter" name="newsletter" type="checkbox">
-    <span>Optional: ${escapeHtml(consentText(env))}</span></label>
+  <div class="nl-box">
+    <p class="nl-title">Bleiben Sie informiert: Tipps und Angebote zu PV, Speicher, Wallbox und Wärmepumpe.</p>
+    <label class="check"><input id="newsletter" name="newsletter" type="checkbox">
+      <span>${escapeHtml(consentText(env))}</span></label>
+  </div>
   <p class="note">Ihre Angaben verwenden wir zur Bearbeitung Ihrer Anfrage.${privacy ? ` Mehr dazu in unserer <a href="${escapeHtml(privacy)}" target="_blank" rel="noopener">Datenschutzerklärung</a>.` : ""}</p>
   <div class="cf-turnstile" data-sitekey="${escapeHtml(env.TURNSTILE_SITE_KEY)}" data-language="de"></div>
   <button type="submit" id="btn">Anfrage senden</button>
