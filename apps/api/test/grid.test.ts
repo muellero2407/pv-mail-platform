@@ -104,7 +104,7 @@ describe("Netzbetreiber: Kontakte", () => {
     const s = (await (await call(`/grid`)).json()) as { operators: { mastr_id: string; contacts: number; note_contact_name: string | null }[] };
     expect(s.operators.find((o) => o.mastr_id === a)).toMatchObject({ contacts: 2, note_contact_name: "Frau Netz" });
     const found = (await (await call(`/grid/search?plz=${plz}&q=Regional`)).json()) as { items: { mastr_id: string }[] };
-    expect(found.items.map((x) => x.mastr_id)).toEqual([b, a]);
+    expect(found.items.map((x) => x.mastr_id).slice(0, 2)).toEqual([b, a]); // Netzbetreiber der PLZ zuerst
     const list = (await (await call(`/crm/contacts?grid=${b}`)).json()) as { total: number };
     expect(list.total).toBe(1);
 

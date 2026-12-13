@@ -4,7 +4,7 @@ PV-Anlagen und Batteriespeicher aus dem Gesamtdatenexport des Marktstammdatenreg
 (Bundesnetzagentur, Datenlizenz Deutschland – Namensnennung – Version 2.0).
 
 Erzeugt:
-  1. je PLZ im Umkreis eine JSON-Datei <out_dir>/<plz>.json mit den Anlagen der PLZ (technische Angaben,
+  1. je PLZ im Umkreis eine gzip-JSON-Datei <out_dir>/<plz>.json.gz (+ <plz>.a.json.gz nur mit Anschrift) mit den Anlagen der PLZ (technische Angaben,
      Straße/Hausnummer nur, wenn das Register sie veröffentlicht – bei privaten Kleinanlagen nicht).
      Die Dateien liegen in den Admin-Assets (nur mit Login erreichbar) – zu groß für D1.
   2. eine Migration mit Marktzahlen je PLZ für ganz Deutschland (Tabelle mastr_postal_stats).
@@ -14,6 +14,7 @@ Aufruf:
   python3 -I apps/api/scripts/build_mastr_units.py <Gesamtdatenexport.zip> <Stand YYYY-MM-DD> <PLZ-Migration 0017> \
       <Firmensitz-PLZ> <Radius km> <Ausgabeordner> <Ausgabe.sql>
 """
+import gzip
 import json
 import math
 import os
@@ -84,7 +85,9 @@ def main():
         for r in records(z, n, "Katalogwert"):
             vals[r["Id"]] = r["Wert"]
             by_cat[cats.get(r["KatalogKategorieId"], "")][r["Wert"]] = r["Id"]
-    status = by_cat["Anlagenbetriebsstatus"]
+    status = by_cat.get("Anlagenbetriebsstatus") or by_cat["Betriebsstatus"]  # Name im Export weicht von der Doku ab
+    if not status:
+        sys.exit("Betriebsstatus nicht gefunden")
     keep_status = {status[w]: w for w in ("In Betrieb", "In Planung", "Vorübergehend stillgelegt") if w in status}
     land = next(c["Deutschland"] for k, c in by_cat.items() if k.lower().startswith("land") and "Deutschland" in c)
     short_status = {"In Betrieb": "b", "In Planung": "p", "Vorübergehend stillgelegt": "v"}
@@ -159,8 +162,8 @@ def main():
             nr = r["EinheitMastrNummer"]
             kwp = num(r.get("Bruttoleistung"))
             # Speicher am gleichen Ort laut PV-Eintrag (Katalog Ja/Nein) oder gemeinsam registrierter Speicher.
-            sp_flag = txt(r.get("SpeicherAmGleichenOrt"))
-            has_sp = nr in pv_with_storage or sp_flag == "Ja"
+            # Im Export 0/1 (kein Katalogwert).
+            has_sp = nr in pv_with_storage or r.get("SpeicherAmGleichenOrt") in ("1", "true")
             s = stats[plz]
             if st == "b":
                 s["pv_units"] += 1
@@ -196,7 +199,7 @@ def main():
 
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(out_dir):
-        if f.endswith(".json"):
+        if f.endswith((".json", ".json.gz")):
             os.remove(os.path.join(out_dir, f))
     total = 0
     with_addr = 0
@@ -207,13 +210,14 @@ def main():
         data = {"asOf": as_of, "plz": plz, "pv": sh["pv"], "sp": sh["sp"]}
         s = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         total += len(s.encode())
-        with open(os.path.join(out_dir, f"{plz}.json"), "w", encoding="utf-8") as f:
-            f.write(s)
+        # gzip: ~10× kleiner (Repo/Assets); der Worker entpackt beim Lesen.
+        with open(os.path.join(out_dir, f"{plz}.json.gz"), "wb") as f:
+            f.write(gzip.compress(s.encode(), 9, mtime=0))
         # Kleine Datei nur mit Anlagen, deren Anschrift veröffentlicht ist (für den Adressabgleich, wenig CPU).
         addr = {"asOf": as_of, "plz": plz, "pv": [u for u in sh["pv"] if "str" in u], "sp": [u for u in sh["sp"] if "str" in u]}
         if addr["pv"] or addr["sp"]:
-            with open(os.path.join(out_dir, f"{plz}.a.json"), "w", encoding="utf-8") as f:
-                f.write(json.dumps(addr, ensure_ascii=False, separators=(",", ":")))
+            with open(os.path.join(out_dir, f"{plz}.a.json.gz"), "wb") as f:
+                f.write(gzip.compress(json.dumps(addr, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
     print(f"{len(shards)} Dateien, {total / 1e6:.1f} MB, mit Anschrift: {with_addr}", file=sys.stderr)
 
     cols = ["pv_units", "pv_kwp", "pv_with_storage", "pv_eeg_ended", "pv_eeg_ending", "pv_new_12m", "sp_units", "sp_kwh"]

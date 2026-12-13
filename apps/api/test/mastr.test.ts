@@ -25,12 +25,14 @@ async function auth(): Promise<Record<string, string>> {
   return { "cf-access-jwt-assertion": t, "content-type": "application/json" };
 }
 
-/** Nachgebildete Admin-Assets: bekannte Dateien als JSON, sonst die SPA-Seite (wie in echt). */
+const gz = (o: unknown) => new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+
+/** Nachgebildete Admin-Assets: bekannte Dateien gzip-komprimiert, sonst die SPA-Seite (wie in echt). */
 function fakeAssets(files: Record<string, unknown>): Fetcher {
   return {
     fetch: async (input: RequestInfo | URL) => {
       const path = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).pathname;
-      if (path in files) return new Response(JSON.stringify(files[path]), { headers: { "content-type": "application/json" } });
+      if (path in files) return new Response(await gz(files[path]), { headers: { "content-type": "application/gzip" } });
       return new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
     },
     connect: () => {
@@ -81,7 +83,7 @@ describe("Register-Anlagen: Kontakte", () => {
     };
     const e = {
       ...(env as Env),
-      ASSETS: fakeAssets({ [`/data/mastr/${plz}.json`]: shard, [`/data/mastr/${plz}.a.json`]: { ...shard, pv: [shard.pv[1]], sp: [] } }),
+      ASSETS: fakeAssets({ [`/data/mastr/${plz}.json.gz`]: shard, [`/data/mastr/${plz}.a.json.gz`]: { ...shard, pv: [shard.pv[1]], sp: [] } }),
     } as Env;
     const call = async (path: string, method = "GET", body?: unknown) =>
       app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, e);
@@ -111,6 +113,7 @@ describe("Register-Anlagen: Kontakte", () => {
     expect((await call(`/mastr/contacts/${priv}/plants`, "POST", { nr: "SEE999999999999" })).status).toBe(404);
     expect((await call(`/mastr/contacts/${priv}/plants`, "POST", { nr: pvPrivate, plz: "00001" })).status).toBe(404);
     expect((await call(`/mastr/contacts/${priv}/plants`, "POST", { nr: pvPrivate.toLowerCase() })).status).toBe(200);
+    expect((await db.prepare(`SELECT COUNT(*) AS n FROM contact_plants WHERE contact_id = ? AND status = 'linked'`).bind(priv).first<{ n: number }>())?.n).toBe(2);
     const sum = await db.prepare(`SELECT plant_kwp, plant_storage_kwh, plant_has_storage, plant_commissioned FROM contacts WHERE id = ?`).bind(priv).first();
     expect(sum).toEqual({ plant_kwp: 9.8, plant_storage_kwh: 10.2, plant_has_storage: 1, plant_commissioned: ibn });
 
@@ -134,5 +137,25 @@ describe("Register-Anlagen: Kontakte", () => {
     expect(o.markets.some((m) => m.plz === plz)).toBe(true);
     const step = (await (await call(`/mastr/match-step`, "POST", {})).json()) as { done: boolean };
     expect(typeof step.done).toBe("boolean");
+  });
+});
+
+describe("Register-Anlagen: Suche im Rohtext", () => {
+  it("findet PV mit Speicher und Speicher mit PV ohne die Datei zu parsen", async () => {
+    const { findInText } = await import("../src/mastr/plants.js");
+    const text = JSON.stringify({
+      asOf: "2026-12-13",
+      plz: "11111",
+      pv: [{ n: "SEE100000000010", s: "b", kwp: 5 }, { n: "SEE100000000011", s: "b", kwp: 7, ort: "A{b}" }],
+      sp: [{ n: "SEE100000000020", s: "b", kwh: 8, pv: "SEE100000000011" }],
+    });
+    const a = findInText(text, "SEE100000000011");
+    expect(a?.kind).toBe("pv");
+    expect(a?.storages.map((x) => x.n)).toEqual(["SEE100000000020"]);
+    const b = findInText(text, "SEE100000000020");
+    expect(b?.kind).toBe("storage");
+    expect(b?.pv?.n).toBe("SEE100000000011");
+    expect(findInText(text, "SEE100000000001")).toBeNull();
+    expect(findInText(text, "SEE10000000001")).toBeNull(); // Teilnummer zählt nicht
   });
 });

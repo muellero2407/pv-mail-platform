@@ -1,6 +1,6 @@
 /**
  * PV-Anlagen und Speicher aus dem Marktstammdatenregister (Bundesnetzagentur, DL-DE BY 2.0).
- * Die Anlagen liegen je PLZ als Dateien in den Admin-Assets (/data/mastr/<plz>.json, <plz>.a.json = nur mit
+ * Die Anlagen liegen je PLZ als Dateien in den Admin-Assets (/data/mastr/<plz>.json.gz, <plz>.a.json.gz = nur mit
  * veröffentlichter Anschrift). Private Kleinanlagen haben im Register keine Anschrift → nur über die MaStR-Nummer
  * (vom Team eingetragen) zuordenbar. Keine Zuordnung über Umwege (z. B. PLZ + Datum) – bewusst nicht gebaut.
  */
@@ -50,18 +50,95 @@ export type PlantStatus = "linked" | "suggested" | "rejected";
 
 export const MASTR_NR = /^SEE\d{9,15}$/;
 
-/** Lädt die Anlagen einer PLZ aus den Assets. null = PLZ nicht im Datenbestand (außerhalb des Umkreises). */
-export async function loadShard(assets: Fetcher | undefined, plz: string, addressOnly = false): Promise<Shard | null> {
+/** Rohtext der (gzip-)Datei einer PLZ. null = PLZ nicht im Datenbestand (außerhalb des Umkreises). */
+export async function loadShardText(assets: Fetcher | undefined, plz: string, addressOnly = false): Promise<string | null> {
   if (!assets || !/^\d{5}$/.test(plz)) return null;
-  const res = await assets.fetch(`https://assets.invalid/data/mastr/${plz}${addressOnly ? ".a" : ""}.json`);
-  // Unbekannte Dateien liefern die Admin-Seite (SPA) → nur echtes JSON zählt.
-  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("json")) return null;
+  const res = await assets.fetch(`https://assets.invalid/data/mastr/${plz}${addressOnly ? ".a" : ""}.json.gz`);
+  if (!res.ok || !res.body) return null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  // Unbekannte Dateien liefern die Admin-Seite (SPA) → nur echte gzip-Daten zählen.
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return null;
   try {
-    const s = (await res.json()) as Shard;
+    return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  } catch {
+    return null;
+  }
+}
+
+/** Ganze Datei als Objekt – nur für die kleinen Adressdateien (CPU-Grenze). */
+export async function loadShard(assets: Fetcher | undefined, plz: string, addressOnly = false): Promise<Shard | null> {
+  const text = await loadShardText(assets, plz, addressOnly);
+  if (!text) return null;
+  try {
+    const s = JSON.parse(text) as Shard;
     return Array.isArray(s.pv) && Array.isArray(s.sp) ? s : null;
   } catch {
     return null;
   }
+}
+
+/** asOf aus dem Dateianfang. */
+function asOfOf(text: string): string {
+  return /"asOf":"([0-9-]{10})"/.exec(text.slice(0, 80))?.[1] ?? "";
+}
+
+/** Ende des Objekts ab `start` („{“), Zeichenketten werden übersprungen. */
+function objectEnd(text: string, start: number): number {
+  let inStr = false;
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (inStr) {
+      if (ch === 92) i++; // \ → nächstes Zeichen überspringen
+      else if (ch === 34) inStr = false;
+    } else if (ch === 34) inStr = true;
+    else if (ch === 125) return i; // }
+  }
+  return -1;
+}
+
+/**
+ * Einheiten-Objekte heraussuchen, in denen `needle` vorkommt – ohne die ganze Datei zu parsen (CPU-Grenze).
+ * Jedes Objekt beginnt mit {"n":" (Reihenfolge aus dem Erzeugungsskript), Einheiten sind nicht verschachtelt.
+ */
+function objectsWith(text: string, needle: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  let i = text.indexOf(needle);
+  while (i >= 0) {
+    const start = text.lastIndexOf('{"n":"', i);
+    const end = start >= 0 ? objectEnd(text, start) : -1;
+    if (end > i) {
+      try {
+        out.push(JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>);
+      } catch {
+        /* unvollständig – überspringen */
+      }
+    }
+    i = text.indexOf(needle, Math.max(end, i + needle.length));
+  }
+  return out;
+}
+
+/** Abschnittsgrenze zwischen PV- und Speicherliste, damit die Art feststeht. */
+function storageStart(text: string): number {
+  const i = text.indexOf('"sp":[');
+  return i < 0 ? text.length : i;
+}
+
+/** Einheit per Nummer (+ zugehörige Speicher/PV) aus dem Rohtext. */
+export function findInText(text: string, nr: string): { kind: PlantKind; unit: PvUnit | StorageUnit; storages: StorageUnit[]; pv: PvUnit | null } | null {
+  const spAt = storageStart(text);
+  const needle = `"n":"${nr}"`;
+  const at = text.indexOf(needle);
+  if (at < 0) return null;
+  const [unit] = objectsWith(text.slice(at < spAt ? 0 : spAt), needle);
+  if (!unit) return null;
+  if (at < spAt) {
+    const storages = objectsWith(text.slice(spAt), `"pv":"${nr}"`) as unknown as StorageUnit[];
+    return { kind: "pv", unit: unit as unknown as PvUnit, storages, pv: null };
+  }
+  const pvNr = (unit as unknown as StorageUnit).pv;
+  const pv = pvNr ? ((objectsWith(text.slice(0, spAt), `"n":"${pvNr}"`)[0] as unknown as PvUnit | undefined) ?? null) : null;
+  return { kind: "storage", unit: unit as unknown as StorageUnit, storages: [], pv };
 }
 
 /** Straßennamen vergleichbar machen („Hauptstraße“ = „Hauptstr.“). */
@@ -85,13 +162,6 @@ export function splitStreet(street: string | null | undefined): { street: string
   const m = /^(.*?\D)\s*(\d+\s*[a-zA-Z]?(?:\s*[-/]\s*\d+\s*[a-zA-Z]?)?)\s*$/.exec((street ?? "").trim());
   if (!m || streetKey(m[1]).length < 3) return null;
   return { street: m[1]!.trim(), house: m[2]!.replace(/\s+/g, "") };
-}
-
-export function findUnit(shard: Shard, nr: string): { kind: PlantKind; unit: PvUnit | StorageUnit } | null {
-  const pv = shard.pv.find((u) => u.n === nr);
-  if (pv) return { kind: "pv", unit: pv };
-  const sp = shard.sp.find((u) => u.n === nr);
-  return sp ? { kind: "storage", unit: sp } : null;
 }
 
 /** Anlagen mit veröffentlichter Anschrift an genau dieser Straße + Hausnummer. */
@@ -179,18 +249,14 @@ export async function linkPlant(
   by: string,
   now = new Date().toISOString(),
 ): Promise<"ok" | "not_in_data" | "not_found"> {
-  const shard = await loadShard(assets, plz);
-  if (!shard) return "not_in_data";
-  const hit = findUnit(shard, nr);
+  const text = await loadShardText(assets, plz);
+  if (!text) return "not_in_data";
+  const hit = findInText(text, nr);
   if (!hit) return "not_found";
-  const stmts = [upsertPlant(db, contactId, hit.kind, plz, hit.unit, shard.asOf, "linked", "manual", by, now)];
-  if (hit.kind === "pv") {
-    for (const s of shard.sp.filter((u) => u.pv === nr)) stmts.push(upsertPlant(db, contactId, "storage", plz, s, shard.asOf, "linked", "manual", by, now));
-  } else {
-    const pvNr = (hit.unit as StorageUnit).pv;
-    const pv = pvNr ? shard.pv.find((u) => u.n === pvNr) : undefined;
-    if (pv) stmts.push(upsertPlant(db, contactId, "pv", plz, pv, shard.asOf, "linked", "manual", by, now));
-  }
+  const asOf = asOfOf(text);
+  const stmts = [upsertPlant(db, contactId, hit.kind, plz, hit.unit, asOf, "linked", "manual", by, now)];
+  for (const s of hit.storages) stmts.push(upsertPlant(db, contactId, "storage", plz, s, asOf, "linked", "manual", by, now));
+  if (hit.pv) stmts.push(upsertPlant(db, contactId, "pv", plz, hit.pv, asOf, "linked", "manual", by, now));
   await db.batch(stmts);
   await updatePlantSummary(db, contactId);
   return "ok";

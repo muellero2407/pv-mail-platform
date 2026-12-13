@@ -69,7 +69,7 @@ def main():
     by_cat = defaultdict(dict)
     for r in vals:
         by_cat[cats.get(r["KatalogKategorieId"], r["KatalogKategorieId"])][r["Wert"]] = r["Id"]
-    betrieb = by_cat.get("Anlagenbetriebsstatus", {})
+    betrieb = by_cat.get("Anlagenbetriebsstatus") or by_cat.get("Betriebsstatus", {})  # Name im Export weicht von der Doku ab
     ok_status = {betrieb[w] for w in ("In Betrieb", "In Planung") if w in betrieb}
     land = next((c["Deutschland"] for k, c in by_cat.items() if k.lower().startswith("land") and "Deutschland" in c), None)
     if not ok_status or not land:
@@ -173,7 +173,7 @@ def main():
                 + ", ".join(
                     [
                         q(mid),
-                        q(r.get("Firmenname") or mid),
+                        q(unicodedata.normalize("NFKC", r.get("Firmenname") or mid)),  # z. B. Vollbreiten-„＆“ → „&“
                         q(street),
                         q(r.get("Postleitzahl")),
                         q(r.get("Ort")),

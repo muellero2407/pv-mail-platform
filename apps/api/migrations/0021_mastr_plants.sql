@@ -1,5 +1,5 @@
 -- PV-Anlagen und Speicher aus dem Marktstammdatenregister.
--- Anlagen je PLZ liegen als Dateien in den Admin-Assets (/data/mastr/<plz>.json, nur mit Login);
+-- Anlagen je PLZ liegen als Dateien in den Admin-Assets (/data/mastr/<plz>.json.gz, nur mit Login);
 -- in D1 nur Marktzahlen je PLZ und die Verknüpfung Kontakt ↔ Anlage.
 
 CREATE TABLE mastr_postal_stats (
