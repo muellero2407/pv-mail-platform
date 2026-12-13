@@ -12,6 +12,13 @@ import {
   verifyChangeToken,
   type ChangeAction,
 } from "../ads/control.js";
+import {
+  cleanConversionSettings,
+  listGoogleUploadActions,
+  loadConversionSettings,
+  saveConversionSettings,
+  testGoogleConversions,
+} from "../ads/conversions.js";
 import { adsReport } from "../ads/report.js";
 import { addDays, berlinDate, fetchAccountInfo, platformConfigured, syncAdAccount, type AdAccountRow } from "../ads/sync.js";
 import { googleCustomerId } from "../ads/google.js";
@@ -211,6 +218,82 @@ export function adsRoutes(deps: AppDeps) {
       `SELECT id, platform, campaign_id, campaign_name, action, old_value, new_value, status, error, requested_by, created_at FROM ad_changes ORDER BY created_at DESC LIMIT 50`,
     ).all();
     return c.json({ items: rows.results });
+  });
+
+  // -------------------------------------------------------------------------
+  // 6c Conversions zurückmelden (nur Klick-/Lead-Kennungen, keine Personendaten)
+  // -------------------------------------------------------------------------
+  app.get("/conversions", async (c) => {
+    const db = c.env.DB;
+    const settings = await loadConversionSettings(db);
+    const items = await db
+      .prepare(
+        `SELECT c.id, c.platform, c.stage, c.identifier_type, c.event_time, c.value, c.currency, c.status, c.attempts, c.last_error, c.created_at, c.sent_at,
+           d.deal_number FROM ad_conversions c LEFT JOIN crm_deals d ON d.id = c.deal_id ORDER BY c.created_at DESC LIMIT 100`,
+      )
+      .all();
+    const counts = await db
+      .prepare(`SELECT platform, status, count(*) AS n FROM ad_conversions WHERE created_at >= ? GROUP BY platform, status`)
+      .bind(new Date(Date.now() - 30 * 86_400_000).toISOString())
+      .all<{ platform: string; status: string; n: number }>();
+    const accounts = await db.prepare(`SELECT id, platform, name, external_id FROM ad_accounts ORDER BY platform, name`).all();
+    const attribution = await db.prepare(`SELECT value FROM settings WHERE key = 'attribution'`).first<{ value: string }>();
+    let orderStatusConfigured = false;
+    try {
+      orderStatusConfigured = ((JSON.parse(attribution?.value ?? "{}") as { orderStatusIds?: unknown[] }).orderStatusIds ?? []).length > 0;
+    } catch {
+      /* leer */
+    }
+    return c.json({
+      settings,
+      items: items.results,
+      counts: counts.results,
+      accounts: accounts.results,
+      orderStatusConfigured,
+      configured: { google_ads: platformConfigured(c.env, "google_ads"), meta: platformConfigured(c.env, "meta") },
+    });
+  });
+
+  app.put("/conversions/settings", async (c) => {
+    const body = await c.req.json<unknown>().catch(() => null);
+    const s = cleanConversionSettings(body);
+    if (s.google.accountId) {
+      const a = await c.env.DB.prepare(`SELECT id FROM ad_accounts WHERE id = ? AND platform = 'google_ads'`).bind(s.google.accountId).first();
+      if (!a) return c.json({ error: "invalid_account" }, 400);
+    }
+    if (s.google.enabled && (!s.google.accountId || !Object.keys(s.google.actions).length))
+      return c.json({ error: "google_incomplete", message: "Für Google bitte Konto und mindestens eine Conversion-Aktion wählen." }, 400);
+    if (s.meta.enabled && !s.meta.datasetId) return c.json({ error: "meta_incomplete", message: "Für Meta bitte die Datensatz-ID (Pixel-ID) eintragen." }, 400);
+    await saveConversionSettings(c.env.DB, s, c.get("user").email, new Date().toISOString());
+    return c.json({ ok: true, settings: s });
+  });
+
+  app.get("/conversions/google-actions", async (c) => {
+    const account = await c.env.DB.prepare(`SELECT * FROM ad_accounts WHERE id = ? AND platform = 'google_ads'`).bind(c.req.query("account") ?? "").first<AdAccountRow>();
+    if (!account) return c.json({ error: "not_found" }, 404);
+    try {
+      return c.json({ items: await listGoogleUploadActions(c.env, account, fetchFn()) });
+    } catch (e) {
+      const r = errorJson(e);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  /** Google-Verbindung prüfen (validateOnly, nichts wird übertragen). */
+  app.post("/conversions/test-google", async (c) => {
+    try {
+      await testGoogleConversions(c.env, await loadConversionSettings(c.env.DB), fetchFn());
+      return c.json({ ok: true });
+    } catch (e) {
+      const r = errorJson(e);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  /** Fehlgeschlagene Meldung erneut versuchen. */
+  app.post("/conversions/:id/retry", async (c) => {
+    const r = await c.env.DB.prepare(`UPDATE ad_conversions SET status = 'pending', attempts = 0, next_attempt_at = NULL WHERE id = ? AND status = 'failed'`).bind(c.req.param("id")).run();
+    return r.meta.changes ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
   });
 
   return app;

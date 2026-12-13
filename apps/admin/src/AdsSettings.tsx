@@ -1,3 +1,4 @@
+import { ConversionSettings } from "./AdsConversions";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { adsApi, PLATFORM_LABEL, type AdAccount, type AdPlatform } from "./AdsPage";
 
@@ -60,6 +61,7 @@ export function AdsSettings() {
       {(["google_ads", "meta"] as AdPlatform[]).map((p) => (
         <PlatformCard key={p} platform={p} configured={configured[p]} accounts={items.filter((a) => a.platform === p)} busy={busy} onSync={sync} onRemove={remove} onAdded={load} errText={errText} />
       ))}
+      <ConversionSettings />
     </>
   );
 }

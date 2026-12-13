@@ -11,10 +11,11 @@
 import { importPKCS8, SignJWT } from "jose";
 import { AdsApiError, cleanError, num, type AdAccountInfo, type AdStatRow, type FetchLike } from "./types.js";
 
-const SCOPE = "https://www.googleapis.com/auth/adwords";
+export const ADWORDS_SCOPE = "https://www.googleapis.com/auth/adwords";
+export const DATAMANAGER_SCOPE = "https://www.googleapis.com/auth/datamanager";
 const MAX_PAGES = 5;
 
-interface ServiceAccount {
+export interface ServiceAccount {
   client_email: string;
   private_key: string;
   private_key_id?: string;
@@ -38,7 +39,7 @@ export function parseServiceAccount(raw: string | undefined): ServiceAccount | n
 }
 
 /** Zugriffstoken für das Dienstkonto holen (gültig ca. 1 Stunde; pro Abruf neu, der Abruf läuft einmal täglich). */
-export async function googleAccessToken(fetchFn: FetchLike, sa: ServiceAccount, now = new Date()): Promise<string> {
+export async function googleAccessToken(fetchFn: FetchLike, sa: ServiceAccount, now = new Date(), scope = ADWORDS_SCOPE): Promise<string> {
   const tokenUri = sa.token_uri?.startsWith("https://") ? sa.token_uri : "https://oauth2.googleapis.com/token";
   let key: CryptoKey;
   try {
@@ -47,7 +48,7 @@ export async function googleAccessToken(fetchFn: FetchLike, sa: ServiceAccount, 
     throw new AdsApiError("Google: Der private Schlüssel im Dienstkonto-JSON ist ungültig.", 400);
   }
   const iat = Math.floor(now.getTime() / 1000);
-  const assertion = await new SignJWT({ scope: SCOPE })
+  const assertion = await new SignJWT({ scope })
     .setProtectedHeader({ alg: "RS256", typ: "JWT", ...(sa.private_key_id ? { kid: sa.private_key_id } : {}) })
     .setIssuer(sa.client_email)
     .setAudience(tokenUri)

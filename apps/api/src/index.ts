@@ -3,6 +3,7 @@ import { processSendJob, runCampaignTick } from "./campaigns/sending.js";
 import { runAutomationTick } from "./automations/engine.js";
 import { runCrmTick } from "./crm/run.js";
 import { runAdsTick } from "./ads/sync.js";
+import { runConversionTick } from "./ads/conversions.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -21,6 +22,9 @@ export default {
         });
         await runAdsTick(env).catch((e: unknown) => {
           console.error("Werbe-Abruf fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runConversionTick(env).catch((e: unknown) => {
+          console.error("Conversion-Rückmeldung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));
