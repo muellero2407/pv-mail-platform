@@ -45,6 +45,13 @@ export function OverviewPage() {
               <div className="kpi-label">Anfragen in 7 Tagen</div>
               <div className="kpi-sub muted">Website, Google, Meta</div>
             </a>
+            {data.scoring?.enabled && (
+              <a className="kpi" href="#/kontakte?score=hot">
+                <div className="kpi-value">{num.format(data.scoring.hot)}</div>
+                <div className="kpi-label">heiße Kontakte</div>
+                <div className="kpi-sub muted">Lead-Score · {num.format(data.scoring.warm)} warm</div>
+              </a>
+            )}
             <a className="kpi" href="#/newsletter">
               <div className="kpi-value">{num.format(data.campaigns.drafts)}</div>
               <div className="kpi-label">Newsletter-Entwürfe</div>

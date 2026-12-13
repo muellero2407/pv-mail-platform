@@ -116,6 +116,8 @@ export interface CrmContactRow {
   crm_archived: number;
   crm_deleted_at: string | null;
   crm_updated_at: string | null;
+  score?: number;
+  score_level?: "hot" | "warm" | "cold";
 }
 
 export type CrmTestResult =
@@ -146,7 +148,11 @@ export interface ContactDetail {
     crm_archived: number;
     crm_deleted_at: string | null;
     created_at: string;
+    score?: number;
+    score_level?: "hot" | "warm" | "cold";
+    score_hot_at?: string | null;
   };
+  scoring?: { enabled: boolean; windowDays: number; warm: number; hot: number; breakdown: { rule: string; count: number; points: number; last: string }[] };
   crmTags: string[];
   tags: string[];
   suppression: { reason: string; created_at: string } | null;
@@ -159,6 +165,7 @@ export interface ContactDetail {
 
 export interface Overview {
   contacts: { subscribed: number; pending: number; total: number };
+  scoring?: { enabled: boolean; hot: number; warm: number };
   last7Days: { newSubscribers: number; unsubscribed: number; leads: number };
   newLeads: number | null;
   campaigns: {
@@ -182,8 +189,12 @@ export const crmApi = {
   startSync: (kind: "full" | "incremental") =>
     request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
   step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
-  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string }) => {
+  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string }) => {
     const qs = new URLSearchParams();
+    if (params.level) {
+      qs.set("level", params.level);
+      qs.set("sort", "score");
+    }
     if (params.q) qs.set("q", params.q);
     if (params.status) qs.set("status", params.status);
     if (params.scope) qs.set("scope", params.scope);

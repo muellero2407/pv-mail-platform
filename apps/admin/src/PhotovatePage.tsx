@@ -1,3 +1,4 @@
+import { ScoreBadge } from "./ScoreBadge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { crmApi, writebackApi, type CrmContactRow, type CrmStatus, type CrmTestResult, type SyncJob, type WritebackCategory, type WritebackItem, type WritebackPreview } from "./api";
 
@@ -325,6 +326,11 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [scope, setScope] = useState<"" | "crm" | "local">("");
+  // #/kontakte?score=hot|warm (z. B. von der Übersicht)
+  const [level, setLevel] = useState<"" | "warm" | "hot">(() => {
+    const m = /[?&]score=(hot|warm)\b/.exec(window.location.hash);
+    return (m?.[1] as "hot" | "warm" | undefined) ?? "";
+  });
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -336,7 +342,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     async (offset = 0) => {
       setLoading(true);
       try {
-        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope });
+        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level });
         setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
         setError(null);
@@ -346,7 +352,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
         setLoading(false);
       }
     },
-    [q, status, scope],
+    [q, status, scope, level],
   );
 
   async function remove(c: CrmContactRow) {
@@ -393,6 +399,11 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
           <option value="crm">nur aus Photovate</option>
           <option value="local">nur bei uns</option>
         </select>
+        <select value={level} onChange={(e) => setLevel(e.target.value as "" | "warm" | "hot")} aria-label="Lead-Score">
+          <option value="">Alle Lead-Scores</option>
+          <option value="warm">warm und heiß</option>
+          <option value="hot">nur heiß</option>
+        </select>
       </div>
       {error && <p className="msg error">Fehler: {error}</p>}
       {notice && <p className="msg ok">{notice}</p>}
@@ -407,6 +418,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
                 <th>Ort</th>
                 <th>Newsletter</th>
                 <th>In Photovate</th>
+                <th title="Lead-Score (Einstellungen → Lead-Scoring)">Score</th>
                 <th />
               </tr>
             </thead>
@@ -446,6 +458,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
                         <span className="muted">geändert {fmtDate(c.crm_updated_at)}</span>
                       )}
                     </td>
+                    <td className="nowrap">{c.score ? <ScoreBadge score={c.score} level={c.score_level ?? "cold"} /> : <span className="muted">–</span>}</td>
                     <td>
                       <button type="button" className="secondary danger small-button" disabled={busyId !== null} onClick={() => void remove(c)}>
                         {busyId === c.id ? "…" : "Löschen"}

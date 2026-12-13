@@ -6,17 +6,19 @@ import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
 import { TagsSettings } from "./TagsSettings";
+import { ScoringSettings } from "./ScoringSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
+  { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
@@ -50,6 +52,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <InterestsSettings />
         ) : section === "merkmale" ? (
           <TagsSettings />
+        ) : section === "scoring" ? (
+          <ScoringSettings />
         ) : section === "auswertung" ? (
           <AttributionSettings />
         ) : section === "formulare" ? (

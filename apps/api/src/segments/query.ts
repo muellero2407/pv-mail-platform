@@ -58,6 +58,8 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
       };
     case "in_crm":
       return { sql: neg ? `c.photovate_id IS NULL` : `c.photovate_id IS NOT NULL`, params: [] };
+    case "score_level":
+      return { sql: `coalesce(c.score_level, 'cold') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
   }
 }
 

@@ -348,3 +348,14 @@ fieldset.id-checklist legend { padding: 0 4px; }
 .ads-confirm h3 { margin: 8px 0; }
 .ads-confirm-change { font-size: 1.15rem; margin: 8px 0; }
 .ads-confirm ul.msg { margin: 10px 0; padding-left: 28px; }
+
+/* Lead-Scoring */
+.score-badge { display: inline-block; min-width: 2.2em; padding: 1px 7px; border-radius: 10px; font-size: .85rem; font-weight: 600; text-align: center; background: #eef0eb; color: #404040; }
+.score-badge.score-warm { background: #fff3d6; color: #7a5200; }
+.score-badge.score-hot { background: #ffe1d9; color: #9a2b0c; }
+table.scoring-rules td { vertical-align: middle; }
+table.scoring-rules input { width: 90px; }
+.scoring-grid { display: flex; gap: 16px; flex-wrap: wrap; margin: 14px 0 10px; }
+.scoring-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+.scoring-grid input { width: 120px; }
+label.scoring-check { white-space: normal; }

@@ -5,7 +5,7 @@
  */
 import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
 
-export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created", "contact.interest"] as const;
+export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created", "contact.interest", "contact.score_hot"] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
 export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
@@ -14,6 +14,7 @@ export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "crm.deal.status_changed": "Photovate: Projektstatus geändert",
   "crm.deal.created": "Photovate: neues Projekt",
   "contact.interest": "Klick auf Interesse (E-Mail)",
+  "contact.score_hot": "Lead-Score: Kontakt wird heiß",
 };
 
 /** Auslöser, die sich auf ein Photovate-Projekt beziehen (Durchlauf je Projekt statt je Kontakt). */

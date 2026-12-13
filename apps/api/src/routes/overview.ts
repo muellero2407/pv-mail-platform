@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { loadScoringSettings } from "../scoring/engine.js";
 import type { AppEnv } from "../types.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -22,6 +23,8 @@ export function overviewRoutes() {
         `SELECT
            SUM(CASE WHEN status = 'subscribed' THEN 1 ELSE 0 END) AS subscribed,
            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN score_level = 'hot' THEN 1 ELSE 0 END) AS hot,
+           SUM(CASE WHEN score_level = 'warm' THEN 1 ELSE 0 END) AS warm,
            COUNT(*) AS total
          FROM contacts`,
       ),
@@ -64,12 +67,13 @@ export function overviewRoutes() {
     ]);
 
     const one = <T>(r: D1Result<unknown>) => (r.results[0] ?? {}) as T;
-    const ct = one<{ subscribed: number | null; pending: number | null; total: number }>(contacts!);
+    const ct = one<{ subscribed: number | null; pending: number | null; hot: number | null; warm: number | null; total: number }>(contacts!);
     const cs = one<{ confirmed: number; revoked: number }>(consents!);
     const ld = one<{ last7: number | null; since: number | null }>(leads!);
     const cp = one<{ drafts: number | null; sending: number | null }>(campaigns!);
     return c.json({
       contacts: { subscribed: ct.subscribed ?? 0, pending: ct.pending ?? 0, total: ct.total ?? 0 },
+      scoring: { enabled: (await loadScoringSettings(db)).enabled, hot: ct.hot ?? 0, warm: ct.warm ?? 0 },
       last7Days: { newSubscribers: cs.confirmed ?? 0, unsubscribed: cs.revoked ?? 0, leads: ld.last7 ?? 0 },
       newLeads: leadsSince ? (ld.since ?? 0) : null,
       campaigns: {

@@ -66,6 +66,11 @@ export function segmentRoutes() {
       project_type: of("project_type"),
       source: sources.results.map((r) => label(r.source)),
       lead_source: leadSources.results.map((r) => label(r.source)),
+      score_level: [
+        { id: "hot", name: "heiß" },
+        { id: "warm", name: "warm" },
+        { id: "cold", name: "kalt" },
+      ],
     });
   });
 

@@ -4,6 +4,7 @@ import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automa
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
 import { loadInterests } from "../tracking/interests.js";
+import { loadScoringSettings } from "../scoring/engine.js";
 import { INTEREST_PREFIX } from "../tracking/links.js";
 import { notifyRecipients } from "../leads/notify.js";
 import { UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
@@ -289,6 +290,8 @@ export function automationRoutes(deps: AppDeps = {}) {
       eventId: `test-${newId()}`,
       context: a.trigger_type === "contact.interest"
         ? { trigger: a.trigger_type, interest: parse(a).triggerConfig.interests?.[0] ?? "Test-Interesse", campaignId: null, test: true }
+        : a.trigger_type === "contact.score_hot"
+        ? { trigger: a.trigger_type, score: null, test: true }
         : deal
         ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
         : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
@@ -325,6 +328,8 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
   const tagNames = new Set((await db.prepare(`SELECT name FROM tags`).all<{ name: string }>()).results.map((r) => r.name));
   const interestList = await loadInterests(db);
   for (const i of interestList) tagNames.add(`${INTEREST_PREFIX}${i}`);
+  if (a.trigger_type === "contact.score_hot" && !(await loadScoringSettings(db)).enabled)
+    problems.push("Auslöser: Lead-Scoring ist ausgeschaltet (Einstellungen → Lead-Scoring).");
   if (a.trigger_type === "contact.interest") {
     for (const i of parse(a).triggerConfig.interests ?? [])
       if (!interestList.includes(i)) problems.push(`Auslöser: Interesse „${i}“ steht nicht mehr in der Interessen-Liste (Einstellungen → Interessen).`);

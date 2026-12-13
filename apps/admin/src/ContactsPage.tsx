@@ -1,3 +1,5 @@
+import { SCORE_LEVEL_LABEL, SCORE_RULE_LABEL, type ScoreRule } from "@pv/shared";
+import { ScoreBadge } from "./ScoreBadge";
 import { useCallback, useEffect, useState } from "react";
 import { crmApi, type ContactDetail } from "./api";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
@@ -130,6 +132,37 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
                 <dd>{[...data.crmTags, ...data.tags].join(", ") || "–"}</dd>
               </dl>
             </div>
+
+            {data.scoring?.enabled && (
+              <>
+                <h3 className="contact-section">
+                  Lead-Score{" "}
+                  <ScoreBadge score={c.score ?? 0} level={c.score_level ?? "cold"} />{" "}
+                  <span className="small muted">
+                    · {SCORE_LEVEL_LABEL[c.score_level ?? "cold"]} (warm ab {data.scoring.warm}, heiß ab {data.scoring.hot}, letzte {data.scoring.windowDays} Tage)
+                  </span>
+                </h3>
+                {data.scoring.breakdown.length === 0 ? (
+                  <p className="small muted">Keine Aktionen im Zeitraum.</p>
+                ) : (
+                  <table className="compact">
+                    <tbody>
+                      {data.scoring.breakdown.map((b) => (
+                        <tr key={b.rule}>
+                          <td>{SCORE_RULE_LABEL[b.rule as ScoreRule]?.label ?? b.rule}</td>
+                          <td className="small">{b.count}×</td>
+                          <td className="small">
+                            {b.points > 0 ? "+" : ""}
+                            {b.points} Punkte
+                          </td>
+                          <td className="small muted">zuletzt {fmt(b.last)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </>
+            )}
 
             <h3 className="contact-section">Einwilligung (Newsletter)</h3>
             {data.consents.length === 0 ? (

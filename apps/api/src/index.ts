@@ -4,6 +4,7 @@ import { runAutomationTick } from "./automations/engine.js";
 import { runCrmTick } from "./crm/run.js";
 import { runAdsTick } from "./ads/sync.js";
 import { runConversionTick } from "./ads/conversions.js";
+import { runScoringTick } from "./scoring/engine.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -16,6 +17,10 @@ export default {
         // Zuerst der (leichte) Newsletter-Takt: geplante Newsletter starten, hängende Päckchen neu einreihen.
         await runCampaignTick(env).catch((e: unknown) => {
           console.error("Newsletter-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Lead-Scoring vor den Automationen: „heiß“-Ereignisse werden so im selben Takt aufgenommen.
+        await runScoringTick(env).catch((e: unknown) => {
+          console.error("Lead-Scoring fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runAutomationTick(env).catch((e: unknown) => {
           console.error("Automationen-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));

@@ -39,7 +39,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   failed: ["Fehler", "error"],
 };
 const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", condition: "⑂", end: "⏹" };
-const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag"];
+const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
 type BranchPath = { id: string; branch: "yes" | "no" }[];
@@ -620,6 +620,8 @@ function AutomationEditor({ id }: { id: string }) {
                   ? "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."
                   : trigger === "contact.interest"
                     ? "Startet, wenn ein Kontakt in einem Newsletter oder einer Automations-Mail auf einen Button/ein Bild mit diesem Interesse klickt. Klicks von Virenscannern zählen nicht. Je Kontakt und Interesse einmal. Interessen pflegen Sie unter Einstellungen → Interessen."
+                    : trigger === "contact.score_hot"
+                    ? "Startet, wenn ein Kontakt durch eine neue Aktion die Schwelle „heiß“ erreicht (Einstellungen → Lead-Scoring). Ideal mit „Team benachrichtigen“ – die Mail enthält den aktuellen Score. Je Kontakt einmal."
                     : trigger === "crm.deal.status_changed"
                     ? "Der Photovate-Abgleich läuft alle 15 Minuten – so lange kann es dauern, bis die Automation startet. Nur Projekte, deren Kunde hier als Kontakt vorhanden ist. Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."
                     : "Startet, wenn in Photovate ein neues Projekt angelegt wird (Abgleich alle 15 Minuten; nicht beim Erstimport). Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."}
@@ -630,6 +632,8 @@ function AutomationEditor({ id }: { id: string }) {
                 ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)"
                 : trigger === "contact.interest"
                   ? "Bei jedem erneuten Klick wieder starten"
+                  : trigger === "contact.score_hot"
+                  ? "Erneut starten, wenn der Kontakt abkühlt und später wieder heiß wird"
                   : "Kontakte dürfen mehrfach durchlaufen"}
             </label>
           </div>

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { loadScoringSettings, scoreBreakdown } from "../scoring/engine.js";
 import { createPhotovateAdapter } from "../crm/photovate.js";
 import { createPhotovateSync, photovateConfigured } from "../crm/run.js";
 import type { JobKind } from "../crm/sync.js";
@@ -164,14 +165,18 @@ export function crmRoutes(deps: AppDeps) {
     const scope = c.req.query("scope") ?? "";
     if (scope === "crm") where.push("photovate_id IS NOT NULL");
     else if (scope === "local") where.push("photovate_id IS NULL");
+    const level = c.req.query("level") ?? "";
+    if (level === "hot") where.push("score_level = 'hot'");
+    else if (level === "warm") where.push("score_level IN ('hot', 'warm')");
+    const order = c.req.query("sort") === "score" ? "score DESC, " : "";
     const whereSql = `WHERE ${where.join(" AND ")}`;
 
     const [rows, total] = await Promise.all([
       c.env.DB.prepare(
         `SELECT id, photovate_id, first_name, last_name, company, email, phone, postal_code, city, status,
-                crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at
+                crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, score, score_level
          FROM contacts ${whereSql}
-         ORDER BY coalesce(last_name, company, email, '') COLLATE NOCASE, id
+         ORDER BY ${order}coalesce(last_name, company, email, '') COLLATE NOCASE, id
          LIMIT ? OFFSET ?`,
       )
         .bind(...binds, limit, offset)
@@ -190,7 +195,8 @@ export function crmRoutes(deps: AppDeps) {
     const contact = await db
       .prepare(
         `SELECT id, photovate_id, first_name, last_name, company, email, phone, street, postal_code, city, country, status, source,
-                attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at
+                attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at,
+                score, score_level, score_hot_at, score_updated_at
          FROM contacts WHERE id = ?`,
       )
       .bind(id)
@@ -242,7 +248,10 @@ export function crmRoutes(deps: AppDeps) {
       /* Attribute unlesbar – nicht anzeigen */
     }
     const { attributes: _attributes, ...rest } = contact;
+    const scoring = await loadScoringSettings(db);
+    const breakdown = await scoreBreakdown(db, id, scoring);
     return c.json({
+      scoring: { enabled: scoring.enabled, windowDays: scoring.windowDays, warm: scoring.warm, hot: scoring.hot, breakdown },
       contact: rest,
       crmTags,
       tags: (tags!.results as { name: string }[]).map((t) => t.name),

@@ -111,7 +111,7 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
          WHERE created_at >= ? AND contact_id IS NOT NULL
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
              OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
-             OR type IN ('crm.deal.status_changed', 'crm.deal.created')
+             OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot')
              -- Interessen erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
              OR (type = 'contact.interest' AND occurred_at <= ?))
          ORDER BY created_at, id LIMIT ?`,
@@ -129,6 +129,7 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
         status?: string | null;
         interest?: string;
         link?: number;
+        score?: number;
       };
       const candidates = automations.results.filter((a) => a.trigger_type === e.type && a.activated_at && e.occurred_at >= a.activated_at);
       if (!candidates.length) continue;
@@ -161,6 +162,9 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
           context = { trigger: e.type, interest, campaignId: msg?.campaign_id ?? null, link: data.link ?? null };
           // Je Kontakt und Interesse einmal (wer erst Wärmepumpe, später Speicher klickt, durchläuft zweimal).
           dedupe = { key: "interest", value: interest, perContact: true };
+        } else if (e.type === "contact.score_hot") {
+          // Standard: einmal je Kontakt; mit Mehrfach-Durchlauf jedes Mal, wenn er erneut heiß wird.
+          context = { trigger: e.type, score: typeof data.score === "number" ? data.score : null };
         } else {
           context = { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
         }
@@ -500,6 +504,10 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
       const camp = await env.DB.prepare(`SELECT name, subject FROM campaigns WHERE id = ?`).bind(context.campaignId).first<{ name: string | null; subject: string | null }>();
       if (camp) rows.push(["Geklickt in", camp.subject || camp.name]);
     }
+  }
+  if (typeof context.score === "number" || context.trigger === "contact.score_hot") {
+    const cur = await env.DB.prepare(`SELECT score FROM contacts WHERE id = ?`).bind(c.id).first<{ score: number }>();
+    if (cur) rows.push(["Lead-Score", `${cur.score} Punkte`]);
   }
   const filled = rows.filter(([, v]) => v) as [string, string][];
   const subject = personalize(step.subject, person, "text").slice(0, 200);
