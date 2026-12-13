@@ -118,6 +118,7 @@ export interface CrmContactRow {
   crm_updated_at: string | null;
   score?: number;
   score_level?: "hot" | "warm" | "cold";
+  lifecycle_stage?: string;
 }
 
 export type CrmTestResult =
@@ -151,7 +152,15 @@ export interface ContactDetail {
     score?: number;
     score_level?: "hot" | "warm" | "cold";
     score_hot_at?: string | null;
+    lifecycle_stage?: string;
+    first_channel?: string | null;
+    first_seen_at?: string | null;
+    last_activity_at?: string | null;
+    email_type?: string | null;
+    phone_type?: string | null;
+    enriched_at?: string | null;
   };
+  enrichment?: { emailTypo?: string; leadCount?: number; suggestions?: { field: string; value: string; at: string }[] };
   scoring?: { enabled: boolean; windowDays: number; warm: number; hot: number; breakdown: { rule: string; count: number; points: number; last: string }[] };
   crmTags: string[];
   tags: string[];
@@ -189,8 +198,9 @@ export const crmApi = {
   startSync: (kind: "full" | "incremental") =>
     request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
   step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
-  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string }) => {
+  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string; stage?: string }) => {
     const qs = new URLSearchParams();
+    if (params.stage) qs.set("stage", params.stage);
     if (params.level) {
       qs.set("level", params.level);
       qs.set("sort", "score");

@@ -1,3 +1,4 @@
+import { LIFECYCLE_STAGES } from "@pv/shared";
 import { Hono } from "hono";
 import { loadScoringSettings, scoreBreakdown } from "../scoring/engine.js";
 import { createPhotovateAdapter } from "../crm/photovate.js";
@@ -168,13 +169,19 @@ export function crmRoutes(deps: AppDeps) {
     const level = c.req.query("level") ?? "";
     if (level === "hot") where.push("score_level = 'hot'");
     else if (level === "warm") where.push("score_level IN ('hot', 'warm')");
+    const stage = c.req.query("stage") ?? "";
+    if (stage) {
+      if (!(LIFECYCLE_STAGES as readonly string[]).includes(stage)) return c.json({ error: "invalid_stage" }, 400);
+      where.push("lifecycle_stage = ?");
+      binds.push(stage);
+    }
     const order = c.req.query("sort") === "score" ? "score DESC, " : "";
     const whereSql = `WHERE ${where.join(" AND ")}`;
 
     const [rows, total] = await Promise.all([
       c.env.DB.prepare(
         `SELECT id, photovate_id, first_name, last_name, company, email, phone, postal_code, city, status,
-                crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, score, score_level
+                crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, score, score_level, lifecycle_stage
          FROM contacts ${whereSql}
          ORDER BY ${order}coalesce(last_name, company, email, '') COLLATE NOCASE, id
          LIMIT ? OFFSET ?`,
@@ -196,7 +203,8 @@ export function crmRoutes(deps: AppDeps) {
       .prepare(
         `SELECT id, photovate_id, first_name, last_name, company, email, phone, street, postal_code, city, country, status, source,
                 attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at,
-                score, score_level, score_hot_at, score_updated_at
+                score, score_level, score_hot_at, score_updated_at,
+                lifecycle_stage, first_channel, first_seen_at, last_activity_at, email_type, phone_type, enrichment, enriched_at
          FROM contacts WHERE id = ?`,
       )
       .bind(id)
@@ -247,10 +255,17 @@ export function crmRoutes(deps: AppDeps) {
     } catch {
       /* Attribute unlesbar – nicht anzeigen */
     }
-    const { attributes: _attributes, ...rest } = contact;
+    const { attributes: _attributes, enrichment: enrichmentRaw, ...rest } = contact;
+    let enrichment: unknown = {};
+    try {
+      enrichment = JSON.parse(String(enrichmentRaw ?? "{}"));
+    } catch {
+      enrichment = {};
+    }
     const scoring = await loadScoringSettings(db);
     const breakdown = await scoreBreakdown(db, id, scoring);
     return c.json({
+      enrichment,
       scoring: { enabled: scoring.enabled, windowDays: scoring.windowDays, warm: scoring.warm, hot: scoring.hot, breakdown },
       contact: rest,
       crmTags,

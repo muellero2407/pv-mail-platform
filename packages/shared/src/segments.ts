@@ -15,7 +15,12 @@ export type SegmentField =
   | "source"
   | "lead_source"
   | "in_crm"
-  | "score_level";
+  | "score_level"
+  | "lifecycle_stage"
+  | "first_channel"
+  | "active_within"
+  | "email_type"
+  | "phone_type";
 
 /** any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder. */
 export type SegmentOp = "any" | "none" | "yes" | "no";
@@ -47,6 +52,11 @@ export const SEGMENT_FIELDS: Record<SegmentField, { label: string; kind: FieldKi
   lead_source: { label: "Hat eine Anfrage gestellt über", kind: "options" },
   in_crm: { label: "In Photovate vorhanden", kind: "boolean" },
   score_level: { label: "Lead-Score-Stufe", kind: "options", hint: "aus Einstellungen → Lead-Scoring (heiß/warm/kalt)" },
+  lifecycle_stage: { label: "Phase", kind: "options", hint: "Kunde = Projekt mit Auftragsstatus (Einstellungen → Auswertung), Im Vertrieb = Projekt in Photovate, Interessent = Anfrage gestellt" },
+  first_channel: { label: "Erstkontakt über", kind: "options", hint: "wie der Kontakt zum ersten Mal zu uns kam" },
+  active_within: { label: "Aktiv in den letzten", kind: "options", hint: "echte Klicks/Öffnungen, Anfragen, Anmeldungen" },
+  email_type: { label: "E-Mail-Art", kind: "options" },
+  phone_type: { label: "Telefon-Art", kind: "options", hint: "Mobil = deutsche Handynummer (wichtig für WhatsApp)" },
 };
 
 export const SEGMENT_LIMITS = { rules: 15, values: 40, nameLength: 120 } as const;
@@ -66,6 +76,7 @@ export function normalizeSegment(input: unknown): SegmentDefinition {
     if (!okOp) continue;
     let vals = Array.isArray(values) ? values.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean) : [];
     if (field === "postal_code") vals = vals.filter((x) => /^[0-9A-Za-z]{1,10}$/.test(x));
+    if (field === "active_within") vals = vals.filter((x) => ["30", "90", "180", "365"].includes(x));
     if (field === "score_level") vals = vals.filter((x) => x === "hot" || x === "warm" || x === "cold");
     vals = [...new Set(vals.map((x) => x.slice(0, 100)))].slice(0, SEGMENT_LIMITS.values);
     if (kind !== "boolean" && vals.length === 0) continue;

@@ -1,3 +1,4 @@
+import { tagLeadInterests } from "../enrichment/engine.js";
 import type { ParsedLead } from "@pv/shared";
 import { newId } from "../lib/ids.js";
 
@@ -99,8 +100,8 @@ export async function ingestLead(db: D1Database, lead: ParsedLead, now: string):
     db
       .prepare(
         `INSERT INTO leads (id, source, external_lead_id, form_id, form_name, campaign_id, campaign_name, ad_group_id, ad_id,
-                            click_id, click_id_type, utm, is_test, raw_payload, contact_id, status, received_at, processed_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processed', ?, ?, ?)
+                            click_id, click_id_type, utm, is_test, raw_payload, contact_id, status, received_at, processed_at, updated_at, contact_data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processed', ?, ?, ?, ?)
          ON CONFLICT (source, external_lead_id) DO NOTHING`,
       )
       .bind(
@@ -122,6 +123,7 @@ export async function ingestLead(db: D1Database, lead: ParsedLead, now: string):
         now,
         now,
         now,
+        JSON.stringify(f),
       ),
     // Ereignis für Automationen (Phase 5) – ohne Personendaten.
     db
@@ -129,5 +131,7 @@ export async function ingestLead(db: D1Database, lead: ParsedLead, now: string):
       .bind(newId(), contactId, JSON.stringify({ leadId, source: lead.source, isTest: lead.isTest, contactCreated, campaignId: lead.campaignId ?? null }), now, now),
   );
   await db.batch(stmts);
+  // Interessen aus dem Formular sofort als Merkmal (damit Automationen sie schon im ersten Schritt sehen). Fehler nicht fatal.
+  if (contactId && !lead.isTest) await tagLeadInterests(db, [leadId], now).catch((e: unknown) => console.warn("Interessen aus Anfrage:", e instanceof Error ? e.message : String(e)));
   return { status: "stored", leadId, contactId, contactCreated };
 }

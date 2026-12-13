@@ -1,4 +1,16 @@
-import { SCORE_LEVEL_LABEL, SCORE_RULE_LABEL, type ScoreRule } from "@pv/shared";
+import {
+  EMAIL_TYPE_LABEL,
+  FIRST_CHANNEL_LABEL,
+  LIFECYCLE_LABEL,
+  PHONE_TYPE_LABEL,
+  SCORE_LEVEL_LABEL,
+  SCORE_RULE_LABEL,
+  type EmailType,
+  type FirstChannel,
+  type LifecycleStage,
+  type PhoneType,
+  type ScoreRule,
+} from "@pv/shared";
 import { ScoreBadge } from "./ScoreBadge";
 import { useCallback, useEffect, useState } from "react";
 import { crmApi, type ContactDetail } from "./api";
@@ -30,6 +42,7 @@ const SOURCE: Record<string, string> = {
   meta_ads: "Meta Lead Ads",
   manual: "von Hand",
 };
+const SUGGESTION_FIELD: Record<string, string> = { phone: "Telefon", street: "Straße", postal_code: "PLZ", city: "Ort", company: "Firma" };
 const MESSAGE_KIND: Record<string, string> = { campaign: "Newsletter", automation: "Automation", transactional: "System-Mail", test: "Testmail" };
 const MESSAGE_STATUS: Record<string, [string, string]> = {
   queued: ["wartet", "neutral"],
@@ -132,6 +145,47 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
                 <dd>{[...data.crmTags, ...data.tags].join(", ") || "–"}</dd>
               </dl>
             </div>
+            {c.enriched_at && (
+              <>
+                <h3 className="contact-section">Profil</h3>
+                <div className="contact-grid">
+                  <dl>
+                    <dt>Phase</dt>
+                    <dd>{LIFECYCLE_LABEL[(c.lifecycle_stage ?? "contact") as LifecycleStage] ?? c.lifecycle_stage}</dd>
+                    <dt>Erstkontakt</dt>
+                    <dd>
+                      {FIRST_CHANNEL_LABEL[(c.first_channel ?? "other") as FirstChannel] ?? c.first_channel}
+                      {c.first_seen_at && <span className="small muted"> · {fmt(c.first_seen_at)}</span>}
+                    </dd>
+                    <dt>Letzte Aktivität</dt>
+                    <dd>{c.last_activity_at ? fmt(c.last_activity_at) : "–"}</dd>
+                  </dl>
+                  <dl>
+                    <dt>E-Mail-Art</dt>
+                    <dd>{c.email_type ? EMAIL_TYPE_LABEL[c.email_type as EmailType] : "–"}</dd>
+                    <dt>Telefon-Art</dt>
+                    <dd>{c.phone_type ? PHONE_TYPE_LABEL[c.phone_type as PhoneType] : "–"}</dd>
+                    <dt>Anfragen</dt>
+                    <dd>{data.enrichment?.leadCount ?? 0}</dd>
+                  </dl>
+                </div>
+                {data.enrichment?.emailTypo && (
+                  <p className="msg warn small">Möglicher Tippfehler in der E-Mail-Adresse – gemeint war vielleicht {data.enrichment.emailTypo}?</p>
+                )}
+                {!!data.enrichment?.suggestions?.length && (
+                  <div className="msg warn small">
+                    Abweichende Angaben aus Anfragen (Photovate wird nicht automatisch geändert – bitte dort prüfen):
+                    <ul className="plain">
+                      {data.enrichment.suggestions.map((x) => (
+                        <li key={x.field}>
+                          {SUGGESTION_FIELD[x.field] ?? x.field}: <strong>{x.value}</strong> <span className="muted">(Anfrage vom {fmt(x.at)})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
 
             {data.scoring?.enabled && (
               <>

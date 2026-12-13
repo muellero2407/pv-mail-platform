@@ -5,6 +5,7 @@ import { runCrmTick } from "./crm/run.js";
 import { runAdsTick } from "./ads/sync.js";
 import { runConversionTick } from "./ads/conversions.js";
 import { runScoringTick } from "./scoring/engine.js";
+import { runEnrichmentTick } from "./enrichment/engine.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -21,6 +22,9 @@ export default {
         // Lead-Scoring vor den Automationen: „heiß“-Ereignisse werden so im selben Takt aufgenommen.
         await runScoringTick(env).catch((e: unknown) => {
           console.error("Lead-Scoring fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runEnrichmentTick(env).catch((e: unknown) => {
+          console.error("Anreicherung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runAutomationTick(env).catch((e: unknown) => {
           console.error("Automationen-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));

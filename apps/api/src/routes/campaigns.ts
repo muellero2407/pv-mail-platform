@@ -18,6 +18,7 @@ import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { campaignStats } from "../tracking/stats.js";
 import { loadInsights } from "../tracking/insights.js";
+import { markDealContactsStale } from "../enrichment/engine.js";
 import { cleanAttribution, loadAttributionSettings, saveAttributionSettings } from "../tracking/attribution.js";
 import { loadInterests } from "../tracking/interests.js";
 
@@ -142,6 +143,8 @@ export function campaignRoutes(deps: AppDeps) {
     if (!body) return c.json({ error: "invalid_json" }, 400);
     const s = cleanAttribution(body);
     await saveAttributionSettings(c.env.DB, s, c.get("user").email, new Date().toISOString());
+    // Auftragsstatus bestimmt die Phase „Kunde“ → Kontakte mit Projekt neu einstufen.
+    await markDealContactsStale(c.env.DB).run();
     return c.json({ settings: s });
   });
 

@@ -39,7 +39,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   failed: ["Fehler", "error"],
 };
 const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", condition: "⑂", end: "⏹" };
-const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level"];
+const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "phone_type"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
 type BranchPath = { id: string; branch: "yes" | "no" }[];

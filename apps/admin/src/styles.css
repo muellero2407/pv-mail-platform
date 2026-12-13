@@ -241,7 +241,9 @@ button.linklike:hover { text-decoration-color: currentColor; }
 h3.contact-section { font-size: .95rem; margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid #eef0f4; }
 ul.timeline { list-style: none; padding: 0; margin: 0; font-size: .92rem; }
 ul.timeline li { padding: 3px 0; }
-.row.filters select { flex: none; }
+.row.filters { flex-wrap: wrap; }
+.row.filters select { flex: none; width: auto; }
+.row.filters input[type="search"] { flex: 1 1 260px; }
 @media (max-width: 700px) { .contact-grid { grid-template-columns: 1fr; } }
 /* Übersicht */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -359,3 +361,4 @@ table.scoring-rules input { width: 90px; }
 .scoring-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
 .scoring-grid input { width: 120px; }
 label.scoring-check { white-space: normal; }
+.contact-modal .msg ul.plain { font-size: inherit; margin: 4px 0 0; }

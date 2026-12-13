@@ -1,3 +1,4 @@
+import { LIFECYCLE_LABEL, LIFECYCLE_STAGES, type LifecycleStage } from "@pv/shared";
 import { ScoreBadge } from "./ScoreBadge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { crmApi, writebackApi, type CrmContactRow, type CrmStatus, type CrmTestResult, type SyncJob, type WritebackCategory, type WritebackItem, type WritebackPreview } from "./api";
@@ -331,6 +332,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     const m = /[?&]score=(hot|warm)\b/.exec(window.location.hash);
     return (m?.[1] as "hot" | "warm" | undefined) ?? "";
   });
+  const [stage, setStage] = useState("");
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -342,7 +344,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     async (offset = 0) => {
       setLoading(true);
       try {
-        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level });
+        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level, stage });
         setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
         setError(null);
@@ -352,7 +354,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
         setLoading(false);
       }
     },
-    [q, status, scope, level],
+    [q, status, scope, level, stage],
   );
 
   async function remove(c: CrmContactRow) {
@@ -404,6 +406,14 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
           <option value="warm">warm und heiß</option>
           <option value="hot">nur heiß</option>
         </select>
+        <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Phase">
+          <option value="">Alle Phasen</option>
+          {LIFECYCLE_STAGES.map((s) => (
+            <option key={s} value={s}>
+              {LIFECYCLE_LABEL[s]}
+            </option>
+          ))}
+        </select>
       </div>
       {error && <p className="msg error">Fehler: {error}</p>}
       {notice && <p className="msg ok">{notice}</p>}
@@ -436,6 +446,9 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
                         name || c.company || <span className="muted">–</span>
                       )}
                       {name && c.company && <div className="small muted">{c.company}</div>}
+                      {c.lifecycle_stage && c.lifecycle_stage !== "contact" && (
+                        <div className="small muted">{LIFECYCLE_LABEL[c.lifecycle_stage as LifecycleStage] ?? c.lifecycle_stage}</div>
+                      )}
                     </td>
                     <td className="address">{c.email ?? <span className="muted">–</span>}</td>
                     <td className="nowrap">{[c.postal_code, c.city].filter(Boolean).join(" ") || "–"}</td>

@@ -58,6 +58,20 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
       };
     case "in_crm":
       return { sql: neg ? `c.photovate_id IS NULL` : `c.photovate_id IS NOT NULL`, params: [] };
+    case "lifecycle_stage":
+      return { sql: `coalesce(c.lifecycle_stage, 'contact') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "first_channel":
+      return { sql: `coalesce(c.first_channel, 'other') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "email_type":
+      return { sql: `coalesce(c.email_type, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "phone_type":
+      return { sql: `coalesce(c.phone_type, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "active_within": {
+      // „eins von“ = innerhalb des längsten gewählten Zeitraums.
+      const days = Math.max(...v.map(Number).filter((n) => n > 0), 0);
+      const within = `coalesce(c.last_activity_at, '') >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)`;
+      return { sql: neg ? `NOT (${within})` : within, params: [`-${days} days`] };
+    }
     case "score_level":
       return { sql: `coalesce(c.score_level, 'cold') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
   }

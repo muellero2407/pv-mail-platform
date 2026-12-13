@@ -11,7 +11,7 @@ const ERRORS: Record<string, string> = {
 const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.message] ?? e.message : String(e));
 const nf = new Intl.NumberFormat("de-DE");
 
-const FIELD_ORDER: SegmentField[] = ["crm_tag", "contact_type", "deal_status", "project_type", "has_deal", "postal_code", "city", "lead_source", "source", "in_crm", "tag", "score_level"];
+const FIELD_ORDER: SegmentField[] = ["lifecycle_stage", "active_within", "crm_tag", "contact_type", "deal_status", "project_type", "has_deal", "postal_code", "city", "lead_source", "source", "in_crm", "tag", "score_level", "first_channel", "email_type", "phone_type"];
 
 export function SegmentsPage({ id }: { id: string | null }) {
   return id ? <SegmentEditor id={id === "neu" ? null : id} /> : <SegmentList />;
