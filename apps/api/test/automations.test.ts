@@ -415,3 +415,29 @@ describe("Geschäftszeiten", () => {
     expect(nextBusinessTime(new Date("2026-07-03T16:10:00Z")).toISOString()).toBe("2026-07-06T07:00:00.000Z"); // Fr 18:10 Sommerzeit
   });
 });
+
+describe("Datensicherung", () => {
+  it("liefert alle Tabellen seitenweise und protokolliert den Start", async () => {
+    const { call } = setup();
+    const k = await contact("subscribed");
+    const ov = (await (await call("/backup?start=1")).json()) as { tables: { name: string; rows: number }[] };
+    const names = ov.tables.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["contacts", "consents", "campaigns", "events", "settings"]));
+    expect(names.some((n) => n.startsWith("sqlite_") || n.startsWith("_cf_") || n === "d1_migrations")).toBe(false);
+    const contactsCount = ov.tables.find((t) => t.name === "contacts")!.rows;
+    const all: { id: string }[] = [];
+    let after: number | null = 0;
+    while (after !== null) {
+      const page = (await (await call(`/backup/contacts?after=${after}`)).json()) as { rows: { id: string; _rowid?: number }[]; next: number | null };
+      expect(page.rows[0]?._rowid).toBeUndefined();
+      all.push(...page.rows);
+      after = page.next;
+    }
+    expect(all).toHaveLength(contactsCount);
+    expect(all.some((r) => r.id === k)).toBe(true);
+    expect((await call("/backup/sqlite_master")).status).toBe(404);
+    expect((await call(`/backup/contacts;DROP`)).status).toBe(404);
+    const logged = await env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE type = 'backup.downloaded'`).first<{ n: number }>();
+    expect(logged!.n).toBeGreaterThan(0);
+  });
+});

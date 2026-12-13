@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type TestMailResult } from "./api";
+import { api, request, type TestMailResult } from "./api";
 import { AttributionSettings } from "./AttributionSettings";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
@@ -20,7 +20,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
   { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
-  { id: "system", label: "System", hint: "Status, Testmail" },
+  { id: "system", label: "System", hint: "Status, Testmail, Datensicherung" },
 ];
 
 export function SettingsPage({ section, email }: { section: SettingsSection; email: string }) {
@@ -83,6 +83,7 @@ function SystemSection({ email }: { email: string }) {
           </p>
         </section>
         <TestMailCard defaultTo={email} />
+        <BackupCard />
       </div>
     </>
   );
@@ -136,4 +137,88 @@ function ResultBox({ result }: { result: TestMailResult }) {
     case "failed":
       return <p className="msg error">Versand fehlgeschlagen: {result.error}</p>;
   }
+}
+
+interface BackupTable {
+  name: string;
+  rows: number;
+}
+
+/** Lädt alle Tabellen seitenweise und speichert sie als eine JSON-Datei. */
+function BackupCard() {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; table: string } | null>(null);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [lastSaved, setLastSaved] = useState<string | null>(() => localStorage.getItem("pv.backupAt"));
+
+  async function run() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const overview = await request<{ tables: BackupTable[]; createdAt: string }>("/api/admin/backup?start=1");
+      const total = overview.tables.reduce((n, t) => n + t.rows, 0);
+      const out: Record<string, { rows: unknown[] }> = {};
+      let done = 0;
+      for (const t of overview.tables) {
+        const rows: unknown[] = [];
+        let after: number | null = 0;
+        while (after !== null) {
+          setProgress({ done, total, table: t.name });
+          const page: { rows: unknown[]; next: number | null } = await request(`/api/admin/backup/${encodeURIComponent(t.name)}?after=${after}`);
+          rows.push(...page.rows);
+          done += page.rows.length;
+          after = page.next;
+        }
+        out[t.name] = { rows };
+      }
+      const file = { format: "mc-marketing-cockpit-backup", version: 1, createdAt: overview.createdAt, tables: out };
+      const blob = new Blob([JSON.stringify(file)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const stamp = overview.createdAt.slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+      a.href = url;
+      a.download = `mc-sicherung-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const at = new Date().toISOString();
+      localStorage.setItem("pv.backupAt", at);
+      setLastSaved(at);
+      setMsg({ kind: "ok", text: `Sicherung erstellt: ${overview.tables.length} Tabellen, ${done.toLocaleString("de-DE")} Zeilen, ${(blob.size / 1_048_576).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB.` });
+    } catch (e) {
+      setMsg({ kind: "error", text: `Sicherung fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Datensicherung</h2>
+      <p>
+        Lädt den kompletten Datenbestand als eine Datei herunter: Kontakte, Einwilligungen, Sperrliste, Anfragen, Newsletter mit Inhalt,
+        Zielgruppen, Automationen, Statistik und Einstellungen. Keine Zugangsschlüssel (die liegen nicht in der Datenbank).
+      </p>
+      <p className="msg warn">
+        Die Datei enthält Personendaten. Bitte nur an einem sicheren Ort ablegen (z. B. verschlüsselter Ordner), nicht per E-Mail verschicken
+        und alte Sicherungen löschen, wenn sie nicht mehr gebraucht werden.
+      </p>
+      <button type="button" onClick={() => void run()} disabled={busy}>
+        {busy ? "Sichere …" : "Datensicherung herunterladen"}
+      </button>
+      {progress && (
+        <p className="hint">
+          {progress.total ? Math.round((progress.done / progress.total) * 100) : 0} % – Tabelle {progress.table}
+        </p>
+      )}
+      {msg && <p className={`msg ${msg.kind}`}>{msg.text}</p>}
+      <p className="hint">
+        {lastSaved ? `Letzte Sicherung in diesem Browser: ${new Date(lastSaved).toLocaleString("de-DE")}. ` : ""}
+        Bilder der Mediathek sind nicht in der Datei (sie liegen bei Cloudflare R2; die Datei enthält ihre Liste). Zusätzlich lässt sich die
+        Datenbank bei Cloudflare auf jeden Zeitpunkt der letzten 7 Tage zurücksetzen.
+      </p>
+    </section>
+  );
 }
