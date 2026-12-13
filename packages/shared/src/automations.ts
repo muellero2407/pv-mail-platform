@@ -5,7 +5,7 @@
  */
 import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
 
-export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created"] as const;
+export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created", "contact.interest"] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
 export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
@@ -13,6 +13,7 @@ export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "contact.subscribed": "Newsletter-Anmeldung bestätigt",
   "crm.deal.status_changed": "Photovate: Projektstatus geändert",
   "crm.deal.created": "Photovate: neues Projekt",
+  "contact.interest": "Klick auf Interesse (E-Mail)",
 };
 
 /** Auslöser, die sich auf ein Photovate-Projekt beziehen (Durchlauf je Projekt statt je Kontakt). */
@@ -29,6 +30,8 @@ export interface TriggerConfig {
   statuses?: string[];
   /** Nur bei Photovate-Auslösern: Projektarten (Photovate-IDs; leer = alle). */
   projectTypes?: string[];
+  /** Nur bei Klick auf Interesse: diese Interessen (Namen ohne „Interesse: “; leer = jedes). */
+  interests?: string[];
   /** Darf ein Kontakt die Automation mehrfach durchlaufen? Standard: nein. */
   allowReentry?: boolean;
 }
@@ -101,6 +104,9 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
   const out: TriggerConfig = { allowReentry: r.allowReentry === true };
   if (type === "lead.received" && Array.isArray(r.sources)) {
     out.sources = r.sources.filter((s): s is string => typeof s === "string" && (LEAD_SOURCES as readonly string[]).includes(s));
+  }
+  if (type === "contact.interest" && Array.isArray(r.interests)) {
+    out.interests = [...new Set(r.interests.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 30);
   }
   if (isDealTrigger(type)) {
     const ids = (v: unknown) =>

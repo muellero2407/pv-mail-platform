@@ -2,7 +2,7 @@
  * Automationen (Phase 5) – Ablauf ohne Cloudflare Workflows (Entscheidung des Nutzers 2026-12-13).
  *
  * 1. Aufnahme: Der Minuten-Takt liest neue Ereignisse (lead.received, contact.subscribed aus dem Formular,
- *    crm.deal.status_changed/created aus dem Photovate-Abgleich) und legt für jede passende aktive Automation einen
+ *    crm.deal.status_changed/created aus dem Photovate-Abgleich, contact.interest aus echten Klicks) und legt für jede passende aktive Automation einen
  *    Durchlauf (automation_runs) an – je Kontakt (Photovate: je Projekt) standardmäßig nur einmal.
  * 2. Abarbeitung: fällige Durchläufe (next_run_at <= jetzt) werden reserviert und Schritt für Schritt ausgeführt.
  *    „Warten“ setzt next_run_at in die Zukunft. Gestoppt wird bei Abmeldung, Bounce, Beschwerde oder Sperrliste.
@@ -38,6 +38,8 @@ const CURSOR_KEY = "automation_cursor";
 /** Ereignisse werden mit etwas Überlappung gelesen (verschiedene Worker schreiben nahezu gleichzeitig); Doppeltes verhindert der Unique-Index. */
 const LOOKBACK_MS = 60_000;
 const INTAKE_LIMIT = 200;
+/** Klick-Interessen werden erst nach dieser Zeit aufgenommen (Scanner-Serien werden binnen 2 s erkannt und zurückgenommen). */
+const INTEREST_SETTLE_MS = 15_000;
 /** Reservierung eines Durchlaufs während der Ausführung. */
 const LEASE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 6;
@@ -109,14 +111,25 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
          WHERE created_at >= ? AND contact_id IS NOT NULL
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
              OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
-             OR type IN ('crm.deal.status_changed', 'crm.deal.created'))
+             OR type IN ('crm.deal.status_changed', 'crm.deal.created')
+             -- Interessen erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
+             OR (type = 'contact.interest' AND occurred_at <= ?))
          ORDER BY created_at, id LIMIT ?`,
       )
-      .bind(from, INTAKE_LIMIT)
+      .bind(from, new Date(now.getTime() - INTEREST_SETTLE_MS).toISOString(), INTAKE_LIMIT)
       .all<TriggerEvent>();
     for (const e of events.results) {
       if (e.created_at > newest) newest = e.created_at;
-      const data = safeJson(e.data) as { source?: string; leadId?: string; dealId?: string; from?: string | null; to?: string | null; status?: string | null };
+      const data = safeJson(e.data) as {
+        source?: string;
+        leadId?: string;
+        dealId?: string;
+        from?: string | null;
+        to?: string | null;
+        status?: string | null;
+        interest?: string;
+        link?: number;
+      };
       const candidates = automations.results.filter((a) => a.trigger_type === e.type && a.activated_at && e.occurred_at >= a.activated_at);
       if (!candidates.length) continue;
       // Photovate-Projekt: aktuelle Projektart nachschlagen (steht nicht im Ereignis).
@@ -135,10 +148,23 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
           if (trigger.statuses?.length && !trigger.statuses.includes(String(newStatus ?? ""))) continue;
           if (trigger.projectTypes?.length && !trigger.projectTypes.includes(String(deal.project_type_id ?? ""))) continue;
         }
-        const context = deal
-          ? { trigger: e.type, dealId: data.dealId, fromStatus: data.from ?? null, toStatus: newStatus }
-          : { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
-        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: !!trigger.allowReentry, dealId: deal ? data.dealId : undefined, now })) created++;
+        let context: Record<string, unknown>;
+        let dedupe: StartOptions["dedupe"];
+        if (deal) {
+          context = { trigger: e.type, dealId: data.dealId, fromStatus: data.from ?? null, toStatus: newStatus };
+          dedupe = { key: "dealId", value: data.dealId! };
+        } else if (e.type === "contact.interest") {
+          const interest = typeof data.interest === "string" ? data.interest : "";
+          if (!interest) continue;
+          if (trigger.interests?.length && !trigger.interests.some((i) => i.toLowerCase() === interest.toLowerCase())) continue;
+          const msg = await db.prepare(`SELECT campaign_id FROM messages WHERE id = (SELECT message_id FROM events WHERE id = ?)`).bind(e.id).first<{ campaign_id: string | null }>();
+          context = { trigger: e.type, interest, campaignId: msg?.campaign_id ?? null, link: data.link ?? null };
+          // Je Kontakt und Interesse einmal (wer erst Wärmepumpe, später Speicher klickt, durchläuft zweimal).
+          dedupe = { key: "interest", value: interest, perContact: true };
+        } else {
+          context = { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
+        }
+        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: !!trigger.allowReentry, dedupe, now })) created++;
       }
     }
     if (events.results.length === INTAKE_LIMIT) newest = events.results[events.results.length - 1]!.created_at;
@@ -157,21 +183,35 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
   return created;
 }
 
+export interface StartOptions {
+  eventId: string;
+  context: Record<string, unknown>;
+  allowReentry: boolean;
+  now: Date;
+  test?: boolean;
+  /** Statt „einmal je Kontakt“: einmal je Wert von context[key] (optional zusätzlich je Kontakt). */
+  dedupe?: { key: "dealId" | "interest"; value: string; perContact?: boolean };
+}
+
 /** Legt einen Durchlauf an. false, wenn schon vorhanden (gleiches Ereignis bzw. Kontakt ohne Mehrfach-Durchlauf). */
 export async function startRun(
   db: D1Database,
   a: Pick<AutomationRow, "id">,
   definition: AutomationDefinition,
   contactId: string,
-  opts: { eventId: string; context: Record<string, unknown>; allowReentry: boolean; now: Date; test?: boolean; dealId?: string },
+  opts: StartOptions,
 ): Promise<string | null> {
   const iso = opts.now.toISOString();
   if (!opts.allowReentry && !opts.test) {
-    // Photovate-Auslöser: einmal je Projekt (ein Kunde kann mehrere Projekte haben), sonst einmal je Kontakt.
-    const prev = opts.dealId
+    // Standard: einmal je Kontakt. Photovate: einmal je Projekt. Interesse: einmal je Kontakt und Interesse.
+    const d = opts.dedupe;
+    const prev = d
       ? await db
-          .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND is_test = 0 AND json_extract(context, '$.dealId') = ? LIMIT 1`)
-          .bind(a.id, opts.dealId)
+          .prepare(
+            `SELECT 1 FROM automation_runs WHERE automation_id = ? AND is_test = 0 AND json_extract(context, '$.' || ?) = ?
+               ${d.perContact ? "AND contact_id = ?" : ""} LIMIT 1`,
+          )
+          .bind(a.id, d.key, d.value, ...(d.perContact ? [contactId] : []))
           .first()
       : await db
           .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND contact_id = ? AND is_test = 0 LIMIT 1`)
@@ -452,6 +492,13 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
       rows.push(["Projekt", [d.deal_number ? `Nr. ${d.deal_number}` : null, d.project_type].filter(Boolean).join(" – ") || null]);
       rows.push(["Projektstatus", d.from_status && d.status ? `${d.from_status} → ${d.status}` : d.status]);
       if (d.amount) rows.push(["Summe", `${d.amount.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`]);
+    }
+  }
+  if (typeof context.interest === "string") {
+    rows.push(["Interesse", context.interest]);
+    if (typeof context.campaignId === "string") {
+      const camp = await env.DB.prepare(`SELECT name, subject FROM campaigns WHERE id = ?`).bind(context.campaignId).first<{ name: string | null; subject: string | null }>();
+      if (camp) rows.push(["Geklickt in", camp.subject || camp.name]);
     }
   }
   const filled = rows.filter(([, v]) => v) as [string, string][];

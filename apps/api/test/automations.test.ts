@@ -320,6 +320,38 @@ describe("Geschäftszeiten", () => {
     expect(notes[0]!.text).toMatch(/12\.345,50 €/);
   });
 
+  it("startet bei echtem Klick auf ein Interesse (erst nach Beruhigungszeit, je Kontakt und Interesse einmal)", async () => {
+    const { call, provider } = setup();
+    const { id } = (await (await call("/automations", "POST", { name: "Interesse WP", trigger_type: "contact.interest" })).json()) as { id: string };
+    const steps = [{ id: "n1", type: "notify", to: "vertrieb@example.test", subject: "Interesse von {{vorname}}", message: "Anrufen." }];
+    expect((await call(`/automations/${id}`, "PUT", { trigger_config: { interests: ["Gibt es nicht"] }, definition: { steps } })).status).toBe(200);
+    const bad = await call(`/automations/${id}/activate`, "POST", {});
+    expect(((await bad.json()) as { problems: string[] }).problems.join(" ")).toMatch(/Interessen-Liste/);
+    expect((await call(`/automations/${id}`, "PUT", { trigger_config: { interests: ["Wärmepumpe", "Stromspeicher"] } })).status).toBe(200);
+    expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+
+    const k = await contact("subscribed");
+    const t0 = new Date(Date.now() + 10 * 60_000); // nach den Ereignissen anderer Tests
+    const ev = async (interest: string, at: Date) => {
+      const evId = `01EV${crypto.randomUUID().replace(/-/g, "").slice(0, 22).toUpperCase()}`;
+      await env.DB.prepare(`INSERT INTO events (id, type, channel, contact_id, data, occurred_at, created_at) VALUES (?, 'contact.interest', 'email', ?, ?, ?, ?)`)
+        .bind(evId, k, JSON.stringify({ interest, link: 1 }), at.toISOString(), at.toISOString())
+        .run();
+    };
+    await ev("Wärmepumpe", t0);
+    await ev("Wärmepumpe", t0); // zweiter Klick → kein zweiter Durchlauf
+    await ev("Wallbox", t0); // nicht gewählt
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 3000))).toBe(0); // noch in der Beruhigungszeit
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 20_000))).toBe(1);
+    await ev("Stromspeicher", new Date(t0.getTime() + 30_000)); // anderes Interesse → eigener Durchlauf
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 60_000))).toBe(1);
+
+    await processDueRuns(env as Env, provider, () => new Date(t0.getTime() + 61_000), 20);
+    const notes = provider.sent.filter((m) => m.subject === "Interesse von Anna");
+    expect(notes).toHaveLength(2);
+    expect(notes.map((n) => n.text).join(" ")).toMatch(/Interesse: Wärmepumpe/);
+  });
+
   it("pflegt Merkmale als feste Liste: anlegen, doppelt, umbenennen, zusammenführen, löschen", async () => {
     const { call } = setup();
     const u = crypto.randomUUID().slice(0, 6);

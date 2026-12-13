@@ -287,7 +287,9 @@ export function automationRoutes(deps: AppDeps = {}) {
       : null;
     const runId = await startRun(db, a, definition, contact.id, {
       eventId: `test-${newId()}`,
-      context: deal
+      context: a.trigger_type === "contact.interest"
+        ? { trigger: a.trigger_type, interest: parse(a).triggerConfig.interests?.[0] ?? "Test-Interesse", campaignId: null, test: true }
+        : deal
         ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
         : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
       allowReentry: true,
@@ -321,7 +323,12 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
   const db = env.DB;
   const flow = buildFlow(definition.steps);
   const tagNames = new Set((await db.prepare(`SELECT name FROM tags`).all<{ name: string }>()).results.map((r) => r.name));
-  for (const i of await loadInterests(db)) tagNames.add(`${INTEREST_PREFIX}${i}`);
+  const interestList = await loadInterests(db);
+  for (const i of interestList) tagNames.add(`${INTEREST_PREFIX}${i}`);
+  if (a.trigger_type === "contact.interest") {
+    for (const i of parse(a).triggerConfig.interests ?? [])
+      if (!interestList.includes(i)) problems.push(`Auslöser: Interesse „${i}“ steht nicht mehr in der Interessen-Liste (Einstellungen → Interessen).`);
+  }
   for (const s of flattenSteps(definition.steps)) {
     if (s.type === "tag" && s.tag && !tagNames.has(s.tag))
       problems.push(`Schritt ${flow.get(s.id)?.label ?? "?"}: Merkmal „${s.tag}“ steht nicht in der Merkmal-Liste (Einstellungen → Merkmale).`);

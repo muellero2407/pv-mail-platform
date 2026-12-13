@@ -180,13 +180,21 @@ function AutomationList() {
 // ---------------------------------------------------------------------------
 
 /** Mehrfachauswahl mit Häkchen (Photovate-Status/-Projektarten). */
-function IdChecklist(props: { label: string; items: { id: string; name: string }[]; value: string[]; disabled: boolean; onChange: (v: string[]) => void }) {
+function IdChecklist(props: {
+  label: string;
+  items: { id: string; name: string }[];
+  value: string[];
+  disabled: boolean;
+  onChange: (v: string[]) => void;
+  missingLabel?: string;
+  emptyLabel?: string;
+}) {
   const known = new Set(props.items.map((i) => i.id));
   const missing = props.value.filter((v) => !known.has(v));
   return (
     <fieldset className="id-checklist">
       <legend className="small muted">{props.label}</legend>
-      {!props.items.length && <span className="small muted">Noch keine Werte aus Photovate geladen.</span>}
+      {!props.items.length && <span className="small muted">{props.emptyLabel ?? "Noch keine Werte aus Photovate geladen."}</span>}
       <div className="id-checklist-items">
         {props.items.map((i) => (
           <label key={i.id} className="check-inline">
@@ -202,7 +210,7 @@ function IdChecklist(props: { label: string; items: { id: string; name: string }
         {missing.map((m) => (
           <label key={m} className="check-inline warn-text">
             <input type="checkbox" disabled={props.disabled} checked onChange={() => props.onChange(props.value.filter((x) => x !== m))} />
-            (in Photovate nicht mehr vorhanden: {m})
+            ({props.missingLabel ?? "in Photovate nicht mehr vorhanden"}: {m})
           </label>
         ))}
       </div>
@@ -576,6 +584,17 @@ function AutomationEditor({ id }: { id: string }) {
                 ))}
               </div>
             )}
+            {trigger === "contact.interest" && (
+              <IdChecklist
+                label="Startet bei echtem Klick auf (leer = jedes Interesse):"
+                items={interests.map((i) => ({ id: i, name: i }))}
+                missingLabel="nicht mehr in der Interessen-Liste"
+                emptyLabel="Noch keine Interessen angelegt (Einstellungen → Interessen)."
+                value={cfg.interests ?? []}
+                disabled={!editable}
+                onChange={(v) => (setCfg({ ...cfg, interests: v }), setDirty(true))}
+              />
+            )}
             {isDealTrigger(trigger) && (
               <>
                 <IdChecklist
@@ -599,13 +618,19 @@ function AutomationEditor({ id }: { id: string }) {
                 ? "Startet bei jeder neuen (echten) Anfrage. Test-Leads lösen nichts aus. Eine Anfrage ist keine Newsletter-Einwilligung."
                 : trigger === "contact.subscribed"
                   ? "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."
-                  : trigger === "crm.deal.status_changed"
+                  : trigger === "contact.interest"
+                    ? "Startet, wenn ein Kontakt in einem Newsletter oder einer Automations-Mail auf einen Button/ein Bild mit diesem Interesse klickt. Klicks von Virenscannern zählen nicht. Je Kontakt und Interesse einmal. Interessen pflegen Sie unter Einstellungen → Interessen."
+                    : trigger === "crm.deal.status_changed"
                     ? "Der Photovate-Abgleich läuft alle 15 Minuten – so lange kann es dauern, bis die Automation startet. Nur Projekte, deren Kunde hier als Kontakt vorhanden ist. Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."
                     : "Startet, wenn in Photovate ein neues Projekt angelegt wird (Abgleich alle 15 Minuten; nicht beim Erstimport). Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."}
             </p>
             <label className="check-inline">
               <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
-              {isDealTrigger(trigger) ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)" : "Kontakte dürfen mehrfach durchlaufen"}
+              {isDealTrigger(trigger)
+                ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)"
+                : trigger === "contact.interest"
+                  ? "Bei jedem erneuten Klick wieder starten"
+                  : "Kontakte dürfen mehrfach durchlaufen"}
             </label>
           </div>
 
