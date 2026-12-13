@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
+import { processSendJob, runCampaignTick } from "./campaigns/sending.js";
 import { runCrmTick } from "./crm/run.js";
-import type { Env } from "./env.js";
+import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
 
@@ -8,9 +9,32 @@ export default {
   fetch: app.fetch,
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(
-      runCrmTick(env).catch((e: unknown) => {
-        console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));
-      }),
+      (async () => {
+        // Zuerst der (leichte) Newsletter-Takt: geplante Newsletter starten, hängende Päckchen neu einreihen.
+        await runCampaignTick(env).catch((e: unknown) => {
+          console.error("Newsletter-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runCrmTick(env).catch((e: unknown) => {
+          console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+      })(),
     );
   },
-} satisfies ExportedHandler<Env>;
+  /** Newsletter-Versand: je Queue-Nachricht ein Päckchen Empfänger (siehe campaigns/sending.ts). */
+  async queue(batch, env) {
+    if (env.WORKER_ROLE === "public") {
+      batch.retryAll();
+      return;
+    }
+    for (const msg of batch.messages) {
+      try {
+        const r = await processSendJob(env, msg.body);
+        if (r.action === "retry") msg.retry({ delaySeconds: r.delaySeconds });
+        else msg.ack();
+      } catch (e) {
+        console.error("Newsletter-Päckchen fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        msg.retry({ delaySeconds: 60 });
+      }
+    }
+  },
+} satisfies ExportedHandler<Env, SendJob>;

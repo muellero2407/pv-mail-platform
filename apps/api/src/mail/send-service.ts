@@ -22,6 +22,8 @@ export interface SendEmailInput {
    * Hardbounces und Beschwerden sperren immer.
    */
   allowSuppressionReasons?: readonly ("unsubscribe" | "manual")[];
+  /** Bereits angelegte Nachricht (Newsletter-Versand über die Queue): wird verwendet statt eine neue anzulegen. */
+  existingMessageId?: string;
 }
 
 export type SendEmailOutcome =
@@ -55,27 +57,34 @@ export class SendService {
     if (!isValidEmail(input.to)) throw new Error("Ungültige E-Mail-Adresse");
     const address = normalizeEmail(input.to);
     const db = this.env.DB;
-    const messageId = newId();
+    const messageId = input.existingMessageId ?? newId();
     const now = nowIso();
 
-    await db
-      .prepare(
-        `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, automation_run_id, address, subject, status, provider, created_at, updated_at)
-         VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
-      )
-      .bind(
-        messageId,
-        input.kind,
-        input.contactId ?? null,
-        input.campaignId ?? null,
-        input.automationRunId ?? null,
-        address,
-        input.subject,
-        this.provider.name,
-        now,
-        now,
-      )
-      .run();
+    if (input.existingMessageId) {
+      await db
+        .prepare(`UPDATE messages SET address = ?, subject = ?, provider = ?, updated_at = ? WHERE id = ?`)
+        .bind(address, input.subject, this.provider.name, now, messageId)
+        .run();
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, automation_run_id, address, subject, status, provider, created_at, updated_at)
+           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+        )
+        .bind(
+          messageId,
+          input.kind,
+          input.contactId ?? null,
+          input.campaignId ?? null,
+          input.automationRunId ?? null,
+          address,
+          input.subject,
+          this.provider.name,
+          now,
+          now,
+        )
+        .run();
+    }
 
     const suppression = await findSuppression(db, "email", address);
     const allowed = (input.allowSuppressionReasons ?? []) as readonly string[];

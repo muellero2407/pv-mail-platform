@@ -1,0 +1,307 @@
+/**
+ * Newsletter-Versand (Phase 4c) über die Cloudflare Queue „pv-mail-send“.
+ *
+ * Ablauf:
+ * 1. Start (sofort oder per Cron zur geplanten Zeit): Empfänger der Zielgruppe werden einmalig als
+ *    messages (kind campaign, status queued) angelegt – idempotent, je Kontakt höchstens einmal.
+ * 2. Die Nachrichten-IDs gehen in Päckchen (SEND_BATCH_SIZE, Standard 10) in die Queue. Keine Adressen in der Queue.
+ * 3. Der Consumer reserviert jede Nachricht (claimed_at) – so wird auch bei doppelter Zustellung nichts doppelt gesendet –
+ *    und verschickt sie über den SendService (Sperrliste + Einwilligung werden dort zum Versandzeitpunkt erneut geprüft).
+ * 4. Sind keine wartenden Nachrichten mehr übrig, ist der Newsletter „versendet“.
+ * Ein Wächter im Minuten-Takt stellt hängengebliebene Nachrichten erneut in die Queue.
+ */
+import type { Env, SendJob } from "../env.js";
+import { insertEventStmt } from "../lib/events.js";
+import { personalize } from "../lib/personalize.js";
+import { createMailProvider } from "../mail/factory.js";
+import type { MailProvider } from "../mail/mail-provider.js";
+import { SendService } from "../mail/send-service.js";
+import { parseDefinition } from "../routes/segments.js";
+import { segmentWhere } from "../segments/query.js";
+
+/** Nach dieser Zeit gilt eine Reservierung als verwaist (Consumer abgebrochen). */
+const CLAIM_TIMEOUT_MS = 10 * 60_000;
+/** Nach dieser Zeit ohne Bearbeitung wird eine wartende Nachricht erneut eingereiht. */
+const REQUEUE_AFTER_MS = 30 * 60_000;
+/** Höchstens so viele Nachrichten stellt der Wächter je Durchlauf neu ein. */
+const REQUEUE_LIMIT = 500;
+/** Höchstens 100 Nachrichten je sendBatch. */
+const QUEUE_BATCH = 100;
+/** Längste Planung im Voraus. */
+export const MAX_SCHEDULE_DAYS = 60;
+/** Steht dieser Platzhalter noch in der Fußzeile, fehlt die Pflichtangabe Anschrift. */
+export const ADDRESS_PLACEHOLDER = "[Anschrift ergänzen]";
+
+export function batchSize(env: Env): number {
+  const n = Number.parseInt(env.SEND_BATCH_SIZE ?? "", 10);
+  return Number.isFinite(n) && n >= 1 && n <= 40 ? n : 10;
+}
+
+const chunk = <T>(arr: T[], size: number): T[][] => Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
+
+interface CampaignForSend {
+  id: string;
+  status: string;
+  subject: string | null;
+  segment_id: string | null;
+  scheduled_at: string | null;
+  html: string | null;
+  text: string | null;
+}
+
+async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
+  return db
+    .prepare(
+      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, t.html, t.text
+       FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.channel = 'email'`,
+    )
+    .bind(id)
+    .first<CampaignForSend>();
+}
+
+/** Stellt Nachrichten-IDs in Päckchen in die Queue und vermerkt den Zeitpunkt. */
+async function enqueue(env: Env, campaignId: string, ids: string[], now: string): Promise<void> {
+  if (!ids.length) return;
+  const queue = env.SEND_QUEUE;
+  if (!queue) throw new Error("queue_not_configured");
+  const jobs = chunk(ids, batchSize(env)).map((messageIds) => ({ body: { campaignId, messageIds } satisfies SendJob }));
+  for (const part of chunk(jobs, QUEUE_BATCH)) await queue.sendBatch(part);
+  for (const part of chunk(ids, 90)) {
+    await env.DB.prepare(`UPDATE messages SET enqueued_at = ? WHERE id IN (${part.map(() => "?").join(",")})`)
+      .bind(now, ...part)
+      .run();
+  }
+}
+
+/**
+ * Startet den Versand: Empfänger anlegen und einreihen. Idempotent – ein erneuter Aufruf legt niemanden doppelt an
+ * und reiht nur noch nicht eingereihte Nachrichten ein.
+ */
+export async function startCampaign(env: Env, campaignId: string, now = new Date()): Promise<{ recipients: number }> {
+  const db = env.DB;
+  const iso = now.toISOString();
+  const c = await loadCampaign(db, campaignId);
+  if (!c) throw new Error("not_found");
+  if (c.status !== "scheduled" && c.status !== "sending") throw new Error("not_startable");
+  if (!env.SEND_QUEUE) throw new Error("queue_not_configured");
+
+  // Zustand zuerst umstellen, damit ein paralleler Cron-Lauf den Start nicht doppelt anstößt.
+  if (c.status === "scheduled") {
+    const r = await db
+      .prepare(`UPDATE campaigns SET status = 'sending', started_at = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'scheduled'`)
+      .bind(iso, iso, campaignId)
+      .run();
+    if (!r.meta.changes) return { recipients: 0 };
+  }
+
+  const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
+  const where = segmentWhere(seg ? parseDefinition(seg.definition) : null);
+  // IDs: 26 Zeichen Großbuchstaben-Hex (gültig für signierte Links, siehe lib/signed-id.ts).
+  await db
+    .prepare(
+      `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, address, subject, status, provider, created_at, updated_at)
+       SELECT upper(hex(randomblob(13))), 'email', 'campaign', c.id, ?, c.email, ?, 'queued', 'ses', ?, ?
+       FROM contacts c
+       WHERE ${where.sql}
+         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = ? AND m.kind = 'campaign' AND m.contact_id = c.id)`,
+    )
+    .bind(campaignId, c.subject, iso, iso, ...where.params, campaignId)
+    .run();
+
+  const total = await db
+    .prepare(`SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND kind = 'campaign'`)
+    .bind(campaignId)
+    .first<{ n: number }>();
+  await db.prepare(`UPDATE campaigns SET recipients_total = ?, updated_at = ? WHERE id = ?`).bind(total?.n ?? 0, iso, campaignId).run();
+
+  const pending = await db
+    .prepare(`SELECT id FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued' AND enqueued_at IS NULL ORDER BY id`)
+    .bind(campaignId)
+    .all<{ id: string }>();
+  await enqueue(env, campaignId, pending.results.map((r) => r.id), iso);
+  await finishIfDone(db, campaignId, iso);
+  return { recipients: total?.n ?? 0 };
+}
+
+/** Setzt den Newsletter auf „versendet“, sobald keine Nachricht mehr wartet. */
+export async function finishIfDone(db: D1Database, campaignId: string, iso: string): Promise<boolean> {
+  const left = await db
+    .prepare(`SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued'`)
+    .bind(campaignId)
+    .first<{ n: number }>();
+  if ((left?.n ?? 0) > 0) return false;
+  const r = await db
+    .prepare(`UPDATE campaigns SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ? AND status = 'sending'`)
+    .bind(iso, iso, campaignId)
+    .run();
+  if (r.meta.changes) {
+    await insertEventStmt(db, { type: "campaign.sent", channel: "email", campaignId, data: {} }).run();
+  }
+  return r.meta.changes > 0;
+}
+
+export type JobResult = { action: "ack" } | { action: "retry"; delaySeconds: number };
+
+/** Verarbeitet ein Queue-Päckchen. */
+export async function processSendJob(env: Env, job: SendJob, provider?: MailProvider, now = () => new Date()): Promise<JobResult> {
+  const db = env.DB;
+  const ids = (job.messageIds ?? []).filter((x) => typeof x === "string").slice(0, 50);
+  if (!ids.length) return { action: "ack" };
+  const c = await loadCampaign(db, job.campaignId);
+  // Pausiert/abgebrochen/gelöscht: Päckchen verwerfen. Beim Fortsetzen werden wartende Nachrichten neu eingereiht.
+  if (!c || c.status !== "sending" || !c.html || !c.text) return { action: "ack" };
+
+  const service = new SendService(env, provider ?? createMailProvider(env));
+  const rows = await db
+    .prepare(
+      `SELECT m.id, m.contact_id, m.address, c.first_name, c.last_name, c.email
+       FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id
+       WHERE m.id IN (${ids.map(() => "?").join(",")}) AND m.campaign_id = ? AND m.status = 'queued'`,
+    )
+    .bind(...ids, job.campaignId)
+    .all<{ id: string; contact_id: string | null; address: string; first_name: string | null; last_name: string | null; email: string | null }>();
+
+  for (const m of rows.results) {
+    const iso = now().toISOString();
+    const stale = new Date(now().getTime() - CLAIM_TIMEOUT_MS).toISOString();
+    const claim = await db
+      .prepare(`UPDATE messages SET claimed_at = ? WHERE id = ? AND status = 'queued' AND (claimed_at IS NULL OR claimed_at < ?)`)
+      .bind(iso, m.id, stale)
+      .run();
+    if (!claim.meta.changes) continue; // gerade von einem anderen Durchlauf in Arbeit oder schon erledigt
+
+    const person = { firstName: m.first_name, lastName: m.last_name, email: m.email ?? m.address };
+    let outcome;
+    try {
+      outcome = await service.sendEmail({
+        to: m.email ?? m.address,
+        subject: personalize(c.subject ?? "", person, "text"),
+        html: personalize(c.html, person, "html"),
+        text: personalize(c.text, person, "text"),
+        kind: "campaign",
+        contactId: m.contact_id,
+        campaignId: c.id,
+        existingMessageId: m.id,
+      });
+    } catch (e) {
+      // z. B. ungültige Adresse: diese Nachricht als fehlgeschlagen markieren, mit den übrigen weitermachen.
+      await db
+        .prepare(`UPDATE messages SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`)
+        .bind(e instanceof Error ? e.message.slice(0, 500) : "error", iso, m.id)
+        .run();
+      continue;
+    }
+    if (outcome.status === "failed" && outcome.retryable) {
+      // Drosselung/vorübergehender Fehler: Nachricht wieder freigeben und das Päckchen später erneut zustellen.
+      await db
+        .prepare(`UPDATE messages SET status = 'queued', claimed_at = NULL, error = ?, updated_at = ? WHERE id = ?`)
+        .bind(outcome.error.slice(0, 500), iso, m.id)
+        .run();
+      return { action: "retry", delaySeconds: 30 };
+    }
+  }
+  await finishIfDone(db, c.id, now().toISOString());
+  return { action: "ack" };
+}
+
+/** Minuten-Takt: geplante Newsletter starten, hängende Nachrichten neu einreihen, fertige abschließen. */
+export async function runCampaignTick(env: Env, now = new Date()): Promise<{ started: string[]; requeued: number }> {
+  if (env.WORKER_ROLE === "public" || !env.SEND_QUEUE) return { started: [], requeued: 0 };
+  const db = env.DB;
+  const iso = now.toISOString();
+  const started: string[] = [];
+
+  const due = await db
+    .prepare(`SELECT id FROM campaigns WHERE channel = 'email' AND status = 'scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 3`)
+    .bind(iso)
+    .all<{ id: string }>();
+  for (const d of due.results) {
+    try {
+      await startCampaign(env, d.id, now);
+      started.push(d.id);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await db.prepare(`UPDATE campaigns SET send_error = ?, updated_at = ? WHERE id = ?`).bind(msg.slice(0, 300), iso, d.id).run();
+      console.error("Newsletter-Start fehlgeschlagen:", d.id, msg);
+    }
+  }
+
+  // Wächter: wartende Nachrichten laufender Newsletter, die lange nicht bearbeitet wurden.
+  let requeued = 0;
+  const sending = await db.prepare(`SELECT id FROM campaigns WHERE channel = 'email' AND status = 'sending'`).all<{ id: string }>();
+  const old = new Date(now.getTime() - REQUEUE_AFTER_MS).toISOString();
+  const staleClaim = new Date(now.getTime() - CLAIM_TIMEOUT_MS).toISOString();
+  for (const s of sending.results) {
+    const stuck = await db
+      .prepare(
+        `SELECT id FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued'
+           AND (enqueued_at IS NULL OR enqueued_at < ?) AND (claimed_at IS NULL OR claimed_at < ?)
+         ORDER BY id LIMIT ?`,
+      )
+      .bind(s.id, old, staleClaim, REQUEUE_LIMIT)
+      .all<{ id: string }>();
+    if (stuck.results.length) {
+      await enqueue(env, s.id, stuck.results.map((r) => r.id), iso);
+      requeued += stuck.results.length;
+    } else {
+      await finishIfDone(db, s.id, iso);
+    }
+  }
+  return { started, requeued };
+}
+
+export interface CampaignProgress {
+  total: number;
+  queued: number;
+  sent: number;
+  delivered: number;
+  suppressed: number;
+  bounced: number;
+  complained: number;
+  failed: number;
+}
+
+export async function campaignProgress(db: D1Database, campaignId: string): Promise<CampaignProgress> {
+  const rows = await db
+    .prepare(`SELECT status, COUNT(*) AS n FROM messages WHERE campaign_id = ? AND kind = 'campaign' GROUP BY status`)
+    .bind(campaignId)
+    .all<{ status: keyof CampaignProgress; n: number }>();
+  const p: CampaignProgress = { total: 0, queued: 0, sent: 0, delivered: 0, suppressed: 0, bounced: 0, complained: 0, failed: 0 };
+  for (const r of rows.results) {
+    if (r.status in p) p[r.status] = r.n;
+    p.total += r.n;
+  }
+  return p;
+}
+
+/** Pausierten Newsletter fortsetzen: wartende Nachrichten neu einreihen. */
+export async function resumeCampaign(env: Env, campaignId: string, now = new Date()): Promise<void> {
+  const db = env.DB;
+  const iso = now.toISOString();
+  if (!env.SEND_QUEUE) throw new Error("queue_not_configured");
+  const r = await db
+    .prepare(`UPDATE campaigns SET status = 'sending', updated_at = ? WHERE id = ? AND status = 'paused'`)
+    .bind(iso, campaignId)
+    .run();
+  if (!r.meta.changes) throw new Error("not_paused");
+  const pending = await db
+    .prepare(`SELECT id FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued' ORDER BY id`)
+    .bind(campaignId)
+    .all<{ id: string }>();
+  await enqueue(env, campaignId, pending.results.map((x) => x.id), iso);
+  await finishIfDone(db, campaignId, iso);
+}
+
+/** Abbrechen: wartende Nachrichten werden nicht mehr verschickt. */
+export async function cancelCampaign(db: D1Database, campaignId: string, now = new Date()): Promise<void> {
+  const iso = now.toISOString();
+  const r = await db
+    .prepare(`UPDATE campaigns SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ? AND status IN ('sending', 'paused')`)
+    .bind(iso, iso, campaignId)
+    .run();
+  if (!r.meta.changes) throw new Error("not_cancellable");
+  await db
+    .prepare(`UPDATE messages SET status = 'failed', error = 'cancelled', updated_at = ? WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued'`)
+    .bind(iso, campaignId)
+    .run();
+}

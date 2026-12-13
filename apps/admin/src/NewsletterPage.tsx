@@ -1,3 +1,4 @@
+import { fmtBerlin } from "./newsletter/Sending";
 import { useCallback, useEffect, useState } from "react";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { errorText, NewsletterEditor } from "./newsletter/Editor";
@@ -105,6 +106,7 @@ function NewsletterList() {
                     <td className="small">{i.segment_name ?? "alle Abonnenten"}</td>
                     <td>
                       <span className={`badge ${i.status === "sent" ? "ok" : "neutral"}`}>{STATUS_LABEL[i.status] ?? i.status}</span>
+                      {i.status === "scheduled" && i.scheduled_at && <div className="small muted">{fmtBerlin(i.scheduled_at)}</div>}
                     </td>
                     <td className="small nowrap">{fmt(i.updated_at)}</td>
                     <td className="nowrap">

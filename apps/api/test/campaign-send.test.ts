@@ -1,0 +1,187 @@
+import { env } from "cloudflare:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { processSendJob, runCampaignTick } from "../src/campaigns/sending.js";
+import type { Env, SendJob } from "../src/env.js";
+import { MailProviderError, type MailProvider, type OutgoingEmail, type SendResult } from "../src/mail/mail-provider.js";
+import { RecordingMailProvider } from "./helpers.js";
+
+let privateKey: CryptoKey;
+let keys: JWTVerifyGetKey;
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey as CryptoKey;
+  keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" }] });
+});
+async function auth(): Promise<Record<string, string>> {
+  const t = await new SignJWT({ email: "team@example.test" })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setSubject("user-1")
+    .setIssuer("https://test-team.cloudflareaccess.com")
+    .setAudience("test-aud")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return { "cf-access-jwt-assertion": t, "content-type": "application/json" };
+}
+
+class FakeQueue {
+  jobs: SendJob[] = [];
+  async send(body: SendJob) {
+    this.jobs.push(body);
+  }
+  async sendBatch(msgs: { body: SendJob }[]) {
+    this.jobs.push(...msgs.map((m) => m.body));
+  }
+  take(): SendJob[] {
+    const j = this.jobs;
+    this.jobs = [];
+    return j;
+  }
+}
+
+const HTML = `<p>Hallo {{vorname|du}},</p><p>Müller systems GmbH · Musterstraße 1 · 90402 Nürnberg</p><a href="{{unsubscribe_url}}">Abmelden</a>`;
+const TEXT = `Hallo {{vorname|du}}\n\nMusterstraße 1\n\nAbmelden: {{unsubscribe_url}}`;
+
+async function setup(opts: { queue?: boolean } = {}) {
+  const queue = new FakeQueue();
+  const testEnv = { ...env, SEND_QUEUE: opts.queue === false ? undefined : (queue as unknown as Queue<SendJob>), SEND_BATCH_SIZE: "2" } as Env;
+  const app = createApp({ accessKeys: () => keys });
+  const call = async (path: string, method = "GET", body?: unknown) =>
+    app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, testEnv);
+
+  const city = `Versandort-${crypto.randomUUID().slice(0, 8)}`;
+  const id = (s: string) => `send-${city}-${s}`.toLowerCase();
+  const now = new Date().toISOString();
+  const people = [
+    { k: "anna", first: "Anna", status: "subscribed" },
+    { k: "bernd", first: "Bernd", status: "subscribed" },
+    { k: "clara", first: null, status: "subscribed" },
+    { k: "dora", first: "Dora", status: "none" },
+  ];
+  for (const p of people) {
+    await env.DB.prepare(`INSERT INTO contacts (id, email, first_name, status, city, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id(p.k), `${id(p.k)}@example.test`, p.first, p.status, city, now, now)
+      .run();
+  }
+  const seg = (await (await call("/segments", "POST", { name: `Ort ${city}`, definition: { match: "all", rules: [{ field: "city", op: "any", values: [city] }] } })).json()) as {
+    id: string;
+  };
+  const camp = (await (await call("/campaigns", "POST", { name: "Versandtest" })).json()) as { id: string };
+  const save = (html = HTML, text = TEXT) => call(`/campaigns/${camp.id}`, "PUT", { subject: "Neues für {{vorname|Sie}}", segment_id: seg.id, html, text, design: {} });
+  expect((await save()).status).toBe(200);
+  return { call, queue, testEnv, camp, id, city };
+}
+
+describe("Newsletter-Versand", () => {
+  it("verschickt an die Zielgruppe – personalisiert, ohne Doppelversand, prüft Einwilligung beim Versand", async () => {
+    const { call, queue, testEnv, camp, id } = await setup();
+    const start = await call(`/campaigns/${camp.id}/send`, "POST", {});
+    expect(start.status).toBe(200);
+    expect(await start.json()).toMatchObject({ status: "sending", recipients: 3 });
+    const jobs = queue.take();
+    expect(jobs.map((j) => j.messageIds.length).sort()).toEqual([1, 2]); // 3 Empfänger, Päckchen à 2
+    expect(JSON.stringify(jobs)).not.toContain("@"); // keine Adressen in der Queue
+
+    // Bernd meldet sich zwischen Start und Versand ab → wird nicht angeschrieben.
+    await env.DB.prepare(`UPDATE contacts SET status = 'unsubscribed' WHERE id = ?`).bind(id("bernd")).run();
+
+    const provider = new RecordingMailProvider();
+    for (const j of jobs) expect(await processSendJob(testEnv, j, provider)).toEqual({ action: "ack" });
+    // Doppelte Zustellung der Queue: nichts wird doppelt gesendet.
+    for (const j of jobs) await processSendJob(testEnv, j, provider);
+
+    expect(provider.sent.map((m) => m.to).sort()).toEqual([`${id("anna")}@example.test`, `${id("clara")}@example.test`]);
+    const anna = provider.sent.find((m) => m.to.startsWith(id("anna")))!;
+    expect(anna.subject).toBe("Neues für Anna");
+    expect(anna.html).toContain("Hallo Anna,");
+    expect(anna.html).not.toContain("{{unsubscribe_url}}");
+    expect(anna.headers?.["List-Unsubscribe"]).toMatch(/^<https:\/\/.+\/u\/[0-9A-F]{26}\./);
+    expect(provider.sent.find((m) => m.to.startsWith(id("clara")))!.html).toContain("Hallo du,");
+
+    const prog = (await (await call(`/campaigns/${camp.id}/progress`)).json()) as { campaign: { status: string; recipients_total: number }; progress: Record<string, number> };
+    expect(prog.campaign).toMatchObject({ status: "sent", recipients_total: 3 });
+    expect(prog.progress).toMatchObject({ total: 3, sent: 2, suppressed: 1, queued: 0 });
+
+    // Nach dem Versand nicht mehr änderbar, kein zweiter Versand.
+    expect((await call(`/campaigns/${camp.id}/send`, "POST", {})).status).toBe(409);
+    expect((await call(`/campaigns/${camp.id}`, "PUT", { subject: "x" })).status).toBe(409);
+  });
+
+  it("verlangt Queue, Anschrift und Empfänger", async () => {
+    const noQueue = await setup({ queue: false });
+    expect((await noQueue.call(`/campaigns/${noQueue.camp.id}/send`, "POST", {})).status).toBe(503);
+
+    const s = await setup();
+    await s.call(`/campaigns/${s.camp.id}`, "PUT", { html: HTML.replace("Musterstraße 1", "[Anschrift ergänzen]"), text: TEXT });
+    const r = await s.call(`/campaigns/${s.camp.id}/send`, "POST", {});
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "address_missing" });
+
+    const empty = await setup();
+    await env.DB.prepare(`UPDATE contacts SET status = 'none' WHERE city = ?`).bind(empty.city).run();
+    const e = await empty.call(`/campaigns/${empty.camp.id}/send`, "POST", {});
+    expect(await e.json()).toEqual({ error: "no_recipients" });
+  });
+
+  it("plant den Versand und startet ihn im Minuten-Takt", async () => {
+    const { call, queue, testEnv, camp } = await setup();
+    const at = new Date(Date.now() + 3600_000).toISOString();
+    const r = await call(`/campaigns/${camp.id}/send`, "POST", { scheduledAt: at });
+    expect(await r.json()).toMatchObject({ status: "scheduled", scheduledAt: at, recipients: 3 });
+    expect((await call(`/campaigns/${camp.id}/send`, "POST", { scheduledAt: new Date(Date.now() + 90 * 86_400_000).toISOString() })).status).toBe(409);
+
+    expect((await runCampaignTick(testEnv, new Date())).started).not.toContain(camp.id);
+    expect(queue.jobs.length).toBe(0);
+    const tick = await runCampaignTick(testEnv, new Date(Date.now() + 2 * 3600_000));
+    expect(tick.started).toContain(camp.id);
+    expect(queue.take().flatMap((j) => j.messageIds).length).toBe(3);
+
+    // Planung aufheben geht nur, solange noch nicht gestartet.
+    expect((await call(`/campaigns/${camp.id}/unschedule`, "POST", {})).status).toBe(409);
+  });
+
+  it("Planung aufheben, pausieren, fortsetzen, abbrechen, Wiederholung bei Drosselung", async () => {
+    const a = await setup();
+    await a.call(`/campaigns/${a.camp.id}/send`, "POST", { scheduledAt: new Date(Date.now() + 3600_000).toISOString() });
+    expect((await a.call(`/campaigns/${a.camp.id}/unschedule`, "POST", {})).status).toBe(200);
+    expect(((await (await a.call(`/campaigns/${a.camp.id}`)).json()) as { campaign: { status: string } }).campaign.status).toBe("draft");
+
+    const { call, queue, testEnv, camp } = await setup();
+    await call(`/campaigns/${camp.id}/send`, "POST", {});
+    const jobs = queue.take();
+    expect((await call(`/campaigns/${camp.id}/pause`, "POST", {})).status).toBe(200);
+    const provider = new RecordingMailProvider();
+    for (const j of jobs) await processSendJob(testEnv, j, provider);
+    expect(provider.sent.length).toBe(0); // pausiert: nichts verschickt
+
+    expect((await call(`/campaigns/${camp.id}/resume`, "POST", {})).status).toBe(200);
+    const again = queue.take();
+    expect(again.flatMap((j) => j.messageIds).length).toBe(3);
+
+    // SES drosselt: Päckchen wird später erneut zugestellt, Nachricht bleibt wartend.
+    const throttled: MailProvider = { name: "ses", send: async (_: OutgoingEmail): Promise<SendResult> => Promise.reject(new MailProviderError("Throttling", 429, true)) };
+    expect(await processSendJob(testEnv, again[0]!, throttled)).toEqual({ action: "retry", delaySeconds: 30 });
+    expect((await (await call(`/campaigns/${camp.id}/progress`)).json()) as { progress: { queued: number } }).toMatchObject({ progress: { queued: 3 } });
+
+    await processSendJob(testEnv, again[0]!, provider);
+    expect((await call(`/campaigns/${camp.id}/cancel`, "POST", {})).status).toBe(200);
+    for (const j of again) await processSendJob(testEnv, j, provider);
+    const p = (await (await call(`/campaigns/${camp.id}/progress`)).json()) as { campaign: { status: string }; progress: { sent: number; failed: number; queued: number } };
+    expect(p.campaign.status).toBe("cancelled");
+    expect(p.progress.queued).toBe(0);
+    expect(p.progress.sent + p.progress.failed).toBe(3);
+    expect(provider.sent.length).toBe(p.progress.sent);
+  });
+
+  it("Wächter reiht hängende Nachrichten erneut ein", async () => {
+    const { call, queue, testEnv, camp } = await setup();
+    await call(`/campaigns/${camp.id}/send`, "POST", {});
+    queue.take(); // Päckchen „verloren“
+    expect((await runCampaignTick(testEnv, new Date(Date.now() + 5 * 60_000))).requeued).toBe(0);
+    const later = await runCampaignTick(testEnv, new Date(Date.now() + 31 * 60_000));
+    expect(later.requeued).toBeGreaterThanOrEqual(3);
+    expect(queue.take().flatMap((j) => j.messageIds).length).toBeGreaterThanOrEqual(3);
+  });
+});

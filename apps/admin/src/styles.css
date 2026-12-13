@@ -188,3 +188,5 @@ label.field.color > input { width: 60px; height: 36px; padding: 2px; }
 .nle-recipients { background: #f7f8fa; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
 .nle-recipients select { width: 100%; font-size: .95rem; padding: 8px 10px; }
 @media (max-width: 900px) { .seg-grid { grid-template-columns: 1fr; } .seg-preview { position: static; } }
+.send-button { background: #6FC724; color: #fff; font-weight: 600; }
+.send-button:hover:not(:disabled) { background: #5fae1d; }

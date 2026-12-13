@@ -5,6 +5,14 @@ import { newId } from "../lib/ids.js";
 import { personalize } from "../lib/personalize.js";
 import { countRecipients, SegmentTooComplexError } from "../segments/query.js";
 import { parseDefinition } from "./segments.js";
+import {
+  ADDRESS_PLACEHOLDER,
+  campaignProgress,
+  cancelCampaign,
+  MAX_SCHEDULE_DAYS,
+  resumeCampaign,
+  startCampaign,
+} from "../campaigns/sending.js";
 import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -27,6 +35,9 @@ interface CampaignRow {
   updated_at: string;
   template_id: string | null;
   segment_id: string | null;
+  recipients_total: number | null;
+  scheduled_by: string | null;
+  send_error: string | null;
 }
 
 interface TemplateRow {
@@ -45,7 +56,8 @@ export function campaignRoutes(deps: AppDeps) {
   const load = async (db: D1Database, id: string) => {
     const campaign = await db
       .prepare(
-        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id
+        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id,
+                recipients_total, scheduled_by, send_error
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
       .bind(id)
@@ -94,6 +106,8 @@ export function campaignRoutes(deps: AppDeps) {
     }
     return c.json({
       campaign: found.campaign,
+      progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
+      queueConfigured: !!c.env.SEND_QUEUE,
       design,
       html: found.template?.html ?? null,
       brand: await loadBrand(c.env.DB, c.env.PUBLIC_BASE_URL),
@@ -247,6 +261,110 @@ export function campaignRoutes(deps: AppDeps) {
       results.push({ to: address, status: outcome.status, ...(outcome.status === "failed" ? { error: outcome.error } : {}) });
     }
     return c.json({ results });
+  });
+
+  // -------------------------------------------------------------------------
+  // Versand (Phase 4c)
+  // -------------------------------------------------------------------------
+
+  /** Senden (sofort) oder planen. Body: { scheduledAt?: ISO-Zeitpunkt } – fehlt er oder liegt er in der Vergangenheit, wird sofort gestartet. */
+  app.post("/:id/send", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const camp = found.campaign;
+    if (camp.status !== "draft") return c.json({ error: "not_editable" }, 409);
+    if (!c.env.SEND_QUEUE) return c.json({ error: "queue_not_configured" }, 503);
+    if (!camp.subject?.trim()) return c.json({ error: "subject_missing" }, 400);
+    const html = found.template?.html ?? "";
+    const text = found.template?.text ?? "";
+    if (!html || !text) return c.json({ error: "not_saved" }, 400);
+    if (!html.includes(UNSUBSCRIBE_PLACEHOLDER) || !text.includes(UNSUBSCRIBE_PLACEHOLDER)) return c.json({ error: "unsubscribe_link_missing" }, 400);
+    if (html.includes(ADDRESS_PLACEHOLDER) || text.includes(ADDRESS_PLACEHOLDER)) return c.json({ error: "address_missing" }, 400);
+
+    const body = await c.req.json<{ scheduledAt?: unknown }>().catch(() => ({}) as { scheduledAt?: unknown });
+    const now = new Date();
+    let when = now;
+    if (body.scheduledAt !== undefined && body.scheduledAt !== null) {
+      const t = typeof body.scheduledAt === "string" ? new Date(body.scheduledAt) : null;
+      if (!t || Number.isNaN(t.getTime())) return c.json({ error: "invalid_schedule" }, 400);
+      if (t.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) return c.json({ error: "schedule_too_far" }, 400);
+      if (t.getTime() > now.getTime()) when = t;
+    }
+
+    const seg = camp.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(camp.segment_id).first<{ definition: string }>() : null;
+    let count: number;
+    try {
+      count = await countRecipients(db, seg ? parseDefinition(seg.definition) : null);
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
+    if (count === 0) return c.json({ error: "no_recipients" }, 400);
+
+    const iso = new Date().toISOString();
+    const r = await db
+      .prepare(`UPDATE campaigns SET status = 'scheduled', scheduled_at = ?, scheduled_by = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'draft'`)
+      .bind(when.toISOString(), c.get("user").email, iso, camp.id)
+      .run();
+    if (!r.meta.changes) return c.json({ error: "not_editable" }, 409);
+
+    if (when === now) {
+      try {
+        const started = await startCampaign(c.env, camp.id);
+        return c.json({ status: "sending", recipients: started.recipients });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        await db.prepare(`UPDATE campaigns SET send_error = ? WHERE id = ?`).bind(msg.slice(0, 300), camp.id).run();
+        // Der Minuten-Takt versucht es erneut (geplant bzw. Wächter).
+        return c.json({ status: "start_delayed", error: msg }, 202);
+      }
+    }
+    return c.json({ status: "scheduled", scheduledAt: when.toISOString(), recipients: count });
+  });
+
+  /** Planung aufheben → wieder Entwurf. */
+  app.post("/:id/unschedule", async (c) => {
+    const r = await c.env.DB.prepare(
+      `UPDATE campaigns SET status = 'draft', scheduled_at = NULL, scheduled_by = NULL, updated_at = ? WHERE id = ? AND status = 'scheduled'`,
+    )
+      .bind(new Date().toISOString(), c.req.param("id"))
+      .run();
+    if (!r.meta.changes) return c.json({ error: "not_scheduled" }, 409);
+    return c.json({ ok: true });
+  });
+
+  app.post("/:id/pause", async (c) => {
+    const r = await c.env.DB.prepare(`UPDATE campaigns SET status = 'paused', updated_at = ? WHERE id = ? AND status = 'sending'`)
+      .bind(new Date().toISOString(), c.req.param("id"))
+      .run();
+    if (!r.meta.changes) return c.json({ error: "not_sending" }, 409);
+    return c.json({ ok: true });
+  });
+
+  app.post("/:id/resume", async (c) => {
+    try {
+      await resumeCampaign(c.env, c.req.param("id"));
+      return c.json({ ok: true });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return c.json({ error: msg }, msg === "queue_not_configured" ? 503 : 409);
+    }
+  });
+
+  app.post("/:id/cancel", async (c) => {
+    try {
+      await cancelCampaign(c.env.DB, c.req.param("id"));
+      return c.json({ ok: true });
+    } catch {
+      return c.json({ error: "not_cancellable" }, 409);
+    }
+  });
+
+  app.get("/:id/progress", async (c) => {
+    const found = await load(c.env.DB, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    return c.json({ campaign: found.campaign, progress: await campaignProgress(c.env.DB, found.campaign.id) });
   });
 
   return app;

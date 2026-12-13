@@ -25,6 +25,7 @@ import {
 } from "./design";
 import { createVideoThumbnail, uploadImage, UPLOAD_ERRORS } from "./images";
 import { PlainEditable, RichText } from "./RichText";
+import { SendDialog, SendStatus } from "./Sending";
 
 const ERRORS: Record<string, string> = {
   ...UPLOAD_ERRORS,
@@ -66,8 +67,9 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [preview, setPreview] = useState(false);
   const [library, setLibrary] = useState<((url: string) => void) | null>(null);
   const history = useRef<Design[]>([]);
+  const [sendOpen, setSendOpen] = useState(false);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     newsletterApi
       .get(id)
       .then((d) => {
@@ -79,6 +81,7 @@ export function NewsletterEditor({ id }: { id: string }) {
       })
       .catch((e: unknown) => setLoadError(errorText(e)));
   }, [id]);
+  useEffect(reload, [reload]);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -270,14 +273,22 @@ export function NewsletterEditor({ id }: { id: string }) {
           👁 Vorschau
         </button>
         {editable && (
-          <button type="button" onClick={() => void save()} disabled={saving || !compiled}>
+          <button type="button" className="secondary" onClick={() => void save()} disabled={saving || !compiled}>
             {saving ? "Speichere …" : "Speichern"}
+          </button>
+        )}
+        {editable && (
+          <button type="button" className="send-button" onClick={() => setSendOpen(true)} disabled={saving || !compiled}>
+            ✉ Versenden …
           </button>
         )}
       </div>
       {message && <p className={`msg ${message.kind}`}>{message.text}</p>}
       {!editable && (
-        <p className="msg warn">Dieser Newsletter ist kein Entwurf mehr und kann nicht mehr geändert werden. Mit „Duplizieren“ in der Liste erstellst du eine bearbeitbare Kopie.</p>
+        <p className="msg warn">
+          Dieser Newsletter ist geplant oder versendet und kann nicht mehr geändert werden.
+          {data.campaign.status === "scheduled" ? " Zum Ändern rechts „Planung aufheben“." : " Mit „Duplizieren“ in der Liste erstellst du eine bearbeitbare Kopie."}
+        </p>
       )}
 
       <div className="nle-grid">
@@ -416,7 +427,9 @@ export function NewsletterEditor({ id }: { id: string }) {
 
         {/* Einstellungen */}
         <aside className="nle-settings">
-          {sel ? (
+          {!editable ? (
+            <SendStatus campaignId={id} onChanged={reload} />
+          ) : sel ? (
             <>
               <div className="row" style={{ alignItems: "center" }}>
                 <h3 style={{ flex: 1 }}>{BLOCK_LABEL[sel.type]}</h3>
@@ -451,6 +464,20 @@ export function NewsletterEditor({ id }: { id: string }) {
         </aside>
       </div>
 
+      {sendOpen && (
+        <SendDialog
+          campaignId={id}
+          subject={subject}
+          hints={hints}
+          ensureSaved={async () => (dirty ? save() : true)}
+          onClose={() => setSendOpen(false)}
+          onDone={(text) => {
+            setSendOpen(false);
+            setMessage({ kind: "ok", text });
+            reload();
+          }}
+        />
+      )}
       {preview && compiled && <PreviewModal html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
       {library && (
         <MediaLibrary

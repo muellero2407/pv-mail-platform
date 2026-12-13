@@ -34,6 +34,7 @@
   "vars": {
     "ENVIRONMENT": "production",
     "WORKER_ROLE": "admin",
+    "SEND_BATCH_SIZE": "10", // Empfänger je Queue-Nachricht (Newsletter-Versand)
     "ACCESS_TEAM_DOMAIN": "mueller-systems.cloudflareaccess.com",
     "ACCESS_AUD": "86ec9b54ef9992fc7fc8ff2107fb870c1a94ba2935f713f9237ac3ee38239c9b",
     "PUBLIC_BASE_URL": "https://pv-mail-public.mueller-1ae.workers.dev",
@@ -115,9 +116,15 @@
     }
   },
 
-  // Folgende Bindings kommen in späteren Phasen dazu (Ressourcen werden erst nach Freigabe angelegt):
-  // "queues":    { "producers": [{ "binding": "SEND_QUEUE", "queue": "pv-mail-send" }],
-  //                "consumers": [{ "queue": "pv-mail-send", "max_batch_size": 10, "max_concurrency": 1 }] },
+  // Newsletter-Versand (Phase 4c): Queue „pv-mail-send“ (vom Nutzer im Dashboard angelegt). Nur Admin-Worker –
+  // „queues“ wird nicht an env.public vererbt. Je Queue-Nachricht ein Päckchen von SEND_BATCH_SIZE Empfängern;
+  // max_batch_size 1 + max_concurrency 2 halten die Rate unter der SES-Grenze (14 Mails/s) und je Aufruf
+  // im Free-Tarif (10 ms CPU, 50 externe Anfragen).
+  "queues": {
+    "producers": [{ "binding": "SEND_QUEUE", "queue": "pv-mail-send" }],
+    "consumers": [{ "queue": "pv-mail-send", "max_batch_size": 1, "max_batch_timeout": 1, "max_concurrency": 2, "max_retries": 10, "retry_delay": 30 }]
+  },
+  // Später: "workflows": [{ "binding": "AUTOMATION", "name": "pv-automation", "class_name": "AutomationWorkflow" }],
   // "workflows":  [{ "binding": "AUTOMATION", "name": "pv-automation", "class_name": "AutomationWorkflow" }],
   // Cron jede Minute: setzt den Photovate-Abgleich in Etappen fort (Free-Tarif: ~10 ms CPU je Aufruf).
   // Nur Admin-Worker – im env "public" ausdrücklich leer.

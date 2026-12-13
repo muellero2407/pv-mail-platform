@@ -15,7 +15,14 @@ export interface CampaignListItem {
 }
 
 export interface CampaignDetail {
-  campaign: CampaignListItem & { created_at: string; segment_id: string | null };
+  campaign: CampaignListItem & {
+    created_at: string;
+    segment_id: string | null;
+    recipients_total?: number | null;
+    scheduled_by?: string | null;
+    send_error?: string | null;
+  };
+  queueConfigured?: boolean;
   design: unknown;
   html: string | null;
   brand: Brand;

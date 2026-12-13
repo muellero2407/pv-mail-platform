@@ -1,7 +1,16 @@
+export interface SendJob {
+  campaignId: string;
+  messageIds: string[];
+}
+
 export interface Env {
   DB: D1Database;
   /** Newsletter-Bilder (R2, EU). Optional, bis der Bucket angelegt ist. */
   IMAGES?: R2Bucket;
+  /** Versand-Queue (nur Admin-Worker). Nachrichten: { campaignId, messageIds }. */
+  SEND_QUEUE?: Queue<SendJob>;
+  /** Empfänger je Queue-Nachricht (Standard 10; Free-Tarif: ~10 ms CPU je Aufruf). */
+  SEND_BATCH_SIZE?: string;
   ASSETS: Fetcher;
 
   ENVIRONMENT: string;

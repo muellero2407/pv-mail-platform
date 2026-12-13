@@ -287,7 +287,7 @@ export interface LeadList {
   items: LeadRow[];
   total: number;
   summary: LeadSummary[];
-  webhooks: { google_ads: string; landingpage: string; form: string };
+  webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string };
 }
 
 export const leadApi = {
