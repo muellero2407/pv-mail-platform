@@ -24,7 +24,12 @@ export type SegmentField =
   | "distance"
   | "drive_time"
   | "district"
-  | "grid_operator";
+  | "grid_operator"
+  | "has_plant"
+  | "plant_storage"
+  | "eeg_end"
+  | "market_storage_rate"
+  | "market_eeg";
 
 /** any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder. */
 export type SegmentOp = "any" | "none" | "yes" | "no";
@@ -63,9 +68,25 @@ export const SEGMENT_FIELDS: Record<SegmentField, { label: string; kind: FieldKi
   distance: { label: "Im Umkreis von", kind: "options", hint: "Luftlinie von der PLZ des Kontakts zum Firmensitz (Einstellungen → Umkreis & Regionen)" },
   drive_time: { label: "Fahrzeit bis", kind: "options", hint: "Auto, vom Firmensitz zur PLZ des Kontakts (OpenRouteService; nur wenn eingerichtet)" },
   district: { label: "Landkreis / kreisfreie Stadt", kind: "options", hint: "aus der PLZ" },
+  has_plant: { label: "Hat PV-Anlage (Register)", kind: "boolean", hint: "im Kontakt zugeordnete Anlage aus dem Marktstammdatenregister" },
+  plant_storage: { label: "Hat Batteriespeicher (Register)", kind: "boolean", hint: "nur Kontakte mit zugeordneter Anlage" },
+  eeg_end: { label: "EEG-Vergütung der Anlage", kind: "options", hint: "endet am 31.12. des 20. Jahres nach Inbetriebnahme" },
+  market_storage_rate: { label: "PLZ: Speicherquote unter", kind: "options", hint: "Anteil der PV-Anlagen mit Speicher in der PLZ des Kontakts (Register)" },
+  market_eeg: { label: "PLZ: Anlagen mit auslaufender EEG-Vergütung", kind: "options", hint: "bereits ausgelaufen oder in den nächsten 2 Jahren, Anzahl in der PLZ" },
   grid_operator: { label: "Netzbetreiber (Strom)", kind: "options", hint: "aus PLZ/Ort laut Marktstammdatenregister oder von Hand im Kontakt gesetzt" },
   phone_type: { label: "Telefon-Art", kind: "options", hint: "Mobil = deutsche Handynummer (wichtig für WhatsApp)" },
 };
+
+/** EEG-Ende der zugeordneten Anlage. */
+export const EEG_END_OPTIONS = ["ended", "0", "1", "2"] as const;
+export const EEG_END_LABEL: Record<(typeof EEG_END_OPTIONS)[number], string> = {
+  ended: "bereits ausgelaufen",
+  "0": "endet dieses Jahr",
+  "1": "endet nächstes Jahr",
+  "2": "endet übernächstes Jahr",
+};
+export const MARKET_STORAGE_OPTIONS = ["20", "30", "40", "50"];
+export const MARKET_EEG_OPTIONS = ["10", "25", "50", "100"];
 
 /** Umkreis-Auswahl in km. */
 export const DISTANCE_OPTIONS = ["10", "25", "50", "75", "100", "150", "200"];
@@ -93,6 +114,9 @@ export function normalizeSegment(input: unknown): SegmentDefinition {
     if (field === "distance") vals = vals.filter((x) => DISTANCE_OPTIONS.includes(x));
     if (field === "drive_time") vals = vals.filter((x) => DRIVE_TIME_OPTIONS.includes(x));
     if (field === "district") vals = vals.filter((x) => /^\d{1,8}$/.test(x));
+    if (field === "eeg_end") vals = vals.filter((x) => (EEG_END_OPTIONS as readonly string[]).includes(x));
+    if (field === "market_storage_rate") vals = vals.filter((x) => MARKET_STORAGE_OPTIONS.includes(x));
+    if (field === "market_eeg") vals = vals.filter((x) => MARKET_EEG_OPTIONS.includes(x));
     if (field === "grid_operator") vals = vals.filter((x) => /^SNB\d{6,20}$/.test(x));
     if (field === "active_within") vals = vals.filter((x) => ["30", "90", "180", "365"].includes(x));
     if (field === "score_level") vals = vals.filter((x) => x === "hot" || x === "warm" || x === "cold");

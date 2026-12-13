@@ -1,4 +1,4 @@
-import { DISTANCE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
+import { DISTANCE_OPTIONS, EEG_END_LABEL, EEG_END_OPTIONS, MARKET_EEG_OPTIONS, MARKET_STORAGE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
 import { Hono } from "hono";
 import { normalizeSegment, SEGMENT_LIMITS, type SegmentDefinition } from "@pv/shared";
 import { newId } from "../lib/ids.js";
@@ -92,6 +92,9 @@ export function segmentRoutes() {
       distance: DISTANCE_OPTIONS.map((id) => ({ id, name: `${id} km` })),
       drive_time: DRIVE_TIME_OPTIONS.map((id) => ({ id, name: `${id} Minuten` })),
       district: districts.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
+      eeg_end: EEG_END_OPTIONS.map((id) => ({ id, name: EEG_END_LABEL[id] })),
+      market_storage_rate: MARKET_STORAGE_OPTIONS.map((id) => ({ id, name: `${id} %` })),
+      market_eeg: MARKET_EEG_OPTIONS.map((id) => ({ id, name: `mindestens ${id}` })),
       grid_operator: gridOps.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
     });

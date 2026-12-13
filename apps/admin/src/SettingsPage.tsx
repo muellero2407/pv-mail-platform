@@ -9,11 +9,12 @@ import { TagsSettings } from "./TagsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { GeoSettings } from "./GeoSettings";
 import { GridSettings } from "./GridSettings";
+import { PlantsSettings } from "./PlantsSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -23,6 +24,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
   { id: "regionen", label: "Umkreis & Regionen", hint: "Firmensitz, Landkreise" },
   { id: "netzbetreiber", label: "Netzbetreiber", hint: "Netzgebiete je PLZ, Ansprechpartner" },
+  { id: "anlagen", label: "PV-Anlagen (Register)", hint: "Anlagen, Speicher, Marktzahlen je PLZ" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
@@ -62,6 +64,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <GeoSettings />
         ) : section === "netzbetreiber" ? (
           <GridSettings />
+        ) : section === "anlagen" ? (
+          <PlantsSettings />
         ) : section === "auswertung" ? (
           <AttributionSettings />
         ) : section === "formulare" ? (

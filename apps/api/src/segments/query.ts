@@ -85,6 +85,28 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
     }
     case "district":
       return { sql: `coalesce(c.geo_district_code, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "has_plant":
+      return { sql: neg ? `c.plant_kwp IS NULL` : `c.plant_kwp IS NOT NULL`, params: [] };
+    case "plant_storage":
+      return { sql: neg ? `coalesce(c.plant_has_storage, 0) = 0` : `c.plant_has_storage = 1`, params: [] };
+    case "eeg_end": {
+      // Endjahr = Inbetriebnahmejahr + 20; „ended“ = vor dem laufenden Jahr.
+      const end = `(CAST(substr(c.plant_commissioned, 1, 4) AS INTEGER) + 20 - CAST(strftime('%Y', 'now') AS INTEGER))`;
+      const parts = v.map((x) => (x === "ended" ? `${end} < 0` : `${end} = ?`));
+      const params = v.filter((x) => x !== "ended").map(Number);
+      const any = `(c.plant_commissioned IS NOT NULL AND (${parts.join(" OR ")}))`;
+      return { sql: neg ? `NOT ${any}` : any, params };
+    }
+    case "market_storage_rate": {
+      const pct = Math.max(...v.map(Number).filter((n) => n > 0), 0);
+      const below = `EXISTS (SELECT 1 FROM mastr_postal_stats m WHERE m.plz = c.postal_code AND m.pv_units >= 10 AND m.pv_with_storage * 100.0 / m.pv_units < ?)`;
+      return { sql: neg ? `NOT ${below}` : below, params: [pct] };
+    }
+    case "market_eeg": {
+      const n = Math.min(...v.map(Number).filter((x) => x > 0));
+      const many = `EXISTS (SELECT 1 FROM mastr_postal_stats m WHERE m.plz = c.postal_code AND m.pv_eeg_ended + m.pv_eeg_ending >= ?)`;
+      return { sql: neg ? `NOT ${many}` : many, params: [Number.isFinite(n) ? n : 0] };
+    }
     case "grid_operator":
       return { sql: `coalesce(c.grid_operator_id, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "score_level":

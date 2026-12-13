@@ -373,3 +373,9 @@ label.scoring-check { white-space: normal; }
 .grid-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; margin: 8px 0; }
 .grid-notes label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .grid-notes label.wide { grid-column: 1 / -1; }
+
+/* PV-Anlagen (Register) */
+.plant-list li { padding: 4px 0; }
+.plant-add { flex-wrap: wrap; align-items: center; margin: 6px 0; }
+.plant-add input { max-width: 260px; }
+.eeg-soon { color: #b45309; font-weight: 600; }

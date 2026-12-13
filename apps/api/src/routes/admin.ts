@@ -19,6 +19,7 @@ import { suppressionRoutes } from "./suppressions.js";
 import { scoringRoutes } from "./scoring.js";
 import { geoRoutes } from "./geo.js";
 import { gridRoutes } from "./grid.js";
+import { mastrRoutes } from "./mastr.js";
 
 export function adminRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -46,6 +47,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/scoring", scoringRoutes());
   app.route("/geo", geoRoutes());
   app.route("/grid", gridRoutes());
+  app.route("/mastr", mastrRoutes());
   app.route("/backup", backupRoutes());
   app.route("/ads", adsRoutes(deps));
   app.route("/automations", automationRoutes(deps));
