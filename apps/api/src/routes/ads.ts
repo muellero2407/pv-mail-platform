@@ -154,7 +154,7 @@ export function adsRoutes(deps: AppDeps) {
       const live = await fetchLiveCampaign(c.env, account, campaignId, fetchFn());
       const change = planChange(live, body.action, typeof body.dailyBudget === "number" ? body.dailyBudget : undefined);
       await executeChange(c.env, account, live, change, true, fetchFn());
-      const token = await signChangeToken(c.env.UNSUBSCRIBE_SECRET, live, change);
+      const token = await signChangeToken(c.env.UNSUBSCRIBE_SECRET ?? "", live, change);
       return c.json({
         token,
         change: { action: change.action, from: amountLabel(change.action, change.from, live.currency), to: amountLabel(change.action, change.to, live.currency), warnings: change.warnings },
@@ -170,7 +170,7 @@ export function adsRoutes(deps: AppDeps) {
   app.post("/changes/apply", async (c) => {
     const body = await c.req.json<{ token?: unknown; confirm?: unknown }>().catch(() => ({}) as Record<string, unknown>);
     if (body.confirm !== true || typeof body.token !== "string") return c.json({ error: "confirm_required" }, 400);
-    const p = await verifyChangeToken(c.env.UNSUBSCRIBE_SECRET, body.token);
+    const p = await verifyChangeToken(c.env.UNSUBSCRIBE_SECRET ?? "", body.token).catch(() => null);
     if (!p) return c.json({ error: "token_invalid", message: "Die Bestätigung ist abgelaufen oder ungültig – bitte erneut prüfen." }, 400);
     const db = c.env.DB;
     const account = await db.prepare(`SELECT * FROM ad_accounts WHERE id = ?`).bind(p.acc).first<AdAccountRow>();
