@@ -271,3 +271,6 @@ a.kpi:hover { border-color: #6FC724; }
 .link-stats-bar { height: 6px; background: #eef0eb; border-radius: 3px; margin: 3px 0; }
 .link-stats-bar > div { height: 100%; background: #6fc724; border-radius: 3px; min-width: 2px; }
 .link-stats .hint a { color: inherit; }
+.interest-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.interest-list li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #eef0eb; }
+.interest-name { flex: 1; font-weight: 600; }

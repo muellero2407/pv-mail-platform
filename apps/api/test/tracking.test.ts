@@ -146,9 +146,23 @@ describe("Öffnungs- und Klickmessung", () => {
     expect(stats.stats.interests).toEqual([{ interest, contacts: 1 }]);
 
     const detail = (await (await call(`/campaigns/${camp.id}`)).json()) as { interests: string[] };
-    expect(detail.interests).toContain(interest);
+    expect(detail.interests).toContain("Wärmepumpe"); // Auswahlliste aus den Einstellungen
     const list = (await (await call(`/campaigns`)).json()) as { items: { id: string; opened: number; clicked: number; reached: number }[] };
     expect(list.items.find((i) => i.id === camp.id)).toMatchObject({ reached: 2, opened: 1, clicked: 1 });
+  });
+
+  it("verwaltet die Auswahlliste der Interessen", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const call = async (method: string, body?: unknown) =>
+      app.request(`/api/admin/interests`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, env);
+    const first = (await (await call("GET")).json()) as { items: string[]; counts: Record<string, number> };
+    expect(first.items).toContain("Photovoltaik");
+    expect((await call("PUT", { items: ["Wallbox", " wallbox "] })).status).toBe(400);
+    expect((await call("PUT", { items: "x" })).status).toBe(400);
+    const saved = (await (await call("PUT", { items: ["  Wärmepumpe ", "", "Balkonkraftwerk"] })).json()) as { items: string[] };
+    expect(saved.items).toEqual(["Wärmepumpe", "Balkonkraftwerk"]);
+    expect(((await (await call("GET")).json()) as { items: string[] }).items).toEqual(["Wärmepumpe", "Balkonkraftwerk"]);
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'interests'`).run();
   });
 
   it("liefert das Pixel auch bei ungültiger Kennung", async () => {

@@ -2,15 +2,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, type TestMailResult } from "./api";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
+import { InterestsSettings } from "./InterestsSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "formulare" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "formulare" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
+  { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
   { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
@@ -38,6 +40,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
             <p className="muted">Alle hochgeladenen Bilder. Klick auf ein Bild öffnet es groß; ✕ löscht es (Bilder in versendeten Newslettern bleiben geschützt).</p>
             <MediaLibrary inline />
           </>
+        ) : section === "interessen" ? (
+          <InterestsSettings />
         ) : section === "formulare" ? (
           <LeadsPage mode="setup" />
         ) : section === "photovate" ? (

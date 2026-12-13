@@ -461,6 +461,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                 </button>
               </div>
               <BlockSettings
+                interests={data.interests ?? []}
                 block={sel}
                 ctx={ctx}
                 disabled={!editable}
@@ -536,13 +537,6 @@ export function NewsletterEditor({ id }: { id: string }) {
         />
       )}
       {preview && compiled && <PreviewModal html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
-      {data.interests && (
-        <datalist id={INTEREST_LIST_ID}>
-          {data.interests.map((i) => (
-            <option key={i} value={i} />
-          ))}
-        </datalist>
-      )}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(null)}
@@ -834,7 +828,9 @@ function BlockSettings({
   onChange,
   onUpload,
   onLibrary,
+  interests,
 }: {
+  interests: string[];
   block: Block;
   ctx: BrandContext;
   disabled: boolean;
@@ -905,7 +901,7 @@ function BlockSettings({
           <Field label="Link beim Klick (optional)">
             <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
           </Field>
-          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} />
+          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
           <Field label={`Breite: ${b.width} %`}>
             <input type="range" min={20} max={100} step={5} value={b.width} onChange={(e) => onChange({ width: Number(e.target.value) })} disabled={disabled} />
           </Field>
@@ -923,7 +919,7 @@ function BlockSettings({
           <Field label="Link">
             <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
           </Field>
-          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} />
+          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
           <Field label="Ausrichtung">
             <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
           </Field>
@@ -968,7 +964,7 @@ function BlockSettings({
           <Field label="Link beim Klick aufs Bild (optional)">
             <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
           </Field>
-          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} />
+          <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
           <p className="hint">Auf dem Handy stehen Bild und Text untereinander.</p>
         </>
       );
@@ -983,24 +979,34 @@ function BlockSettings({
   }
 }
 
-/** Datalist-ID mit bereits vorhandenen Interessen (im Editor einmal gerendert). */
-const INTEREST_LIST_ID = "pv-interest-options";
-
-function InterestField({ value, href, onChange, disabled }: { value: string | undefined; href: string; onChange: (v: string) => void; disabled: boolean }) {
+/** Auswahl „Interesse bei Klick“ – nur Einträge aus Einstellungen → Interessen. */
+function InterestField({
+  value,
+  href,
+  onChange,
+  disabled,
+  interestChoices,
+}: {
+  value: string | undefined;
+  href: string;
+  onChange: (v: string) => void;
+  disabled: boolean;
+  interestChoices: string[];
+}) {
   if (!href.trim()) return null;
+  const current = value?.trim() ?? "";
+  const options = current && !interestChoices.includes(current) ? [...interestChoices, current] : interestChoices;
   return (
-    <Field
-      label="Interesse bei Klick (optional)"
-      hint={'Wer hier klickt, bekommt das Merkmal „Interesse: …“. Damit lassen sich später Zielgruppen bilden (Eigenes Merkmal).'}
-    >
-      <input
-        value={value ?? ""}
-        list={INTEREST_LIST_ID}
-        placeholder="z. B. Wärmepumpe"
-        maxLength={60}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-      />
+    <Field label="Interesse bei Klick (optional)" hint={'Wer hier klickt, bekommt das Merkmal „Interesse: …“ (nutzbar in Zielgruppen). Auswahl unter Einstellungen → Interessen.'}>
+      <select value={current} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+        <option value="">– kein Interesse –</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+            {interestChoices.includes(o) ? "" : " (nicht mehr in der Auswahl)"}
+          </option>
+        ))}
+      </select>
     </Field>
   );
 }

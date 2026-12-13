@@ -16,7 +16,8 @@ import {
 import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
-import { campaignStats, interestOptions } from "../tracking/stats.js";
+import { campaignStats } from "../tracking/stats.js";
+import { loadInterests } from "../tracking/interests.js";
 
 /** Größenlimits (D1-Zeilen höchstens 2 MB). */
 const MAX_HTML = 400_000;
@@ -138,7 +139,7 @@ export function campaignRoutes(deps: AppDeps) {
       projectTypes: await projectTypeOptions(c.env.DB),
       progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
       queueConfigured: !!c.env.SEND_QUEUE,
-      interests: await interestOptions(c.env.DB),
+      interests: await loadInterests(c.env.DB),
       design,
       html: found.template?.html ?? null,
       ...(await (async () => {

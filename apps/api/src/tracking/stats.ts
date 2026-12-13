@@ -1,5 +1,4 @@
 /** Auswertung je Newsletter (Phase 4d). Quoten beziehen sich auf erreichte Empfänger (verschickt, ohne Unzustellbare). */
-import { INTEREST_PREFIX } from "./links.js";
 
 export interface LinkStat {
   idx: number;
@@ -87,13 +86,4 @@ export async function campaignStats(db: D1Database, campaignId: string): Promise
     firstOpenAt: t.firstOpenAt ?? null,
     lastActivityAt: t.lastActivityAt ?? null,
   };
-}
-
-/** Bereits vorhandene Interessen (für die Auswahl im Editor). */
-export async function interestOptions(db: D1Database): Promise<string[]> {
-  const rows = await db
-    .prepare(`SELECT name FROM tags WHERE substr(name, 1, ?) = ? ORDER BY name LIMIT 200`)
-    .bind(INTEREST_PREFIX.length, INTEREST_PREFIX)
-    .all<{ name: string }>();
-  return rows.results.map((r) => r.name.slice(INTEREST_PREFIX.length));
 }
