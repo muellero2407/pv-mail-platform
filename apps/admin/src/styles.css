@@ -364,3 +364,12 @@ label.scoring-check { white-space: normal; }
 .contact-modal .msg ul.plain { font-size: inherit; margin: 4px 0 0; }
 .geo-plz { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
 .geo-plz input { width: 110px; }
+
+/* Netzbetreiber */
+.pre-wrap { white-space: pre-wrap; }
+.grid-pick { margin: 6px 0 8px; }
+.grid-pick-list { max-height: 220px; overflow: auto; margin: 6px 0 0; }
+.grid-pick-list li { padding: 3px 0; }
+.grid-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.grid-notes label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.grid-notes label.wide { grid-column: 1 / -1; }

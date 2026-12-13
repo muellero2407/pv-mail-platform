@@ -333,6 +333,12 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     return (m?.[1] as "hot" | "warm" | undefined) ?? "";
   });
   const [stage, setStage] = useState("");
+  // #/kontakte?grid=SNB… (von Einstellungen → Netzbetreiber)
+  const [grid, setGrid] = useState(() => /[?&]grid=(SNB\d+)/.exec(window.location.hash)?.[1] ?? "");
+  const [gridName] = useState(() => {
+    const m = /[?&]gridName=([^&]+)/.exec(window.location.hash);
+    return m ? decodeURIComponent(m[1]!) : "";
+  });
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -344,7 +350,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     async (offset = 0) => {
       setLoading(true);
       try {
-        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level, stage });
+        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level, stage, grid });
         setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
         setError(null);
@@ -354,7 +360,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
         setLoading(false);
       }
     },
-    [q, status, scope, level, stage],
+    [q, status, scope, level, stage, grid],
   );
 
   async function remove(c: CrmContactRow) {
@@ -414,6 +420,11 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
             </option>
           ))}
         </select>
+        {grid && (
+          <button type="button" className="secondary small" onClick={() => setGrid("")} title="Filter aufheben">
+            Netzbetreiber: {gridName || grid} ✕
+          </button>
+        )}
       </div>
       {error && <p className="msg error">Fehler: {error}</p>}
       {notice && <p className="msg ok">{notice}</p>}

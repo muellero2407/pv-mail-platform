@@ -46,7 +46,7 @@ export function segmentRoutes() {
   /** Auswahllisten für den Regel-Baukasten. */
   app.get("/options", async (c) => {
     const db = c.env.DB;
-    const [lookups, tags, sources, leadSources, districts] = await Promise.all([
+    const [lookups, tags, sources, leadSources, districts, gridOps] = await Promise.all([
       db.prepare(`SELECT kind, external_id AS id, name FROM crm_lookups WHERE system = 'photovate' ORDER BY name COLLATE NOCASE`).all<{
         kind: string;
         id: string;
@@ -59,6 +59,13 @@ export function segmentRoutes() {
         .prepare(
           `SELECT geo_district_code AS id, geo_district AS name, COUNT(*) AS n FROM contacts
            WHERE geo_district_code IS NOT NULL GROUP BY geo_district_code ORDER BY n DESC, name LIMIT 200`,
+        )
+        .all<{ id: string; name: string; n: number }>(),
+      db
+        .prepare(
+          `SELECT c.grid_operator_id AS id, coalesce(g.name, c.grid_operator_id) AS name, COUNT(*) AS n FROM contacts c
+           LEFT JOIN grid_operators g ON g.mastr_id = c.grid_operator_id
+           WHERE c.grid_operator_id IS NOT NULL GROUP BY c.grid_operator_id ORDER BY n DESC, name LIMIT 200`,
         )
         .all<{ id: string; name: string; n: number }>(),
     ]);
@@ -85,6 +92,7 @@ export function segmentRoutes() {
       distance: DISTANCE_OPTIONS.map((id) => ({ id, name: `${id} km` })),
       drive_time: DRIVE_TIME_OPTIONS.map((id) => ({ id, name: `${id} Minuten` })),
       district: districts.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
+      grid_operator: gridOps.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
     });
   });

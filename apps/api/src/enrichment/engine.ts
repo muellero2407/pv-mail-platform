@@ -29,6 +29,7 @@ import { normalizePhone } from "../leads/landingpage.js";
 import { loadAttributionSettings } from "../tracking/attribution.js";
 import { loadInterests } from "../tracking/interests.js";
 import { interestTagName } from "../tracking/links.js";
+import { chooseGridOperator, loadPostalGrid } from "./grid.js";
 import { runRoutingStep, type FetchLike } from "./routing.js";
 
 const CURSOR_KEY = "enrichment_cursor";
@@ -144,6 +145,8 @@ interface ContactRow {
   created_at: string;
   updated_at: string;
   country: string | null;
+  grid_operator_id: string | null;
+  grid_operator_manual: number;
 }
 
 interface LeadRow {
@@ -171,7 +174,7 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
     const ph = part.map(() => "?").join(", ");
     const [contacts, leads, deals, activity] = await db.batch([
       db
-        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at, country FROM contacts WHERE id IN (${ph})`)
+        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at, country, grid_operator_id, grid_operator_manual FROM contacts WHERE id IN (${ph})`)
         .bind(...part),
       db
         .prepare(
@@ -219,9 +222,16 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
       for (const x of r.results) routes.set(x.plz, x);
     }
 
+    const grid = await loadPostalGrid(db, plzs);
+
     const stmts: D1PreparedStatement[] = [];
     for (const c of contacts!.results as ContactRow[]) {
-      const g = geo.get(germanPostalCode(c.postal_code, c.country) ?? "");
+      const plz = germanPostalCode(c.postal_code, c.country);
+      const g = geo.get(plz ?? "");
+      // Netzbetreiber: Handzuordnung bleibt, sonst aus PLZ (+ Ort bei gemischten PLZ).
+      const gridChoice = c.grid_operator_manual ? null : chooseGridOperator(grid.get(plz ?? "") ?? [], c.city);
+      const gridId = c.grid_operator_manual ? c.grid_operator_id : (gridChoice?.id ?? null);
+      const gridShare = c.grid_operator_manual ? null : (gridChoice?.share ?? null);
       const km = g && origin ? Math.round(distanceKm(origin.lat, origin.lon, g.lat, g.lon) * 10) / 10 : null;
       const route = g ? routes.get(g.plz) : undefined;
       const ls = leadsBy.get(c.id) ?? [];
@@ -273,9 +283,10 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
         db
           .prepare(
             `UPDATE contacts SET lifecycle_stage = ?, first_channel = ?, first_seen_at = ?, last_activity_at = ?, email_type = ?, phone_type = ?,
-               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ?, drive_km = ?, drive_min = ? WHERE id = ?`,
+               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ?, drive_km = ?, drive_min = ?,
+               grid_operator_id = ?, grid_operator_share = ? WHERE id = ?`,
           )
-          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, route?.drive_km ?? null, route?.drive_min ?? null, c.id),
+          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, route?.drive_km ?? null, route?.drive_min ?? null, gridId, gridShare, c.id),
       );
     }
     if (stmts.length) await db.batch(stmts);

@@ -8,11 +8,12 @@ import { InterestsSettings } from "./InterestsSettings";
 import { TagsSettings } from "./TagsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { GeoSettings } from "./GeoSettings";
+import { GridSettings } from "./GridSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "regionen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -21,6 +22,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
   { id: "regionen", label: "Umkreis & Regionen", hint: "Firmensitz, Landkreise" },
+  { id: "netzbetreiber", label: "Netzbetreiber", hint: "Netzgebiete je PLZ, Ansprechpartner" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
@@ -58,6 +60,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <ScoringSettings />
         ) : section === "regionen" ? (
           <GeoSettings />
+        ) : section === "netzbetreiber" ? (
+          <GridSettings />
         ) : section === "auswertung" ? (
           <AttributionSettings />
         ) : section === "formulare" ? (

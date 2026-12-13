@@ -85,6 +85,8 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
     }
     case "district":
       return { sql: `coalesce(c.geo_district_code, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "grid_operator":
+      return { sql: `coalesce(c.grid_operator_id, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "score_level":
       return { sql: `coalesce(c.score_level, 'cold') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
   }

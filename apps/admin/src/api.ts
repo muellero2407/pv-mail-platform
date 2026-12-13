@@ -131,6 +131,28 @@ export interface SyncStepResult {
   status: string | null;
 }
 
+export interface GridOperator {
+  mastr_id: string;
+  name: string;
+  street: string | null;
+  postal_code: string | null;
+  city: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  portal_url: string | null;
+  active: number;
+  notes: { contact_name: string | null; email: string | null; phone: string | null; portal_url: string | null; notes: string | null } | null;
+}
+
+export interface ContactGrid {
+  operator: GridOperator | null;
+  share: number | null;
+  manual: boolean;
+  byPlace: boolean;
+  inPostalCode: { mastr_id: string; name: string; share: number; units: number }[];
+}
+
 export interface ContactDetail {
   contact: {
     id: string;
@@ -167,6 +189,7 @@ export interface ContactDetail {
   };
   enrichment?: { emailTypo?: string; leadCount?: number; suggestions?: { field: string; value: string; at: string }[] };
   scoring?: { enabled: boolean; windowDays: number; warm: number; hot: number; breakdown: { rule: string; count: number; points: number; last: string }[] };
+  grid?: ContactGrid;
   crmTags: string[];
   tags: string[];
   suppression: { reason: string; created_at: string } | null;
@@ -203,8 +226,9 @@ export const crmApi = {
   startSync: (kind: "full" | "incremental") =>
     request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
   step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
-  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string; stage?: string }) => {
+  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string; stage?: string; grid?: string }) => {
     const qs = new URLSearchParams();
+    if (params.grid) qs.set("grid", params.grid);
     if (params.stage) qs.set("stage", params.stage);
     if (params.level) {
       qs.set("level", params.level);

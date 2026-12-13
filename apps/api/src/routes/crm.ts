@@ -1,5 +1,7 @@
 import { LIFECYCLE_STAGES } from "@pv/shared";
 import { Hono } from "hono";
+import { contactGridInfo } from "../enrichment/grid.js";
+import { germanPostalCode } from "../enrichment/engine.js";
 import { loadScoringSettings, scoreBreakdown } from "../scoring/engine.js";
 import { createPhotovateAdapter } from "../crm/photovate.js";
 import { createPhotovateSync, photovateConfigured } from "../crm/run.js";
@@ -169,6 +171,12 @@ export function crmRoutes(deps: AppDeps) {
     const level = c.req.query("level") ?? "";
     if (level === "hot") where.push("score_level = 'hot'");
     else if (level === "warm") where.push("score_level IN ('hot', 'warm')");
+    const grid = c.req.query("grid") ?? "";
+    if (grid) {
+      if (!/^SNB\d{6,20}$/.test(grid)) return c.json({ error: "invalid_grid_operator" }, 400);
+      where.push("grid_operator_id = ?");
+      binds.push(grid);
+    }
     const stage = c.req.query("stage") ?? "";
     if (stage) {
       if (!(LIFECYCLE_STAGES as readonly string[]).includes(stage)) return c.json({ error: "invalid_stage" }, 400);
@@ -205,7 +213,7 @@ export function crmRoutes(deps: AppDeps) {
                 attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at,
                 score, score_level, score_hot_at, score_updated_at,
                 lifecycle_stage, first_channel, first_seen_at, last_activity_at, email_type, phone_type, enrichment, enriched_at,
-                geo_district, geo_state, distance_km, drive_km, drive_min
+                geo_district, geo_state, distance_km, drive_km, drive_min, grid_operator_id, grid_operator_share, grid_operator_manual
          FROM contacts WHERE id = ?`,
       )
       .bind(id)
@@ -265,7 +273,15 @@ export function crmRoutes(deps: AppDeps) {
     }
     const scoring = await loadScoringSettings(db);
     const breakdown = await scoreBreakdown(db, id, scoring);
+    const grid = await contactGridInfo(db, {
+      grid_operator_id: (contact.grid_operator_id as string | null) ?? null,
+      grid_operator_share: (contact.grid_operator_share as number | null) ?? null,
+      grid_operator_manual: Number(contact.grid_operator_manual ?? 0),
+      plz: germanPostalCode(contact.postal_code as string | null, contact.country as string | null),
+      city: (contact.city as string | null) ?? null,
+    });
     return c.json({
+      grid,
       enrichment,
       scoring: { enabled: scoring.enabled, windowDays: scoring.windowDays, warm: scoring.warm, hot: scoring.hot, breakdown },
       contact: rest,

@@ -23,7 +23,8 @@ export type SegmentField =
   | "phone_type"
   | "distance"
   | "drive_time"
-  | "district";
+  | "district"
+  | "grid_operator";
 
 /** any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder. */
 export type SegmentOp = "any" | "none" | "yes" | "no";
@@ -62,6 +63,7 @@ export const SEGMENT_FIELDS: Record<SegmentField, { label: string; kind: FieldKi
   distance: { label: "Im Umkreis von", kind: "options", hint: "Luftlinie von der PLZ des Kontakts zum Firmensitz (Einstellungen → Umkreis & Regionen)" },
   drive_time: { label: "Fahrzeit bis", kind: "options", hint: "Auto, vom Firmensitz zur PLZ des Kontakts (OpenRouteService; nur wenn eingerichtet)" },
   district: { label: "Landkreis / kreisfreie Stadt", kind: "options", hint: "aus der PLZ" },
+  grid_operator: { label: "Netzbetreiber (Strom)", kind: "options", hint: "aus PLZ/Ort laut Marktstammdatenregister oder von Hand im Kontakt gesetzt" },
   phone_type: { label: "Telefon-Art", kind: "options", hint: "Mobil = deutsche Handynummer (wichtig für WhatsApp)" },
 };
 
@@ -91,6 +93,7 @@ export function normalizeSegment(input: unknown): SegmentDefinition {
     if (field === "distance") vals = vals.filter((x) => DISTANCE_OPTIONS.includes(x));
     if (field === "drive_time") vals = vals.filter((x) => DRIVE_TIME_OPTIONS.includes(x));
     if (field === "district") vals = vals.filter((x) => /^\d{1,8}$/.test(x));
+    if (field === "grid_operator") vals = vals.filter((x) => /^SNB\d{6,20}$/.test(x));
     if (field === "active_within") vals = vals.filter((x) => ["30", "90", "180", "365"].includes(x));
     if (field === "score_level") vals = vals.filter((x) => x === "hot" || x === "warm" || x === "cold");
     vals = [...new Set(vals.map((x) => x.slice(0, 100)))].slice(0, SEGMENT_LIMITS.values);
