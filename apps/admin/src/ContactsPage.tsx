@@ -185,6 +185,11 @@ function ContactModal({ id, onClose }: { id: string; onClose: () => void }) {
                         <td>{m.campaign_name ?? m.subject ?? "–"}</td>
                         <td>
                           <span className={`badge ${st[1]}`}>{st[0]}</span>
+                          {m.clicked_at ? (
+                            <span className="badge ok" style={{ marginLeft: 4 }} title={`Geklickt ${fmt(m.clicked_at)}`}>geklickt</span>
+                          ) : m.opened_at ? (
+                            <span className="badge neutral" style={{ marginLeft: 4 }} title={`Geöffnet ${fmt(m.opened_at)}`}>geöffnet</span>
+                          ) : null}
                         </td>
                       </tr>
                     );

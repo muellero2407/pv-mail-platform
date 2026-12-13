@@ -1,3 +1,4 @@
+import { pct } from "./newsletter/Stats";
 import { fmtBerlin } from "./newsletter/Sending";
 import { useCallback, useEffect, useState } from "react";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
@@ -179,7 +180,9 @@ function NewsletterList() {
                   <th>Empfänger</th>
                   <th>Projektart</th>
                   <th>Status</th>
-                  <th>Geändert</th>
+                  {tab === "sent" && <th title="Anteil der erreichten Empfänger">Geöffnet</th>}
+                  {tab === "sent" && <th title="Anteil der erreichten Empfänger">Geklickt</th>}
+                  <th>{tab === "sent" ? "Versendet" : "Geändert"}</th>
                   <th />
                 </tr>
               </thead>
@@ -198,7 +201,9 @@ function NewsletterList() {
                       <span className={`badge ${i.status === "sent" ? "ok" : "neutral"}`}>{STATUS_LABEL[i.status] ?? i.status}</span>
                       {i.status === "scheduled" && i.scheduled_at && <div className="small muted">{fmtBerlin(i.scheduled_at)}</div>}
                     </td>
-                    <td className="small nowrap">{fmt(i.updated_at)}</td>
+                    {tab === "sent" && <td className="small nowrap">{rate(i.opened, i.reached)}</td>}
+                    {tab === "sent" && <td className="small nowrap">{rate(i.clicked, i.reached)}</td>}
+                    <td className="small nowrap">{fmt(tab === "sent" ? (i.finished_at ?? i.updated_at) : i.updated_at)}</td>
                     <td className="nowrap">
                       <button type="button" className="secondary small-button" onClick={() => void duplicate(i.id)} disabled={busy}>
                         Duplizieren
@@ -216,6 +221,15 @@ function NewsletterList() {
           </div>
         )}
       </section>
+    </>
+  );
+}
+
+function rate(n: number | undefined, of: number | undefined) {
+  if (!of) return <span className="muted">–</span>;
+  return (
+    <>
+      <strong>{pct(n ?? 0, of)}</strong> <span className="muted">({n ?? 0})</span>
     </>
   );
 }

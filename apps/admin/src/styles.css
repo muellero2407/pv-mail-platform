@@ -253,3 +253,21 @@ a.kpi:hover { border-color: #6FC724; }
 .nav-badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: #b91c1c; color: #fff; font-size: .72rem; font-weight: 700; line-height: 18px; text-align: center; vertical-align: 1px; }
 .tabs .count { color: #8a93a3; font-weight: 400; margin-left: 4px; font-size: .85rem; }
 .nl-search { flex: none !important; width: 240px; min-width: 0 !important; padding: 6px 10px; font-size: .9rem; }
+
+/* Newsletter-Statistik (Phase 4d) */
+.nl-stats { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.nl-stats h4 { margin: 14px 0 6px; font-size: 0.95rem; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.stat { background: #f6f8f4; border-radius: 8px; padding: 8px 10px; }
+.stat.warn { background: #fff7ed; }
+.stat-value { font-size: 1.3rem; font-weight: 700; line-height: 1.2; }
+.stat-label { font-size: 0.8rem; color: #555; }
+.stat-sub { font-size: 0.8rem; color: #3f7d12; font-weight: 600; }
+.stat.warn .stat-sub { color: #b45309; }
+.link-stats { list-style: none; margin: 0; padding: 0; }
+.link-stats li { margin-bottom: 10px; }
+.link-stats-head { display: flex; gap: 8px; align-items: baseline; }
+.link-stats-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.link-stats-bar { height: 6px; background: #eef0eb; border-radius: 3px; margin: 3px 0; }
+.link-stats-bar > div { height: 100%; background: #6fc724; border-radius: 3px; min-width: 2px; }
+.link-stats .hint a { color: inherit; }

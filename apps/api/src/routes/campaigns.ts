@@ -16,6 +16,7 @@ import {
 import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
+import { campaignStats, interestOptions } from "../tracking/stats.js";
 
 /** Größenlimits (D1-Zeilen höchstens 2 MB). */
 const MAX_HTML = 400_000;
@@ -95,7 +96,10 @@ export function campaignRoutes(deps: AppDeps) {
     const rows = await c.env.DB.prepare(
       `SELECT c.id, c.name, c.subject, c.status, c.scheduled_at, c.started_at, c.finished_at, c.created_at, c.updated_at,
               c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name, c.brand_id, c.project_types,
-              (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign') AS messages
+              (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign') AS messages,
+              (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('sent','delivered','complained')) AS reached,
+              (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.opened_at IS NOT NULL) AS opened,
+              (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.clicked_at IS NOT NULL) AS clicked
        FROM campaigns c WHERE c.channel = 'email' ORDER BY c.updated_at DESC LIMIT 500`,
     ).all<Record<string, unknown> & { project_types: string }>();
     return c.json({
@@ -134,6 +138,7 @@ export function campaignRoutes(deps: AppDeps) {
       projectTypes: await projectTypeOptions(c.env.DB),
       progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
       queueConfigured: !!c.env.SEND_QUEUE,
+      interests: await interestOptions(c.env.DB),
       design,
       html: found.template?.html ?? null,
       ...(await (async () => {
@@ -417,6 +422,12 @@ export function campaignRoutes(deps: AppDeps) {
     } catch {
       return c.json({ error: "not_cancellable" }, 409);
     }
+  });
+
+  app.get("/:id/stats", async (c) => {
+    const found = await load(c.env.DB, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    return c.json({ stats: await campaignStats(c.env.DB, found.campaign.id) });
   });
 
   app.get("/:id/progress", async (c) => {

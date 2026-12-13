@@ -11,6 +11,9 @@ export interface CampaignListItem {
   finished_at: string | null;
   updated_at: string;
   messages: number;
+  reached?: number;
+  opened?: number;
+  clicked?: number;
   segment_name?: string | null;
   project_types?: string[];
 }
@@ -26,6 +29,7 @@ export interface CampaignDetail {
   };
   projectTypes?: { id: string; name: string }[];
   queueConfigured?: boolean;
+  interests?: string[];
   brandTemplate?: { id: string; name: string };
   brandTemplates?: { id: string; name: string; isDefault: boolean }[];
   design: unknown;
@@ -34,6 +38,21 @@ export interface CampaignDetail {
   builtinLogoUrl: string | null;
   companyName: string;
   imagesConfigured: boolean;
+}
+
+export interface CampaignStats {
+  reached: number;
+  bounced: number;
+  complained: number;
+  opened: number;
+  autoOpenedOnly: number;
+  clicked: number;
+  scannerOnly: number;
+  unsubscribed: number;
+  links: { idx: number; url: string; label: string | null; interest: string | null; clicks: number; uniqueClicks: number; autoClicks: number }[];
+  interests: { interest: string; contacts: number }[];
+  firstOpenAt: string | null;
+  lastActivityAt: string | null;
 }
 
 export interface TestResult {
@@ -62,6 +81,7 @@ export const newsletterApi = {
     request<{ ok: true; updated_at: string }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   duplicate: (id: string) => request<{ id: string }>(`${base}/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: "{}" }),
   remove: (id: string) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  stats: (id: string) => request<{ stats: CampaignStats }>(`${base}/${encodeURIComponent(id)}/stats`),
   test: (id: string, to: string[]) =>
     request<TestResult>(`${base}/${encodeURIComponent(id)}/test`, { method: "POST", body: JSON.stringify({ to }) }),
 };

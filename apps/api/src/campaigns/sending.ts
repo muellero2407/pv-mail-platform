@@ -18,6 +18,7 @@ import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 import { parseDefinition } from "../routes/segments.js";
 import { segmentWhere } from "../segments/query.js";
+import { extractLinks, forMessage, interestsFromDesign, prepareTrackedHtml, sameUrl, trackingToken } from "../tracking/links.js";
 
 /** Nach dieser Zeit gilt eine Reservierung als verwaist (Consumer abgebrochen). */
 const CLAIM_TIMEOUT_MS = 10 * 60_000;
@@ -47,12 +48,13 @@ interface CampaignForSend {
   scheduled_at: string | null;
   html: string | null;
   text: string | null;
+  design_json: string | null;
 }
 
 async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
   return db
     .prepare(
-      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, t.html, t.text
+      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, t.html, t.text, t.design_json
        FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.channel = 'email'`,
     )
     .bind(id)
@@ -94,6 +96,8 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
     if (!r.meta.changes) return { recipients: 0 };
   }
 
+  await registerLinks(db, c, iso);
+
   const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
   const where = segmentWhere(seg ? parseDefinition(seg.definition) : null);
   // IDs: 26 Zeichen Großbuchstaben-Hex (gültig für signierte Links, siehe lib/signed-id.ts).
@@ -121,6 +125,29 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
   await enqueue(env, campaignId, pending.results.map((r) => r.id), iso);
   await finishIfDone(db, campaignId, iso);
   return { recipients: total?.n ?? 0 };
+}
+
+/**
+ * Erfasst die Links des Newsletters für die Klickmessung (einmalig, idempotent). Die Reihenfolge entspricht
+ * der Umschreibung in prepareTrackedHtml. Interessen kommen aus den Buttons/Bildern des Editors.
+ */
+export async function registerLinks(db: D1Database, c: Pick<CampaignForSend, "id" | "html" | "design_json">, iso: string): Promise<number> {
+  if (!c.html) return 0;
+  const links = extractLinks(c.html);
+  if (!links.length) return 0;
+  const interests = interestsFromDesign(c.design_json);
+  const stmts = links.map((l) =>
+    db
+      .prepare(`INSERT OR IGNORE INTO campaign_links (campaign_id, idx, url, label, interest, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(c.id, l.idx, l.url, l.label, interests.find((x) => sameUrl(x.href, l.url))?.interest ?? null, iso),
+  );
+  for (const part of chunk(stmts, 50)) await db.batch(part);
+  return links.length;
+}
+
+/** Messung nur, wenn Schlüssel und öffentliche Adresse vorhanden sind (sonst Versand ohne Messung). */
+function trackingEnabled(env: Env): env is Env & { UNSUBSCRIBE_SECRET: string } {
+  return !!env.UNSUBSCRIBE_SECRET && env.UNSUBSCRIBE_SECRET.length >= 32 && /^https:\/\//.test(env.PUBLIC_BASE_URL ?? "") && env.TRACKING !== "off";
 }
 
 /** Setzt den Newsletter auf „versendet“, sobald keine Nachricht mehr wartet. */
@@ -152,6 +179,9 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
   if (!c || c.status !== "sending" || !c.html || !c.text) return { action: "ack" };
 
   const service = new SendService(env, provider ?? createMailProvider(env));
+  const tracked = trackingEnabled(env);
+  // Links und Pixel einmal je Päckchen umschreiben; je Mail wird nur noch die signierte Kennung eingesetzt.
+  const preparedHtml = tracked ? prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL) : c.html;
   const rows = await db
     .prepare(
       `SELECT m.id, m.contact_id, m.address, c.first_name, c.last_name, c.email
@@ -173,10 +203,11 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
     const person = { firstName: m.first_name, lastName: m.last_name, email: m.email ?? m.address };
     let outcome;
     try {
+      const html = tracked ? forMessage(preparedHtml, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;
       outcome = await service.sendEmail({
         to: m.email ?? m.address,
         subject: personalize(c.subject ?? "", person, "text"),
-        html: personalize(c.html, person, "html"),
+        html: personalize(html, person, "html"),
         text: personalize(c.text, person, "text"),
         kind: "campaign",
         contactId: m.contact_id,

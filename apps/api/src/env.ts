@@ -11,6 +11,8 @@ export interface Env {
   SEND_QUEUE?: Queue<SendJob>;
   /** Empfänger je Queue-Nachricht (Standard 10; Free-Tarif: ~10 ms CPU je Aufruf). */
   SEND_BATCH_SIZE?: string;
+  /** "off" schaltet Öffnungs-/Klickmessung im Newsletter-Versand ab. */
+  TRACKING?: string;
   ASSETS: Fetcher;
 
   ENVIRONMENT: string;

@@ -152,7 +152,7 @@ export interface ContactDetail {
   suppression: { reason: string; created_at: string } | null;
   consents: { action: string; method: string | null; source: string | null; occurred_at: string; evidence: string | null; textVersion: string | null }[];
   deals: { deal_number: string | null; amount: number | null; archived: number; crm_created_at: string | null; status_name: string | null; project_type: string | null }[];
-  messages: { kind: string; status: string; subject: string | null; sent_at: string | null; created_at: string; error: string | null; campaign_name: string | null }[];
+  messages: { kind: string; status: string; subject: string | null; sent_at: string | null; created_at: string; error: string | null; opened_at?: string | null; clicked_at?: string | null; campaign_name: string | null }[];
   leads: { source: string; form_name: string | null; campaign_name: string | null; campaign_id: string | null; click_id_type: string | null; is_test: number; received_at: string }[];
 }
 
@@ -164,7 +164,7 @@ export interface Overview {
     drafts: number;
     sending: number;
     scheduled: { id: string; name: string; scheduled_at: string; recipients_total: number | null }[];
-    recent: { id: string; name: string; status: string; sent_at: string | null; recipients_total: number | null; sent: number; problems: number }[];
+    recent: { id: string; name: string; status: string; sent_at: string | null; recipients_total: number | null; sent: number; problems: number; opened?: number; clicked?: number }[];
   };
   suppressions: number;
   lastSync: { status: string; finished_at: string | null; started_at: string } | null;

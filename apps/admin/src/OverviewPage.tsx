@@ -97,11 +97,16 @@ export function OverviewPage() {
                         {c.problems > 0 && ` · ${num.format(c.problems)} unzustellbar/Beschwerde (${pct(c.problems, c.recipients_total ?? c.sent)})`}
                         {c.status !== "sent" && " · läuft noch"}
                       </div>
+                      {c.sent > 0 && (
+                        <div className="small">
+                          Geöffnet <strong>{pct(c.opened ?? 0, c.sent)}</strong> · Geklickt <strong>{pct(c.clicked ?? 0, c.sent)}</strong>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="hint">Öffnungen und Klicks folgen mit der Statistik (Phase 4d).</p>
+              <p className="hint">Details zu Öffnungen, Klicks und Interessen im jeweiligen Newsletter.</p>
             </section>
           </div>
           <p className="hint" style={{ marginTop: 12 }}>

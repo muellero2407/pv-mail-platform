@@ -10,10 +10,10 @@ export type Align = "left" | "center" | "right";
 export type Block =
   | { id: string; type: "heading"; text: string; align: Align; size: "large" | "medium"; color: string | null }
   | { id: string; type: "text"; html: string; align: Align }
-  | { id: string; type: "image"; src: string; alt: string; href: string; width: number; align: Align }
-  | { id: string; type: "button"; label: string; href: string; align: Align; color: string | null }
+  | { id: string; type: "image"; src: string; alt: string; href: string; width: number; align: Align; interest?: string }
+  | { id: string; type: "button"; label: string; href: string; align: Align; color: string | null; interest?: string }
   | { id: string; type: "video"; url: string; thumb: string; title: string }
-  | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right" }
+  | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right"; interest?: string }
   | { id: string; type: "divider" }
   | { id: string; type: "spacer"; height: number };
 

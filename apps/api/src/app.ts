@@ -3,6 +3,7 @@ import { accessAuth } from "./auth/access.js";
 import { adminRoutes } from "./routes/admin.js";
 import { leadFormRoutes } from "./routes/lead-form.js";
 import { formRoutes } from "./routes/forms.js";
+import { trackRoutes } from "./routes/track.js";
 import { unsubscribeRoutes } from "./routes/unsubscribe.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import type { AppDeps, AppEnv } from "./types.js";
@@ -15,7 +16,7 @@ export function createApp(deps: AppDeps = {}) {
   app.use("*", async (c, next) => {
     if (c.env.WORKER_ROLE === "public") {
       const path = new URL(c.req.url).pathname;
-      const allowed = path === "/api/health" || path.startsWith("/u/") || path.startsWith("/f/") || path.startsWith("/webhooks/");
+      const allowed = path === "/api/health" || path.startsWith("/u/") || path.startsWith("/f/") || path.startsWith("/t/") || path.startsWith("/webhooks/");
       if (!allowed) return c.text("Not Found", 404);
     }
     return next();
@@ -33,6 +34,7 @@ export function createApp(deps: AppDeps = {}) {
   });
   app.route("/webhooks", webhookRoutes(deps));
   app.route("/u", unsubscribeRoutes());
+  app.route("/t", trackRoutes());
   app.route("/f", formRoutes(deps));
   app.route("/f", leadFormRoutes(deps));
 

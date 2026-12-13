@@ -53,7 +53,9 @@ export function overviewRoutes() {
       db.prepare(
         `SELECT c.id, c.name, c.status, coalesce(c.finished_at, c.started_at) AS sent_at, c.recipients_total,
                 (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('sent','delivered')) AS sent,
-                (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('bounced','complained')) AS problems
+                (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('bounced','complained')) AS problems,
+                (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.opened_at IS NOT NULL) AS opened,
+                (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.clicked_at IS NOT NULL) AS clicked
          FROM campaigns c WHERE c.channel = 'email' AND c.status IN ('sent','sending','paused')
          ORDER BY coalesce(c.finished_at, c.started_at) DESC LIMIT 3`,
       ),

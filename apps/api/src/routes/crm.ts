@@ -213,7 +213,7 @@ export function crmRoutes(deps: AppDeps) {
         .bind(id),
       db
         .prepare(
-          `SELECT m.kind, m.status, m.subject, m.sent_at, m.created_at, m.error, c.name AS campaign_name
+          `SELECT m.kind, m.status, m.subject, m.sent_at, m.created_at, m.error, m.opened_at, m.clicked_at, c.name AS campaign_name
            FROM messages m LEFT JOIN campaigns c ON c.id = m.campaign_id
            WHERE m.contact_id = ? ORDER BY m.created_at DESC LIMIT 20`,
         )
