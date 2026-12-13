@@ -1,10 +1,49 @@
-import { ContactsCard } from "./PhotovatePage";
+import { useCallback, useEffect, useState } from "react";
+import { crmApi, type ContactDetail } from "./api";
+import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
 export type ContactsTab = "alle" | "sperrliste";
 
+const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
+const fmt = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
+const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+
+const CONSENT_ACTION: Record<string, string> = { requested: "Anmeldung angefragt", confirmed: "Einwilligung bestätigt", revoked: "Einwilligung widerrufen" };
+const CONSENT_METHOD: Record<string, string> = {
+  form: "Formular",
+  doi_link: "Bestätigungslink",
+  import: "Import",
+  admin: "durch das Team",
+  one_click: "Ein-Klick-Abmeldung",
+  unsubscribe_link: "Abmeldelink",
+};
+const SOURCE: Record<string, string> = {
+  photovate: "Photovate",
+  hubspot: "HubSpot-Import",
+  landingpage: "Website-Formular",
+  website: "Website",
+  newsletter_form: "Newsletter-Formular",
+  google_ads: "Google Ads",
+  meta_ads: "Meta Lead Ads",
+  manual: "von Hand",
+};
+const MESSAGE_KIND: Record<string, string> = { campaign: "Newsletter", automation: "Automation", transactional: "System-Mail", test: "Testmail" };
+const MESSAGE_STATUS: Record<string, [string, string]> = {
+  queued: ["wartet", "neutral"],
+  sent: ["versendet", "ok"],
+  delivered: ["zugestellt", "ok"],
+  suppressed: ["nicht gesendet (Sperre)", "warn"],
+  bounced: ["unzustellbar", "error"],
+  complained: ["Beschwerde", "error"],
+  failed: ["Fehler", "error"],
+};
+const SUPPRESSION: Record<string, string> = { hard_bounce: "unzustellbar", complaint: "Beschwerde", unsubscribe: "abgemeldet", manual: "von Hand gesperrt" };
+
 /** Kontakte (alle, auch „nur bei uns“) und Sperrliste unter einem Menüpunkt. */
 export function ContactsPage({ tab }: { tab: ContactsTab }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const close = useCallback(() => setOpen(null), []);
   return (
     <>
       <div className="tabs" role="tablist">
@@ -20,9 +59,161 @@ export function ContactsPage({ tab }: { tab: ContactsTab }) {
       ) : (
         <>
           <h1>Kontakte</h1>
-          <ContactsCard refreshKey="" />
+          <p className="muted">Klick auf einen Namen zeigt Einwilligungen, Projekte, empfangene Mails und Anfragen.</p>
+          <ContactsCard refreshKey="" onOpen={setOpen} />
         </>
       )}
+      {open && <ContactModal id={open} onClose={close} />}
     </>
+  );
+}
+
+function ContactModal({ id, onClose }: { id: string; onClose: () => void }) {
+  const [data, setData] = useState<ContactDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    crmApi
+      .contact(id)
+      .then(setData)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [id, onClose]);
+
+  const c = data?.contact;
+  const name = c ? [c.first_name, c.last_name].filter(Boolean).join(" ") || c.company || c.email || "Kontakt" : "Kontakt";
+
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box contact-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={name}>
+        <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
+          <h2 style={{ margin: 0, flex: 1 }}>{name}</h2>
+          <button type="button" className="secondary" onClick={onClose}>
+            Schließen
+          </button>
+        </div>
+        {error && <p className="msg error">{error}</p>}
+        {!data || !c ? (
+          !error && <p>Lade …</p>
+        ) : (
+          <>
+            <div className="contact-head">
+              <span className={`badge ${c.status === "subscribed" ? "ok" : c.status === "bounced" || c.status === "complained" ? "error" : "neutral"}`}>
+                {CONTACT_STATUS[c.status] ?? c.status}
+              </span>
+              {data.suppression && <span className="badge error">Sperrliste: {SUPPRESSION[data.suppression.reason] ?? data.suppression.reason}</span>}
+              <span className="badge neutral">{c.photovate_id ? (c.crm_deleted_at ? "in Photovate gelöscht" : c.crm_archived ? "in Photovate archiviert" : "aus Photovate") : "nur bei uns"}</span>
+              {c.crm_newsletter_flag === 1 && <span className="badge neutral" title="ersetzt keine nachgewiesene Einwilligung">Haken „Newsletter“ in Photovate</span>}
+            </div>
+            <div className="contact-grid">
+              <dl>
+                <dt>E-Mail</dt>
+                <dd>{c.email ?? "–"}</dd>
+                <dt>Telefon</dt>
+                <dd>{c.phone ?? "–"}</dd>
+                {c.company && (c.first_name || c.last_name) && (
+                  <>
+                    <dt>Firma</dt>
+                    <dd>{c.company}</dd>
+                  </>
+                )}
+                <dt>Anschrift</dt>
+                <dd>{[c.street, [c.postal_code, c.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "–"}</dd>
+              </dl>
+              <dl>
+                <dt>Herkunft</dt>
+                <dd>{SOURCE[c.source ?? ""] ?? c.source ?? "–"}</dd>
+                <dt>Angelegt</dt>
+                <dd>{fmt(c.created_at)}</dd>
+                <dt>Merkmale</dt>
+                <dd>{[...data.crmTags, ...data.tags].join(", ") || "–"}</dd>
+              </dl>
+            </div>
+
+            <h3 className="contact-section">Einwilligung (Newsletter)</h3>
+            {data.consents.length === 0 ? (
+              <p className="small muted">Keine Einträge – ohne Einwilligung bekommt der Kontakt keine Newsletter.</p>
+            ) : (
+              <ul className="timeline">
+                {data.consents.map((x, i) => (
+                  <li key={i}>
+                    <span className="small muted">{fmt(x.occurred_at)}</span> {CONSENT_ACTION[x.action] ?? x.action}
+                    <span className="small muted">
+                      {" "}
+                      · {CONSENT_METHOD[x.method ?? ""] ?? x.method ?? "–"}
+                      {x.source ? ` · ${SOURCE[x.source] ?? x.source}` : ""}
+                      {x.evidence === "external" ? " · Nachweis außerhalb von HubSpot" : ""}
+                      {x.textVersion ? ` · Einwilligungstext ${x.textVersion}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {data.deals.length > 0 && (
+              <>
+                <h3 className="contact-section">Projekte (Photovate)</h3>
+                <table className="compact">
+                  <tbody>
+                    {data.deals.map((d, i) => (
+                      <tr key={i}>
+                        <td>{d.project_type ?? "Projekt"}</td>
+                        <td>{d.status_name ?? "–"}</td>
+                        <td className="small muted">{d.deal_number ?? ""}</td>
+                        <td className="small">{d.amount ? money.format(d.amount) : ""}</td>
+                        <td className="small muted">{fmt(d.crm_created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            <h3 className="contact-section">E-Mails</h3>
+            {data.messages.length === 0 ? (
+              <p className="small muted">Noch keine E-Mails an diesen Kontakt.</p>
+            ) : (
+              <table className="compact">
+                <tbody>
+                  {data.messages.map((m, i) => {
+                    const st = MESSAGE_STATUS[m.status] ?? [m.status, "neutral"];
+                    return (
+                      <tr key={i}>
+                        <td className="small muted nowrap">{fmt(m.sent_at ?? m.created_at)}</td>
+                        <td className="small">{MESSAGE_KIND[m.kind] ?? m.kind}</td>
+                        <td>{m.campaign_name ?? m.subject ?? "–"}</td>
+                        <td>
+                          <span className={`badge ${st[1]}`}>{st[0]}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+
+            {data.leads.length > 0 && (
+              <>
+                <h3 className="contact-section">Anfragen</h3>
+                <ul className="timeline">
+                  {data.leads.map((l, i) => (
+                    <li key={i}>
+                      <span className="small muted">{fmt(l.received_at)}</span> {SOURCE[l.source] ?? l.source}
+                      <span className="small muted">
+                        {l.form_name ? ` · ${l.form_name}` : ""}
+                        {l.campaign_name || l.campaign_id ? ` · Kampagne ${l.campaign_name ?? l.campaign_id}` : ""}
+                        {l.click_id_type ? ` · mit ${l.click_id_type}` : ""}
+                        {l.is_test ? " · Test" : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

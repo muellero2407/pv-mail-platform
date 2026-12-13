@@ -228,3 +228,28 @@ a.card.tile:hover { border-color: #6FC724; }
 a.card.tile p { margin-bottom: 0; }
 @media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .settings-nav { position: static; } }
 label.check-inline input, .row.wrap label.check-inline input { flex: none; min-width: 0; width: auto; }
+/* Kontakte: Detailfenster */
+button.linklike { background: none; border: 0; padding: 0; color: #1d4ed8; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: #bfcdf5; }
+button.linklike:hover { text-decoration-color: currentColor; }
+.modal-box.contact-modal { width: min(820px, 100%); }
+.contact-head { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.contact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.contact-grid dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: .92rem; }
+.contact-grid dt { color: #5b6475; }
+.contact-grid dd { margin: 0; overflow-wrap: anywhere; }
+h3.contact-section { font-size: .95rem; margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid #eef0f4; }
+ul.timeline { list-style: none; padding: 0; margin: 0; font-size: .92rem; }
+ul.timeline li { padding: 3px 0; }
+.row.filters select { flex: none; }
+@media (max-width: 700px) { .contact-grid { grid-template-columns: 1fr; } }
+/* Übersicht */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: inherit; text-decoration: none; display: block; border: 2px solid transparent; }
+a.kpi:hover { border-color: #6FC724; }
+.kpi-value { font-size: 1.8rem; font-weight: 700; line-height: 1.1; }
+.kpi-label { color: #5b6475; font-size: .85rem; margin-top: 2px; }
+.kpi-sub { font-size: .8rem; margin-top: 6px; color: #3f7a12; }
+.kpi-sub.muted { color: #5b6475; }
+.nav-badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: #b91c1c; color: #fff; font-size: .72rem; font-weight: 700; line-height: 18px; text-align: center; vertical-align: 1px; }
+.tabs .count { color: #8a93a3; font-weight: 400; margin-left: 4px; font-size: .85rem; }
+.nl-search { flex: none !important; width: 240px; min-width: 0 !important; padding: 6px 10px; font-size: .9rem; }

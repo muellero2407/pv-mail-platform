@@ -20,8 +20,20 @@ export function NewsletterPage({ id }: { id: string | null }) {
   return id ? <NewsletterEditor id={id} /> : <NewsletterList />;
 }
 
+type ListTab = "draft" | "scheduled" | "sent";
+const TAB_OF: Record<string, ListTab> = { draft: "draft", scheduled: "scheduled", sending: "sent", paused: "sent", sent: "sent", cancelled: "sent" };
+const TABS: { id: ListTab; label: string }[] = [
+  { id: "draft", label: "Entwürfe" },
+  { id: "scheduled", label: "Geplant" },
+  { id: "sent", label: "Versendet" },
+];
+const TAB_KEY = "pv.newsletterTab";
+
 function NewsletterList() {
   const [items, setItems] = useState<CampaignListItem[] | null>(null);
+  // Reiter und Suche bleiben beim Zurückkehren aus dem Editor erhalten (nur in diesem Tab des Browsers).
+  const [tab, setTab] = useState<ListTab>(() => (sessionStorage.getItem(TAB_KEY) as ListTab | null) ?? "draft");
+  const [search, setSearch] = useState(() => sessionStorage.getItem(TAB_KEY + ".q") ?? "");
   const [projectTypes, setProjectTypes] = useState<ProjectTypeOption[]>([]);
   const [filter, setFilter] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +49,18 @@ function NewsletterList() {
       .catch((e: unknown) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
+  useEffect(() => {
+    sessionStorage.setItem(TAB_KEY, tab);
+    sessionStorage.setItem(TAB_KEY + ".q", search);
+  }, [tab, search]);
+  // „+ Neuer Newsletter“ von der Übersicht
+  useEffect(() => {
+    if (window.location.hash === "#/newsletter?neu=1") {
+      window.history.replaceState(null, "", "#/newsletter");
+      void create();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur einmal beim Öffnen
+  }, []);
 
   async function create() {
     const name = window.prompt("Name des Newsletters (nur intern sichtbar):", "Newsletter " + new Date().toLocaleDateString("de-DE", { month: "long", year: "numeric" }));
@@ -75,7 +99,18 @@ function NewsletterList() {
   }
 
   // Filter: Newsletter mit mindestens einer der gewählten Projektarten.
-  const shown = items && filter.length ? items.filter((i) => (i.project_types ?? []).some((p) => filter.includes(p))) : items;
+  const needle = search.trim().toLowerCase();
+  const matches = (i: CampaignListItem) =>
+    (!filter.length || (i.project_types ?? []).some((p) => filter.includes(p))) &&
+    (!needle || i.name.toLowerCase().includes(needle) || (i.subject ?? "").toLowerCase().includes(needle));
+  const counts = { draft: 0, scheduled: 0, sent: 0 } as Record<ListTab, number>;
+  for (const i of items ?? []) if (matches(i)) counts[TAB_OF[i.status] ?? "sent"]++;
+  const shown = items
+    ? items
+        .filter((i) => (TAB_OF[i.status] ?? "sent") === tab && matches(i))
+        // Geplante nach Termin, sonst zuletzt geändert zuerst (kommt so vom Server)
+        .sort((a, b) => (tab === "scheduled" ? (a.scheduled_at ?? "").localeCompare(b.scheduled_at ?? "") : 0))
+    : items;
 
   async function remove(item: CampaignListItem) {
     if (!window.confirm(`Entwurf „${item.name}“ wirklich löschen?`)) return;
@@ -96,12 +131,28 @@ function NewsletterList() {
             Neuer Newsletter
           </button>
           <a href="#/einstellungen/marke" className="button secondary-link">Markenvorlage (CI)</a>
-          {projectTypes.length > 0 && (
-            <div className="row" style={{ alignItems: "center", gap: 6, marginLeft: "auto" }}>
-              <span className="small muted">Filter:</span>
-              <ProjectTypePicker compact options={projectTypes} value={filter} onChange={setFilter} placeholder="Alle Projektarten" />
-            </div>
-          )}
+          <div className="row" style={{ alignItems: "center", gap: 6, marginLeft: "auto" }}>
+            <input type="search" className="nl-search" placeholder="Name oder Betreff suchen …" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Newsletter suchen" />
+            {projectTypes.length > 0 && <ProjectTypePicker compact options={projectTypes} value={filter} onChange={setFilter} placeholder="Alle Projektarten" />}
+          </div>
+        </div>
+        <div className="tabs" role="tablist">
+          {TABS.map((t) => (
+            <a
+              key={t.id}
+              href="#/newsletter"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={tab === t.id ? "active" : ""}
+              onClick={(e) => {
+                e.preventDefault();
+                setTab(t.id);
+              }}
+            >
+              {t.label}
+              <span className="count">{counts[t.id]}</span>
+            </a>
+          ))}
         </div>
         {error && <p className="msg error">{error}</p>}
         {!items ? (
@@ -109,7 +160,15 @@ function NewsletterList() {
         ) : items.length === 0 ? (
           <p className="hint">Noch keine Newsletter. Leg den ersten mit „Neuer Newsletter“ an.</p>
         ) : shown!.length === 0 ? (
-          <p className="hint">Kein Newsletter mit dieser Projektart.</p>
+          <p className="hint">
+            {needle || filter.length
+              ? "Kein Newsletter passt zu Suche bzw. Projektart."
+              : tab === "scheduled"
+                ? "Nichts geplant. Im Editor über „Versenden …“ → „Später“ einen Zeitpunkt wählen."
+                : tab === "sent"
+                  ? "Noch nichts versendet."
+                  : "Keine Entwürfe."}
+          </p>
         ) : (
           <div className="table-wrap">
             <table>

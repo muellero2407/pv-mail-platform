@@ -18,10 +18,10 @@ const STAGE_LABEL: Record<string, string> = {
   deals: "Projekte",
   finalize: "Abschluss",
 };
-const CONTACT_STATUS: Record<string, string> = {
+export const CONTACT_STATUS: Record<string, string> = {
   none: "keine Einwilligung",
-  pending: "DOI ausstehend",
-  subscribed: "angemeldet",
+  pending: "Bestätigung ausstehend",
+  subscribed: "Abonnent",
   unsubscribed: "abgemeldet",
   bounced: "unzustellbar",
   complained: "Beschwerde",
@@ -189,7 +189,7 @@ export function PhotovatePage() {
           <Stat label="davon mit E-Mail" value={s.withEmail} />
           <Stat label="Projekte" value={s.deals} />
           <Stat label="Haken „Newsletter“ in Photovate" value={s.newsletterFlag} hint="keine Einwilligung" />
-          <Stat label="angemeldet (Newsletter)" value={s.subscribed} />
+          <Stat label="Newsletter-Abonnenten" value={s.subscribed} />
           <Stat label="archiviert" value={s.archived} />
           <Stat label="in Photovate gelöscht" value={s.deleted} />
         </div>
@@ -321,8 +321,10 @@ function deleteQuestion(items: { photovate_id: string | null }[]): string {
   return `${items.length} Kontakt(e) löschen?\n\n${parts.join("\n\n")}`;
 }
 
-export function ContactsCard({ refreshKey }: { refreshKey: string }) {
+export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpen?: (id: string) => void }) {
   const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [scope, setScope] = useState<"" | "crm" | "local">("");
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -334,7 +336,7 @@ export function ContactsCard({ refreshKey }: { refreshKey: string }) {
     async (offset = 0) => {
       setLoading(true);
       try {
-        const res = await crmApi.contacts({ q: q.trim(), offset });
+        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope });
         setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
         setError(null);
@@ -344,7 +346,7 @@ export function ContactsCard({ refreshKey }: { refreshKey: string }) {
         setLoading(false);
       }
     },
-    [q],
+    [q, status, scope],
   );
 
   async function remove(c: CrmContactRow) {
@@ -378,6 +380,19 @@ export function ContactsCard({ refreshKey }: { refreshKey: string }) {
     <section className="card">
       <div className="row filters">
         <input type="search" placeholder="Name, Firma, E-Mail oder Ort suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kontakte suchen" />
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Newsletter-Status">
+          <option value="">Alle Status</option>
+          {Object.entries(CONTACT_STATUS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <select value={scope} onChange={(e) => setScope(e.target.value as "" | "crm" | "local")} aria-label="Herkunft">
+          <option value="">Photovate und nur bei uns</option>
+          <option value="crm">nur aus Photovate</option>
+          <option value="local">nur bei uns</option>
+        </select>
       </div>
       {error && <p className="msg error">Fehler: {error}</p>}
       {notice && <p className="msg ok">{notice}</p>}
@@ -401,7 +416,13 @@ export function ContactsCard({ refreshKey }: { refreshKey: string }) {
                 return (
                   <tr key={c.id}>
                     <td>
-                      {name || c.company || <span className="muted">–</span>}
+                      {onOpen ? (
+                        <button type="button" className="linklike" onClick={() => onOpen(c.id)}>
+                          {name || c.company || c.email || "–"}
+                        </button>
+                      ) : (
+                        name || c.company || <span className="muted">–</span>
+                      )}
                       {name && c.company && <div className="small muted">{c.company}</div>}
                     </td>
                     <td className="address">{c.email ?? <span className="muted">–</span>}</td>

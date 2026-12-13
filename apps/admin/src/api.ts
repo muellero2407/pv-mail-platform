@@ -128,15 +128,64 @@ export interface SyncStepResult {
   status: string | null;
 }
 
+export interface ContactDetail {
+  contact: {
+    id: string;
+    photovate_id: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    company: string | null;
+    email: string | null;
+    phone: string | null;
+    street: string | null;
+    postal_code: string | null;
+    city: string | null;
+    status: string;
+    source: string | null;
+    crm_newsletter_flag: number;
+    crm_archived: number;
+    crm_deleted_at: string | null;
+    created_at: string;
+  };
+  crmTags: string[];
+  tags: string[];
+  suppression: { reason: string; created_at: string } | null;
+  consents: { action: string; method: string | null; source: string | null; occurred_at: string; evidence: string | null; textVersion: string | null }[];
+  deals: { deal_number: string | null; amount: number | null; archived: number; crm_created_at: string | null; status_name: string | null; project_type: string | null }[];
+  messages: { kind: string; status: string; subject: string | null; sent_at: string | null; created_at: string; error: string | null; campaign_name: string | null }[];
+  leads: { source: string; form_name: string | null; campaign_name: string | null; campaign_id: string | null; click_id_type: string | null; is_test: number; received_at: string }[];
+}
+
+export interface Overview {
+  contacts: { subscribed: number; pending: number; total: number };
+  last7Days: { newSubscribers: number; unsubscribed: number; leads: number };
+  newLeads: number | null;
+  campaigns: {
+    drafts: number;
+    sending: number;
+    scheduled: { id: string; name: string; scheduled_at: string; recipients_total: number | null }[];
+    recent: { id: string; name: string; status: string; sent_at: string | null; recipients_total: number | null; sent: number; problems: number }[];
+  };
+  suppressions: number;
+  lastSync: { status: string; finished_at: string | null; started_at: string } | null;
+}
+
+export const overviewApi = {
+  get: (leadsSince?: string | null) => request<Overview>(`/api/admin/overview${leadsSince ? `?leadsSince=${encodeURIComponent(leadsSince)}` : ""}`),
+};
+
 export const crmApi = {
+  contact: (id: string) => request<ContactDetail>(`/api/admin/crm/contacts/${encodeURIComponent(id)}`),
   status: () => request<CrmStatus>("/api/admin/crm/status"),
   test: () => requestRaw<CrmTestResult>("/api/admin/crm/test", { method: "POST", body: "{}" }),
   startSync: (kind: "full" | "incremental") =>
     request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
   step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
-  contacts: (params: { q?: string; offset?: number }) => {
+  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string }) => {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
+    if (params.status) qs.set("status", params.status);
+    if (params.scope) qs.set("scope", params.scope);
     if (params.offset) qs.set("offset", String(params.offset));
     return request<{ items: CrmContactRow[]; total: number }>(`/api/admin/crm/contacts?${qs}`);
   },

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, type Me } from "./api";
+import { api, ApiError, overviewApi, type Me } from "./api";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
 import { NewsletterPage } from "./NewsletterPage";
+import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
 
@@ -35,6 +36,17 @@ const settingsSectionFromHash = (): SettingsSection => {
   const id = /^#\/einstellungen\/([\w-]+)/.exec(window.location.hash)?.[1];
   return SETTINGS_SECTIONS.find((s) => s.id === id)?.id ?? "marke";
 };
+// Markierung „neue Leads“: Zeitpunkt des letzten Besuchs der Leads-Seite (nur in diesem Browser).
+const LEADS_SEEN_KEY = "pv.leadsSeenAt";
+function leadsSeenAt(): string {
+  let v = localStorage.getItem(LEADS_SEEN_KEY);
+  if (!v) {
+    v = new Date().toISOString();
+    localStorage.setItem(LEADS_SEEN_KEY, v);
+  }
+  return v;
+}
+
 const contactsTabFromHash = (): ContactsTab => (window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle");
 
 export function App() {
@@ -45,6 +57,21 @@ export function App() {
   const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
   const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
+  const [newLeads, setNewLeads] = useState(0);
+
+  // Neue Leads seit dem letzten Besuch der Leads-Seite; beim Öffnen der Seite gilt alles als gesehen.
+  useEffect(() => {
+    if (!me) return;
+    if (page === "leads") {
+      localStorage.setItem(LEADS_SEEN_KEY, new Date().toISOString());
+      setNewLeads(0);
+      return;
+    }
+    overviewApi
+      .get(leadsSeenAt())
+      .then((o) => setNewLeads(o.newLeads ?? 0))
+      .catch(() => undefined);
+  }, [page, me]);
 
   useEffect(() => {
     const onHash = () => {
@@ -88,7 +115,14 @@ export function App() {
           <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
           <a href="#/zielgruppen" className={page === "zielgruppen" ? "active" : ""}>Zielgruppen</a>
           <a href="#/kontakte" className={page === "kontakte" ? "active" : ""}>Kontakte</a>
-          <a href="#/leads" className={page === "leads" ? "active" : ""}>Leads</a>
+          <a href="#/leads" className={page === "leads" ? "active" : ""}>
+            Leads
+            {newLeads > 0 && (
+              <span className="nav-badge" title={`${newLeads} neue Anfrage(n) seit deinem letzten Besuch`}>
+                {newLeads > 99 ? "99+" : newLeads}
+              </span>
+            )}
+          </a>
         </nav>
         <span className="spacer" />
         <a href="#/einstellungen" className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
@@ -109,39 +143,9 @@ export function App() {
         ) : page === "newsletter" ? (
           <NewsletterPage id={newsletterId} />
         ) : (
-          <Overview />
+          <OverviewPage />
         )}
       </main>
-    </>
-  );
-}
-
-/** Übersicht (Schritt 1: Einstieg mit den wichtigsten Wegen; Kennzahlen folgen in Schritt 2). */
-function Overview() {
-  return (
-    <>
-      <h1>Übersicht</h1>
-      <div className="grid">
-        <a className="card tile" href="#/newsletter">
-          <h2>✉ Newsletter</h2>
-          <p className="muted">Entwürfe bearbeiten, testen, planen und versenden.</p>
-        </a>
-        <a className="card tile" href="#/zielgruppen">
-          <h2>◎ Zielgruppen</h2>
-          <p className="muted">Wer bekommt was – z. B. nach PLZ, Projektart oder Photovate-Tag.</p>
-        </a>
-        <a className="card tile" href="#/kontakte">
-          <h2>👤 Kontakte</h2>
-          <p className="muted">Alle Kontakte mit Newsletter-Status, dazu die Sperrliste.</p>
-        </a>
-        <a className="card tile" href="#/leads">
-          <h2>📥 Leads</h2>
-          <p className="muted">Anfragen von der Website und aus Anzeigen.</p>
-        </a>
-      </div>
-      <p className="hint" style={{ marginTop: 16 }}>
-        Einrichtung (Markenvorlagen, Mediathek, Formulare, Photovate, Importe, System) unter <a href="#/einstellungen">⚙ Einstellungen</a>.
-      </p>
     </>
   );
 }

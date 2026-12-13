@@ -9,6 +9,7 @@ import { segmentRoutes } from "./segments.js";
 import { crmRoutes } from "./crm.js";
 import { importRoutes } from "./import.js";
 import { leadRoutes } from "./leads.js";
+import { overviewRoutes } from "./overview.js";
 import { suppressionRoutes } from "./suppressions.js";
 
 export function adminRoutes(deps: AppDeps) {
@@ -31,6 +32,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/crm", crmRoutes(deps));
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
+  app.route("/overview", overviewRoutes());
   app.route("/campaigns", campaignRoutes(deps));
   app.route("/segments", segmentRoutes());
   app.route("/brand", brandRoutes());

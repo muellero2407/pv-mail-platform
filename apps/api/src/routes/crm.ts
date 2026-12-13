@@ -37,6 +37,8 @@ interface SyncLogRow {
  * „Jetzt abgleichen“ startet einen Lauf; die geöffnete Seite ruft danach regelmäßig /sync/step auf
  * und treibt den Lauf so auch ohne Cron voran (eine Etappe je Aufruf wegen der CPU-Grenze).
  */
+const CONTACT_STATUSES = new Set(["none", "pending", "subscribed", "unsubscribed", "bounced", "complained"]);
+
 export function crmRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
 
@@ -153,6 +155,15 @@ export function crmRoutes(deps: AppDeps) {
       );
       binds.push(q, q, q, q);
     }
+    const status = c.req.query("status") ?? "";
+    if (status) {
+      if (!CONTACT_STATUSES.has(status)) return c.json({ error: "invalid_status" }, 400);
+      where.push("status = ?");
+      binds.push(status);
+    }
+    const scope = c.req.query("scope") ?? "";
+    if (scope === "crm") where.push("photovate_id IS NOT NULL");
+    else if (scope === "local") where.push("photovate_id IS NULL");
     const whereSql = `WHERE ${where.join(" AND ")}`;
 
     const [rows, total] = await Promise.all([
@@ -170,6 +181,79 @@ export function crmRoutes(deps: AppDeps) {
         .first<{ n: number }>(),
     ]);
     return c.json({ items: rows.results, total: total?.n ?? 0, limit, offset });
+  });
+
+  /** Ein Kontakt mit Verlauf: Einwilligungen, Projekte, Mails, Leads, Merkmale (nur für das Team, nichts davon nach außen). */
+  app.get("/contacts/:id", async (c) => {
+    const db = c.env.DB;
+    const id = c.req.param("id");
+    const contact = await db
+      .prepare(
+        `SELECT id, photovate_id, first_name, last_name, company, email, phone, street, postal_code, city, country, status, source,
+                attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at
+         FROM contacts WHERE id = ?`,
+      )
+      .bind(id)
+      .first<Record<string, unknown> & { email: string | null; attributes: string }>();
+    if (!contact) return c.json({ error: "not_found" }, 404);
+    const [consents, deals, messages, leads, tags, suppression] = await db.batch([
+      db
+        .prepare(
+          `SELECT action, method, source, occurred_at, details FROM consents
+           WHERE contact_id = ? AND channel = 'email' ORDER BY occurred_at DESC LIMIT 20`,
+        )
+        .bind(id),
+      db
+        .prepare(
+          `SELECT d.deal_number, d.amount, d.archived, d.crm_created_at, d.status_changed_at,
+                  (SELECT name FROM crm_lookups l WHERE l.kind = 'deal_status' AND l.external_id = d.status_id) AS status_name,
+                  (SELECT name FROM crm_lookups l WHERE l.kind = 'project_type' AND l.external_id = d.project_type_id) AS project_type
+           FROM crm_deals d WHERE d.contact_id = ? AND d.crm_deleted_at IS NULL ORDER BY coalesce(d.crm_created_at, d.created_at) DESC LIMIT 20`,
+        )
+        .bind(id),
+      db
+        .prepare(
+          `SELECT m.kind, m.status, m.subject, m.sent_at, m.created_at, m.error, c.name AS campaign_name
+           FROM messages m LEFT JOIN campaigns c ON c.id = m.campaign_id
+           WHERE m.contact_id = ? ORDER BY m.created_at DESC LIMIT 20`,
+        )
+        .bind(id),
+      db
+        .prepare(
+          `SELECT source, form_name, campaign_name, campaign_id, click_id_type, is_test, received_at FROM leads
+           WHERE contact_id = ? ORDER BY received_at DESC LIMIT 20`,
+        )
+        .bind(id),
+      db.prepare(`SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = ? ORDER BY t.name`).bind(id),
+      db.prepare(`SELECT reason, created_at FROM suppressions WHERE channel = 'email' AND address = ?`).bind(contact.email ?? ""),
+    ]);
+    let crmTags: string[] = [];
+    try {
+      const a = JSON.parse(contact.attributes) as { crm?: { tags?: unknown } };
+      if (Array.isArray(a.crm?.tags)) crmTags = a.crm.tags.filter((t): t is string => typeof t === "string");
+    } catch {
+      /* Attribute unlesbar – nicht anzeigen */
+    }
+    const { attributes: _attributes, ...rest } = contact;
+    return c.json({
+      contact: rest,
+      crmTags,
+      tags: (tags!.results as { name: string }[]).map((t) => t.name),
+      suppression: suppression!.results[0] ?? null,
+      consents: (consents!.results as { details: string | null }[]).map(({ details, ...r }) => {
+        let d: Record<string, unknown> = {};
+        try {
+          d = details ? (JSON.parse(details) as Record<string, unknown>) : {};
+        } catch {
+          d = {};
+        }
+        // Nur die für das Team lesbaren Angaben (keine IP/UA).
+        return { ...r, evidence: typeof d.evidence === "string" ? d.evidence : null, textVersion: typeof d.textVersion === "string" ? d.textVersion : null };
+      }),
+      deals: deals!.results,
+      messages: messages!.results,
+      leads: leads!.results,
+    });
   });
 
   /** Probelauf der Rückübertragung nach Photovate – liest nur, schreibt nichts. */

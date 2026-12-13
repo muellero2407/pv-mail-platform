@@ -8,8 +8,8 @@ const fmtDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "
 const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website" };
 const CONTACT_STATUS: Record<string, string> = {
   none: "keine Einwilligung",
-  pending: "DOI ausstehend",
-  subscribed: "angemeldet",
+  pending: "Bestätigung ausstehend",
+  subscribed: "Abonnent",
   unsubscribed: "abgemeldet",
   bounced: "unzustellbar",
   complained: "Beschwerde",
