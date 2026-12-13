@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Me, type TestMailResult } from "./api";
 import { BrandPage } from "./BrandPage";
+import { SegmentsPage } from "./SegmentsPage";
 import { ImportPage } from "./ImportPage";
 import { LeadsPage } from "./LeadsPage";
 import { NewsletterPage } from "./NewsletterPage";
 import { PhotovatePage } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter" | "marke";
+type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter" | "marke" | "zielgruppen";
+const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const pageFromHash = (): Page => {
   if (window.location.hash.startsWith("#/newsletter")) return "newsletter";
+  if (window.location.hash.startsWith("#/zielgruppen")) return "zielgruppen";
   switch (window.location.hash) {
     case "#/sperrliste":
       return "sperrliste";
@@ -33,11 +36,13 @@ export function App() {
   const [health, setHealth] = useState<string>("…");
   const [page, setPage] = useState<Page>(pageFromHash);
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
+  const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
 
   useEffect(() => {
     const onHash = () => {
       setPage(pageFromHash());
       setNewsletterId(newsletterIdFromHash());
+      setSegmentId(segmentIdFromHash());
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -74,6 +79,7 @@ export function App() {
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
           <a href="#/newsletter" className={page === "newsletter" || page === "marke" ? "active" : ""}>Newsletter</a>
+          <a href="#/zielgruppen" className={page === "zielgruppen" ? "active" : ""}>Zielgruppen</a>
           <a href="#/leads" className={page === "leads" ? "active" : ""}>Leads</a>
           <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
           <a href="#/import" className={page === "import" ? "active" : ""}>HubSpot-Import</a>
@@ -86,6 +92,8 @@ export function App() {
       <main className={`page ${page === "newsletter" && newsletterId ? "page-wide" : ""} ${page === "marke" ? "page-brand" : ""}`}>
         {page === "marke" ? (
           <BrandPage />
+        ) : page === "zielgruppen" ? (
+          <SegmentsPage id={segmentId} />
         ) : page === "sperrliste" ? (
           <SuppressionsPage />
         ) : page === "photovate" ? (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ApiError } from "../api";
-import { assetsApi, newsletterApi, type AssetItem, type CampaignDetail } from "./api";
+import { assetsApi, newsletterApi, segmentsApi, type AssetItem, type CampaignDetail, type SegmentListItem } from "./api";
 import {
   BLOCK_ICON,
   BLOCK_LABEL,
@@ -948,6 +948,7 @@ function NewsletterSettings({
   return (
     <>
       <h3>Newsletter</h3>
+      <Recipients campaignId={id} editable={editable} />
       <Field label="Betreff">
         <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
       </Field>
@@ -982,6 +983,57 @@ function NewsletterSettings({
       <p className="hint">Bis zu 5 Adressen, mit Komma getrennt. Betreff mit „[Test]“. Ungespeicherte Änderungen werden vorher gespeichert.</p>
       <p className="hint">Klick auf einen Baustein im Newsletter, um ihn zu bearbeiten.</p>
     </>
+  );
+}
+
+const nf = new Intl.NumberFormat("de-DE");
+
+/** Empfänger-Auswahl: alle Abonnenten oder eine Zielgruppe (wird sofort gespeichert). */
+function Recipients({ campaignId, editable }: { campaignId: string; editable: boolean }) {
+  const [segments, setSegments] = useState<{ items: SegmentListItem[]; allSubscribers: number } | null>(null);
+  const [current, setCurrent] = useState<{ segment: { id: string; name: string } | null; count: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    segmentsApi.campaignRecipients(campaignId).then(setCurrent).catch((e: unknown) => setError(errorText(e)));
+  }, [campaignId]);
+  useEffect(() => {
+    load();
+    segmentsApi.list().then(setSegments).catch((e: unknown) => setError(errorText(e)));
+  }, [load]);
+
+  async function choose(value: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await segmentsApi.setCampaignSegment(campaignId, value || null);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="nle-recipients">
+      <div className="sfield-label">Empfänger</div>
+      <select value={current?.segment?.id ?? ""} onChange={(e) => void choose(e.target.value)} disabled={!editable || busy || !segments}>
+        <option value="">Alle Abonnenten{segments ? ` (${nf.format(segments.allSubscribers)})` : ""}</option>
+        {segments?.items.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+            {s.count !== null ? ` (${nf.format(s.count)})` : ""}
+          </option>
+        ))}
+      </select>
+      {current && (
+        <div className="small" style={{ marginTop: 6 }}>
+          <strong>{nf.format(current.count)}</strong> Empfänger zurzeit · <a href={current.segment ? `#/zielgruppen/${current.segment.id}` : "#/zielgruppen"}>Zielgruppen verwalten</a>
+        </div>
+      )}
+      {error && <div className="small" style={{ color: "#b91c1c" }}>{error}</div>}
+    </div>
   );
 }
 

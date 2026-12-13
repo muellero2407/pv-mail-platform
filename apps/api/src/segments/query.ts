@@ -1,0 +1,99 @@
+/**
+ * Zielgruppen → SQL. Alle Werte werden als Parameter gebunden (keine Werte im SQL-Text).
+ * Grundbedingungen gelten IMMER: Status subscribed, E-Mail vorhanden, nicht auf der Sperrliste (E-Mail).
+ */
+import type { SegmentDefinition, SegmentRule } from "@pv/shared";
+
+/** D1 erlaubt höchstens 100 gebundene Parameter je Anweisung. */
+const MAX_PARAMS = 95;
+
+export class SegmentTooComplexError extends Error {
+  constructor() {
+    super("segment_too_complex");
+  }
+}
+
+export const RECIPIENT_BASE = `c.status = 'subscribed' AND c.email IS NOT NULL AND c.email <> ''
+  AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.channel = 'email' AND s.address = c.email)`;
+
+const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
+const DEAL = `SELECT 1 FROM crm_deals d WHERE d.contact_id = c.id AND d.crm_deleted_at IS NULL`;
+
+function ruleSql(r: SegmentRule): { sql: string; params: unknown[] } {
+  const v = r.values;
+  const neg = r.op === "none" || r.op === "no";
+  const wrap = (exists: string) => (neg ? `NOT EXISTS (${exists})` : `EXISTS (${exists})`);
+  switch (r.field) {
+    case "contact_type":
+      return {
+        sql: `coalesce(json_extract(c.attributes, '$.crm.contactType'), '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`,
+        params: v,
+      };
+    case "crm_tag":
+      return { sql: wrap(`SELECT 1 FROM json_each(c.attributes, '$.crm.tags') t WHERE t.value IN (${placeholders(v.length)})`), params: v };
+    case "tag":
+      return { sql: wrap(`SELECT 1 FROM contact_tags ct WHERE ct.contact_id = c.id AND ct.tag_id IN (${placeholders(v.length)})`), params: v };
+    case "deal_status":
+      return { sql: wrap(`${DEAL} AND d.status_id IN (${placeholders(v.length)})`), params: v };
+    case "project_type":
+      return { sql: wrap(`${DEAL} AND d.project_type_id IN (${placeholders(v.length)})`), params: v };
+    case "has_deal":
+      return { sql: wrap(DEAL), params: [] };
+    case "postal_code": {
+      const any = v.map(() => `substr(coalesce(c.postal_code, ''), 1, length(?)) = ?`).join(" OR ");
+      return { sql: neg ? `NOT (${any})` : `(${any})`, params: v.flatMap((x) => [x, x]) };
+    }
+    case "city":
+      return {
+        sql: `lower(trim(coalesce(c.city, ''))) ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`,
+        params: v.map((x) => x.toLowerCase()),
+      };
+    case "source":
+      return { sql: `coalesce(c.source, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "lead_source":
+      return {
+        sql: wrap(`SELECT 1 FROM leads l WHERE l.contact_id = c.id AND l.is_test = 0 AND l.source IN (${placeholders(v.length)})`),
+        params: v,
+      };
+    case "in_crm":
+      return { sql: neg ? `c.photovate_id IS NULL` : `c.photovate_id IS NOT NULL`, params: [] };
+  }
+}
+
+/** WHERE-Bedingung (für `FROM contacts c`) samt Parametern. */
+export function segmentWhere(def: SegmentDefinition | null): { sql: string; params: unknown[] } {
+  const parts = (def?.rules ?? []).map(ruleSql);
+  const params = parts.flatMap((p) => p.params);
+  if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
+  if (!parts.length) return { sql: RECIPIENT_BASE, params: [] };
+  const joined = parts.map((p) => `(${p.sql})`).join(def!.match === "any" ? " OR " : " AND ");
+  return { sql: `${RECIPIENT_BASE} AND (${joined})`, params };
+}
+
+export async function countRecipients(db: D1Database, def: SegmentDefinition | null): Promise<number> {
+  const w = segmentWhere(def);
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${w.sql}`).bind(...w.params).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+export interface RecipientSample {
+  id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  postal_code: string | null;
+  city: string | null;
+}
+
+export async function sampleRecipients(db: D1Database, def: SegmentDefinition | null, limit = 10): Promise<RecipientSample[]> {
+  const w = segmentWhere(def);
+  const rows = await db
+    .prepare(
+      `SELECT c.id, c.email, c.first_name, c.last_name, c.company, c.postal_code, c.city FROM contacts c
+       WHERE ${w.sql} ORDER BY c.last_name COLLATE NOCASE, c.first_name COLLATE NOCASE, c.email LIMIT ?`,
+    )
+    .bind(...w.params, Math.max(1, Math.min(50, limit)))
+    .all<RecipientSample>();
+  return rows.results;
+}

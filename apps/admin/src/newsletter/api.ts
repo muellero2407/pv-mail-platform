@@ -1,4 +1,4 @@
-import type { Brand } from "@pv/shared";
+import type { Brand, SegmentDefinition } from "@pv/shared";
 import { ApiError, request } from "../api";
 import type { Design } from "./design";
 
@@ -11,10 +11,11 @@ export interface CampaignListItem {
   finished_at: string | null;
   updated_at: string;
   messages: number;
+  segment_name?: string | null;
 }
 
 export interface CampaignDetail {
-  campaign: CampaignListItem & { created_at: string };
+  campaign: CampaignListItem & { created_at: string; segment_id: string | null };
   design: unknown;
   html: string | null;
   brand: Brand;
@@ -83,4 +84,38 @@ export const assetsApi = {
     }
     return { blob: await res.blob(), url: res.headers.get("x-video-url") ?? url, title: decodeURIComponent(res.headers.get("x-video-title") ?? "") };
   },
+};
+
+export interface SegmentOption {
+  id: string;
+  name: string;
+}
+export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source", SegmentOption[]>;
+export interface SegmentListItem {
+  id: string;
+  name: string;
+  definition: SegmentDefinition;
+  updated_at: string;
+  campaigns: number;
+  count: number | null;
+}
+export interface SegmentPreview {
+  count: number;
+  allSubscribers: number;
+  sample: { id: string; email: string; first_name: string | null; last_name: string | null; company: string | null; postal_code: string | null; city: string | null }[];
+}
+
+export const segmentsApi = {
+  options: () => request<SegmentOptions>("/api/admin/segments/options"),
+  list: () => request<{ items: SegmentListItem[]; allSubscribers: number }>("/api/admin/segments"),
+  get: (id: string) => request<{ id: string; name: string; definition: SegmentDefinition }>(`/api/admin/segments/${encodeURIComponent(id)}`),
+  preview: (definition: SegmentDefinition) => request<SegmentPreview>("/api/admin/segments/preview", { method: "POST", body: JSON.stringify({ definition }) }),
+  create: (name: string, definition: SegmentDefinition) => request<{ id: string }>("/api/admin/segments", { method: "POST", body: JSON.stringify({ name, definition }) }),
+  save: (id: string, name: string, definition: SegmentDefinition) =>
+    request<{ ok: true }>(`/api/admin/segments/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name, definition }) }),
+  remove: (id: string) => request<{ ok: true }>(`/api/admin/segments/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  campaignRecipients: (campaignId: string) =>
+    request<{ segment: { id: string; name: string } | null; count: number }>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/recipients`),
+  setCampaignSegment: (campaignId: string, segmentId: string | null) =>
+    request<{ ok: true }>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}`, { method: "PUT", body: JSON.stringify({ segment_id: segmentId }) }),
 };

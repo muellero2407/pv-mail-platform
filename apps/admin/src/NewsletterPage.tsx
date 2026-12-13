@@ -89,6 +89,7 @@ function NewsletterList() {
                 <tr>
                   <th>Name</th>
                   <th>Betreff</th>
+                  <th>Empfänger</th>
                   <th>Status</th>
                   <th>Geändert</th>
                   <th />
@@ -101,6 +102,7 @@ function NewsletterList() {
                       <a href={`#/newsletter/${i.id}`}>{i.name}</a>
                     </td>
                     <td className="small">{i.subject || <span className="muted">–</span>}</td>
+                    <td className="small">{i.segment_name ?? "alle Abonnenten"}</td>
                     <td>
                       <span className={`badge ${i.status === "sent" ? "ok" : "neutral"}`}>{STATUS_LABEL[i.status] ?? i.status}</span>
                     </td>

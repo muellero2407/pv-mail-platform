@@ -176,3 +176,15 @@ label.field > input, label.field > textarea { display: block; width: 100%; box-s
 label.field.inline { display: inline-flex; gap: 6px; align-items: center; margin: 0; white-space: nowrap; }
 label.field.inline > input { width: 90px; margin: 0; flex: none; }
 label.field.color > input { width: 60px; height: 36px; padding: 2px; }
+/* Zielgruppen */
+.seg-grid { display: grid; grid-template-columns: minmax(420px, 1fr) 320px; gap: 16px; align-items: start; }
+.seg-preview { position: sticky; top: 12px; }
+.seg-count { font-size: 2.4rem; font-weight: 700; color: #3f7a12; line-height: 1.1; }
+.seg-rule { border: 1px solid #e3e6eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: #fafbfc; position: relative; }
+.seg-joiner { position: absolute; top: -13px; left: 14px; background: #fff; border: 1px solid #e3e6eb; border-radius: 999px; padding: 0 8px; font-size: .75rem; color: #5b6475; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { background: #fff; color: #1d2433; border: 1px solid #c8ced8; border-radius: 999px; padding: 4px 12px; font-size: .85rem; }
+.chip.on { background: #eaf7df; border-color: #6FC724; color: #2f5d0c; font-weight: 600; }
+.nle-recipients { background: #f7f8fa; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+.nle-recipients select { width: 100%; font-size: .95rem; padding: 8px 10px; }
+@media (max-width: 900px) { .seg-grid { grid-template-columns: 1fr; } .seg-preview { position: static; } }

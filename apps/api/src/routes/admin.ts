@@ -5,6 +5,7 @@ import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
 import { assetRoutes, brandRoutes } from "./assets.js";
 import { campaignRoutes } from "./campaigns.js";
+import { segmentRoutes } from "./segments.js";
 import { crmRoutes } from "./crm.js";
 import { importRoutes } from "./import.js";
 import { leadRoutes } from "./leads.js";
@@ -31,6 +32,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
   app.route("/campaigns", campaignRoutes(deps));
+  app.route("/segments", segmentRoutes());
   app.route("/brand", brandRoutes());
   app.route("/assets", assetRoutes(deps));
 

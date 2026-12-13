@@ -3,6 +3,8 @@ import { isValidEmail, normalizeEmail } from "@pv/shared";
 import { loadBrand } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { personalize } from "../lib/personalize.js";
+import { countRecipients, SegmentTooComplexError } from "../segments/query.js";
+import { parseDefinition } from "./segments.js";
 import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -24,6 +26,7 @@ interface CampaignRow {
   created_at: string;
   updated_at: string;
   template_id: string | null;
+  segment_id: string | null;
 }
 
 interface TemplateRow {
@@ -42,7 +45,7 @@ export function campaignRoutes(deps: AppDeps) {
   const load = async (db: D1Database, id: string) => {
     const campaign = await db
       .prepare(
-        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id
+        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
       .bind(id)
@@ -57,6 +60,7 @@ export function campaignRoutes(deps: AppDeps) {
   app.get("/", async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT c.id, c.name, c.subject, c.status, c.scheduled_at, c.started_at, c.finished_at, c.created_at, c.updated_at,
+              c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign') AS messages
        FROM campaigns c WHERE c.channel = 'email' ORDER BY c.updated_at DESC LIMIT 200`,
     ).all();
@@ -105,7 +109,7 @@ export function campaignRoutes(deps: AppDeps) {
     if (!found) return c.json({ error: "not_found" }, 404);
     if (found.campaign.status !== "draft") return c.json({ error: "not_editable" }, 409);
     const body = await c.req
-      .json<{ name?: unknown; subject?: unknown; design?: unknown; mjml?: unknown; html?: unknown; text?: unknown }>()
+      .json<{ name?: unknown; subject?: unknown; segment_id?: unknown; design?: unknown; mjml?: unknown; html?: unknown; text?: unknown }>()
       .catch(() => null);
     if (!body) return c.json({ error: "invalid_json" }, 400);
 
@@ -123,9 +127,20 @@ export function campaignRoutes(deps: AppDeps) {
       return c.json({ error: "unsubscribe_link_missing" }, 400);
     }
 
+    // Empfänger: undefined = unverändert, null = alle Abonnenten, sonst eine vorhandene Zielgruppe.
+    let segmentId = found.campaign.segment_id;
+    if (body.segment_id === null) segmentId = null;
+    else if (typeof body.segment_id === "string") {
+      const seg = await db.prepare(`SELECT id FROM segments WHERE id = ?`).bind(body.segment_id).first<{ id: string }>();
+      if (!seg) return c.json({ error: "segment_not_found" }, 400);
+      segmentId = seg.id;
+    }
+
     const now = new Date().toISOString();
     const stmts = [
-      db.prepare(`UPDATE campaigns SET name = ?, subject = ?, updated_at = ? WHERE id = ?`).bind(name, subject, now, found.campaign.id),
+      db
+        .prepare(`UPDATE campaigns SET name = ?, subject = ?, segment_id = ?, updated_at = ? WHERE id = ?`)
+        .bind(name, subject, segmentId, now, found.campaign.id),
     ];
     if (found.template) {
       stmts.push(
@@ -139,6 +154,23 @@ export function campaignRoutes(deps: AppDeps) {
     }
     await db.batch(stmts);
     return c.json({ ok: true, updated_at: now });
+  });
+
+  /** Anzahl der Empfänger (Zielgruppe zum jetzigen Zeitpunkt; beim Versand wird neu ermittelt). */
+  app.get("/:id/recipients", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const seg = found.campaign.segment_id
+      ? await db.prepare(`SELECT id, name, definition FROM segments WHERE id = ?`).bind(found.campaign.segment_id).first<{ id: string; name: string; definition: string }>()
+      : null;
+    try {
+      const count = await countRecipients(db, seg ? parseDefinition(seg.definition) : null);
+      return c.json({ segment: seg ? { id: seg.id, name: seg.name } : null, count });
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
   });
 
   app.post("/:id/duplicate", async (c) => {
@@ -157,8 +189,8 @@ export function campaignRoutes(deps: AppDeps) {
         )
         .bind(templateId, name, found.campaign.subject, found.template?.design_json ?? null, found.template?.mjml ?? null, found.template?.html ?? null, found.template?.text ?? null, now, now),
       db
-        .prepare(`INSERT INTO campaigns (id, channel, name, template_id, subject, status, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, 'draft', ?, ?)`)
-        .bind(id, name, templateId, found.campaign.subject, now, now),
+        .prepare(`INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, status, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, ?, 'draft', ?, ?)`)
+        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, now, now),
     ]);
     return c.json({ id }, 201);
   });
