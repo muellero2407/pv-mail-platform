@@ -28,7 +28,7 @@ Eigene E-Mail-Marketing-Plattform (Newsletter, Automationen, Lead-Eingang, ähnl
 6. Werbe-Cockpit: Kennzahlen aus Google Ads API / Meta Marketing API täglich; Steuerung (pausieren, Budget) nur nach Bestätigung; Aufträge als Conversions zurückmelden (Google Offline-Conversions, Meta CAPI)
 7. WhatsApp als weiterer Kanal
 
-**Stand:** Phase 1 abgenommen (siehe Abschnitt „Status“ unten).
+**Stand:** Phase 1 abgenommen (siehe Abschnitt „Status“ unten). **Meilenstein `meilenstein-2026-12-13`** (Git-Tag): Phasen 1–3 (ohne Photovate-Rückübertragung), 4a–4c (Editor, Zielgruppen, Versand), Markenvorlagen, HubSpot-Newsletter importiert, Projektart-Kennzeichnung. Offen: 4d Tracking/Statistik.
 
 ## Datenmodell (D1, `apps/api/migrations`)
 Tabellen: contacts, consents, tags, contact_tags, segments, templates, campaigns, messages, events, automations, automation_runs, suppressions, sync_log, leads, ad_accounts, ad_campaign_stats; seit 0002 zusätzlich crm_deals, crm_lookups.
