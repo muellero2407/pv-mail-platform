@@ -260,7 +260,11 @@ export function NewsletterEditor({ id }: { id: string }) {
   return (
     <div className="nle" onDragEnd={() => setDragging(false)}>
       <div className="nle-top">
-        <a href="#/newsletter" className="small">← Alle Newsletter</a>
+        {data.automation ? (
+          <a href={`#/automationen/${data.automation.id}`} className="small">← Automation „{data.automation.name}“</a>
+        ) : (
+          <a href="#/newsletter" className="small">← Alle Newsletter</a>
+        )}
         <input
           className="nle-name"
           value={name}
@@ -285,13 +289,19 @@ export function NewsletterEditor({ id }: { id: string }) {
             {saving ? "Speichere …" : "Speichern"}
           </button>
         )}
-        {editable && (
+        {editable && !data.automation && (
           <button type="button" className="send-button" onClick={() => setSendOpen(true)} disabled={saving || !compiled}>
             ✉ Versenden …
           </button>
         )}
       </div>
       {message && <p className={`msg ${message.kind}`}>{message.text}</p>}
+      {data.automation && (
+        <p className="msg info">
+          Diese E-Mail gehört zur Automation „{data.automation.name}“ und wird von dort verschickt. Änderungen gelten nach dem Speichern für alle
+          künftigen Versände.
+        </p>
+      )}
       {!editable && (
         <p className="msg warn">
           Dieser Newsletter ist geplant oder versendet und kann nicht mehr geändert werden.
@@ -483,7 +493,8 @@ export function NewsletterEditor({ id }: { id: string }) {
               dirty={dirty}
               save={save}
               setMessage={setMessage}
-              projectPicker={<CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />}
+              automationMail={!!data.automation}
+              projectPicker={data.automation ? null : <CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />}
               brandPicker={
                 data.brandTemplates && data.brandTemplates.length > 1 ? (
                   <div className="nle-recipients">
@@ -1033,7 +1044,9 @@ function NewsletterSettings({
   setMessage,
   brandPicker,
   projectPicker,
+  automationMail,
 }: {
+  automationMail?: boolean;
   id: string;
   subject: string;
   setSubject: (s: string) => void;
@@ -1073,8 +1086,8 @@ function NewsletterSettings({
 
   return (
     <>
-      <h3>Newsletter</h3>
-      <Recipients campaignId={id} editable={editable} />
+      <h3>{automationMail ? "E-Mail der Automation" : "Newsletter"}</h3>
+      {!automationMail && <Recipients campaignId={id} editable={editable} />}
       {projectPicker}
       {brandPicker}
       <Field label="Betreff">

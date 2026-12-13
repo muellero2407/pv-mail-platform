@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, overviewApi, type Me } from "./api";
+import { AutomationsPage } from "./AutomationsPage";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
 import { NewsletterPage } from "./NewsletterPage";
@@ -7,8 +8,9 @@ import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
 
-type Page = "start" | "newsletter" | "zielgruppen" | "kontakte" | "leads" | "einstellungen";
+type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "einstellungen";
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
+const automationIdFromHash = (): string | null => /^#\/automationen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
 // Alte Adressen (Lesezeichen) auf die neue Ordnung umlenken.
@@ -26,6 +28,7 @@ const pageFromHash = (): Page => {
   normalizeHash();
   const h = window.location.hash;
   if (h.startsWith("#/newsletter")) return "newsletter";
+  if (h.startsWith("#/automationen")) return "automationen";
   if (h.startsWith("#/zielgruppen")) return "zielgruppen";
   if (h.startsWith("#/kontakte")) return "kontakte";
   if (h.startsWith("#/leads")) return "leads";
@@ -55,6 +58,7 @@ export function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
   const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
+  const [automationId, setAutomationId] = useState<string | null>(automationIdFromHash);
   const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
@@ -78,6 +82,7 @@ export function App() {
       setPage(pageFromHash());
       setNewsletterId(newsletterIdFromHash());
       setSegmentId(segmentIdFromHash());
+      setAutomationId(automationIdFromHash());
       setSection(settingsSectionFromHash());
       setContactsTab(contactsTabFromHash());
       window.scrollTo(0, 0);
@@ -113,6 +118,7 @@ export function App() {
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Übersicht</a>
           <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
+          <a href="#/automationen" className={page === "automationen" ? "active" : ""}>Automationen</a>
           <a href="#/zielgruppen" className={page === "zielgruppen" ? "active" : ""}>Zielgruppen</a>
           <a href="#/kontakte" className={page === "kontakte" ? "active" : ""}>Kontakte</a>
           <a href="#/leads" className={page === "leads" ? "active" : ""}>
@@ -131,9 +137,11 @@ export function App() {
         <span className="muted">{me.email}</span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className={`page ${page === "newsletter" && newsletterId ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""}`}>
         {page === "einstellungen" ? (
           <SettingsPage section={section} email={me.email} />
+        ) : page === "automationen" ? (
+          <AutomationsPage id={automationId} key={automationId ?? "list"} />
         ) : page === "zielgruppen" ? (
           <SegmentsPage id={segmentId} />
         ) : page === "kontakte" ? (

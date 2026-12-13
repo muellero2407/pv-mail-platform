@@ -13,6 +13,8 @@ export interface Env {
   SEND_BATCH_SIZE?: string;
   /** "off" schaltet Öffnungs-/Klickmessung im Newsletter-Versand ab. */
   TRACKING?: string;
+  /** Höchstzahl Automations-Schritte je Minuten-Takt (Standard 8). */
+  AUTOMATION_STEPS_PER_TICK?: string;
   ASSETS: Fetcher;
 
   ENVIRONMENT: string;

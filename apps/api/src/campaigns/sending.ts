@@ -40,7 +40,7 @@ export function batchSize(env: Env): number {
 
 const chunk = <T>(arr: T[], size: number): T[][] => Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, i * size + size));
 
-interface CampaignForSend {
+export interface CampaignForSend {
   id: string;
   status: string;
   subject: string | null;
@@ -51,7 +51,7 @@ interface CampaignForSend {
   design_json: string | null;
 }
 
-async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
+export async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
   return db
     .prepare(
       `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, t.html, t.text, t.design_json
@@ -128,25 +128,55 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
 }
 
 /**
- * Erfasst die Links des Newsletters für die Klickmessung (einmalig, idempotent). Die Reihenfolge entspricht
- * der Umschreibung in prepareTrackedHtml. Interessen kommen aus den Buttons/Bildern des Editors.
+ * Erfasst die Links eines Newsletters bzw. einer Automations-Mail für die Klickmessung. Jede Ziel-URL bekommt
+ * einmalig eine feste Nummer; spätere Änderungen am Inhalt (Automations-Mails bleiben bearbeitbar) hängen nur neue
+ * Nummern an – bereits verschickte Links behalten so ihr Ziel. Interessen kommen aus den Buttons/Bildern des Editors.
  */
-export async function registerLinks(db: D1Database, c: Pick<CampaignForSend, "id" | "html" | "design_json">, iso: string): Promise<number> {
-  if (!c.html) return 0;
-  const links = extractLinks(c.html);
-  if (!links.length) return 0;
+export async function registerLinks(
+  db: D1Database,
+  c: Pick<CampaignForSend, "id" | "html" | "design_json">,
+  iso: string,
+): Promise<Map<string, number>> {
+  const existing = await db
+    .prepare(`SELECT idx, url, interest FROM campaign_links WHERE campaign_id = ?`)
+    .bind(c.id)
+    .all<{ idx: number; url: string; interest: string | null }>();
+  const map = new Map<string, number>(existing.results.map((r) => [r.url, r.idx]));
+  if (!c.html) return map;
   const interests = interestsFromDesign(c.design_json);
-  const stmts = links.map((l) =>
-    db
-      .prepare(`INSERT OR IGNORE INTO campaign_links (campaign_id, idx, url, label, interest, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(c.id, l.idx, l.url, l.label, interests.find((x) => sameUrl(x.href, l.url))?.interest ?? null, iso),
-  );
+  const interestOf = (url: string) => interests.find((x) => sameUrl(x.href, url))?.interest ?? null;
+  let next = existing.results.reduce((m, r) => Math.max(m, r.idx + 1), 0);
+  const stmts: D1PreparedStatement[] = [];
+  for (const l of extractLinks(c.html)) {
+    const known = existing.results.find((r) => r.url === l.url);
+    if (known) {
+      if ((known.interest ?? null) !== interestOf(l.url)) {
+        known.interest = interestOf(l.url);
+        stmts.push(db.prepare(`UPDATE campaign_links SET interest = ? WHERE campaign_id = ? AND idx = ?`).bind(known.interest, c.id, known.idx));
+      }
+      continue;
+    }
+    if (map.has(l.url) || next >= 1000) continue;
+    map.set(l.url, next);
+    stmts.push(
+      db
+        .prepare(`INSERT OR IGNORE INTO campaign_links (campaign_id, idx, url, label, interest, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(c.id, next, l.url, l.label, interestOf(l.url), iso),
+    );
+    next++;
+  }
   for (const part of chunk(stmts, 50)) await db.batch(part);
-  return links.length;
+  return map;
+}
+
+/** Feste Linknummern eines Newsletters (für den Versand). */
+export async function linkIds(db: D1Database, campaignId: string): Promise<Map<string, number>> {
+  const rows = await db.prepare(`SELECT idx, url FROM campaign_links WHERE campaign_id = ?`).bind(campaignId).all<{ idx: number; url: string }>();
+  return new Map(rows.results.map((r) => [r.url, r.idx]));
 }
 
 /** Messung nur, wenn Schlüssel und öffentliche Adresse vorhanden sind (sonst Versand ohne Messung). */
-function trackingEnabled(env: Env): env is Env & { UNSUBSCRIBE_SECRET: string } {
+export function trackingEnabled(env: Env): env is Env & { UNSUBSCRIBE_SECRET: string } {
   return !!env.UNSUBSCRIBE_SECRET && env.UNSUBSCRIBE_SECRET.length >= 32 && /^https:\/\//.test(env.PUBLIC_BASE_URL ?? "") && env.TRACKING !== "off";
 }
 
@@ -181,7 +211,7 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
   const service = new SendService(env, provider ?? createMailProvider(env));
   const tracked = trackingEnabled(env);
   // Links und Pixel einmal je Päckchen umschreiben; je Mail wird nur noch die signierte Kennung eingesetzt.
-  const preparedHtml = tracked ? prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL) : c.html;
+  const preparedHtml = tracked ? prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)) : c.html;
   const rows = await db
     .prepare(
       `SELECT m.id, m.contact_id, m.address, c.first_name, c.last_name, c.email

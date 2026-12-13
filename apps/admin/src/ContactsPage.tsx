@@ -170,6 +170,29 @@ function ContactModal({ id, onClose }: { id: string; onClose: () => void }) {
               </>
             )}
 
+            {data.automations && data.automations.filter((r) => !r.is_test).length > 0 && (
+              <>
+                <h3 className="contact-section">Automationen</h3>
+                <ul className="plain small">
+                  {data.automations
+                    .filter((r) => !r.is_test)
+                    .map((r, i) => (
+                      <li key={i}>
+                        <a href={`#/automationen/${r.automation_id}`}>{r.name}</a> ·{" "}
+                        {r.status === "waiting" || r.status === "running"
+                          ? `unterwegs${r.next_run_at ? `, nächster Schritt ${fmt(r.next_run_at)}` : ""}`
+                          : r.status === "completed"
+                            ? "abgeschlossen"
+                            : r.status === "failed"
+                              ? `Fehler${r.error ? `: ${r.error}` : ""}`
+                              : `gestoppt${r.error ? ` (${r.error})` : ""}`}{" "}
+                        <span className="muted">· gestartet {fmt(r.started_at)}</span>
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+
             <h3 className="contact-section">E-Mails</h3>
             {data.messages.length === 0 ? (
               <p className="small muted">Noch keine E-Mails an diesen Kontakt.</p>

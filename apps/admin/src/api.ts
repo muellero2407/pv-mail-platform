@@ -154,6 +154,7 @@ export interface ContactDetail {
   deals: { deal_number: string | null; amount: number | null; archived: number; crm_created_at: string | null; status_name: string | null; project_type: string | null }[];
   messages: { kind: string; status: string; subject: string | null; sent_at: string | null; created_at: string; error: string | null; opened_at?: string | null; clicked_at?: string | null; campaign_name: string | null }[];
   leads: { source: string; form_name: string | null; campaign_name: string | null; campaign_id: string | null; click_id_type: string | null; is_test: number; received_at: string }[];
+  automations?: { automation_id: string; name: string; status: string; started_at: string; finished_at: string | null; next_run_at: string | null; error: string | null; is_test: number }[];
 }
 
 export interface Overview {

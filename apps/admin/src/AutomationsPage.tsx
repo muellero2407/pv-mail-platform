@@ -1,0 +1,774 @@
+import {
+  AUTOMATION_TRIGGER_LABEL,
+  AUTOMATION_TRIGGERS,
+  LEAD_SOURCE_LABEL,
+  LEAD_SOURCES,
+  STEP_LABEL,
+  type AutomationStep,
+  type AutomationStepType,
+  type AutomationTrigger,
+  type TriggerConfig,
+} from "@pv/shared";
+import { useCallback, useEffect, useState } from "react";
+import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
+import { pct } from "./newsletter/Stats";
+
+const STATUS: Record<string, [string, string]> = {
+  draft: ["Entwurf", "neutral"],
+  active: ["aktiv", "ok"],
+  paused: ["pausiert", "warn"],
+  archived: ["archiviert", "neutral"],
+};
+const RUN_STATUS: Record<string, [string, string]> = {
+  waiting: ["wartet", "warn"],
+  running: ["läuft", "warn"],
+  completed: ["abgeschlossen", "ok"],
+  cancelled: ["gestoppt", "neutral"],
+  failed: ["Fehler", "error"],
+};
+const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷" };
+const ERR: Record<string, string> = {
+  pause_first: "Bitte die Automation zuerst pausieren.",
+  trigger_locked: "Der Auslöser kann nicht mehr geändert werden, weil schon Kontakte durchgelaufen sind.",
+  contact_not_found: "Zu dieser E-Mail-Adresse gibt es keinen Kontakt.",
+  invalid_email: "Bitte eine gültige E-Mail-Adresse eingeben.",
+  no_steps: "Die Automation hat noch keine Schritte.",
+  foreign_email: "Eine E-Mail gehört nicht zu dieser Automation.",
+};
+const errText = (e: unknown) => {
+  const m = e instanceof Error ? e.message : String(e);
+  return ERR[m] ?? m;
+};
+const fmt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" }) : "–";
+const newStepId = () => Math.random().toString(36).slice(2, 10);
+
+export function AutomationsPage({ id }: { id: string | null }) {
+  return id ? <AutomationEditor id={id} /> : <AutomationList />;
+}
+
+// ---------------------------------------------------------------------------
+// Liste
+// ---------------------------------------------------------------------------
+
+function AutomationList() {
+  const [items, setItems] = useState<AutomationListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [trigger, setTrigger] = useState<AutomationTrigger>("lead.received");
+
+  useEffect(() => {
+    automationsApi
+      .list()
+      .then((r) => setItems(r.items))
+      .catch((e: unknown) => setError(errText(e)));
+  }, []);
+
+  async function create() {
+    try {
+      const r = await automationsApi.create(name.trim() || "Neue Automation", trigger);
+      window.location.hash = `#/automationen/${r.id}`;
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+
+  return (
+    <>
+      <h1>Automationen</h1>
+      <p className="muted">
+        Automatische Abläufe: ein Auslöser (z. B. neue Anfrage), danach Schritte wie Warten, E-Mail, Team benachrichtigen oder Merkmal setzen.
+      </p>
+      <section className="card">
+        {creating ? (
+          <div className="row wrap" style={{ alignItems: "flex-end" }}>
+            <label style={{ flex: 2 }}>
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Anfrage Website – Bestätigung & Vertrieb" maxLength={120} autoFocus />
+            </label>
+            <label style={{ flex: 1 }}>
+              Auslöser
+              <select value={trigger} onChange={(e) => setTrigger(e.target.value as AutomationTrigger)}>
+                {AUTOMATION_TRIGGERS.map((t) => (
+                  <option key={t} value={t}>
+                    {AUTOMATION_TRIGGER_LABEL[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" onClick={() => void create()}>
+              Anlegen
+            </button>
+            <button type="button" className="secondary" onClick={() => setCreating(false)}>
+              Abbrechen
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setCreating(true)}>
+            Neue Automation
+          </button>
+        )}
+        {error && <p className="msg error">{error}</p>}
+        {!items ? (
+          <p>Lade …</p>
+        ) : items.length === 0 ? (
+          <p className="hint" style={{ marginTop: 12 }}>
+            Noch keine Automationen. Ein guter Start: „Neue Anfrage“ → Team benachrichtigen → Eingangsbestätigung an den Interessenten.
+          </p>
+        ) : (
+          <div className="table-wrap" style={{ marginTop: 12 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Auslöser</th>
+                  <th>Status</th>
+                  <th>Gerade unterwegs</th>
+                  <th>Durchläufe gesamt</th>
+                  <th>Geändert</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <a href={`#/automationen/${a.id}`}>{a.name}</a>
+                    </td>
+                    <td className="small">{AUTOMATION_TRIGGER_LABEL[a.trigger_type] ?? a.trigger_type}</td>
+                    <td>
+                      <span className={`badge ${STATUS[a.status]?.[1] ?? "neutral"}`}>{STATUS[a.status]?.[0] ?? a.status}</span>
+                    </td>
+                    <td>{a.active_runs}</td>
+                    <td>{a.total_runs}</td>
+                    <td className="small nowrap">{fmt(a.updated_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Editor
+// ---------------------------------------------------------------------------
+
+function AutomationEditor({ id }: { id: string }) {
+  const [data, setData] = useState<AutomationDetail | null>(null);
+  const [name, setName] = useState("");
+  const [trigger, setTrigger] = useState<AutomationTrigger>("lead.received");
+  const [cfg, setCfg] = useState<TriggerConfig>({});
+  const [steps, setSteps] = useState<AutomationStep[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string; list?: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState<number | null>(null);
+  const [runsKey, setRunsKey] = useState(0);
+
+  const load = useCallback(async () => {
+    const d = await automationsApi.get(id);
+    setData(d);
+    setName(d.automation.name);
+    setTrigger(d.automation.trigger_type);
+    setCfg(d.triggerConfig);
+    setSteps(d.definition.steps);
+    setDirty(false);
+  }, [id]);
+  useEffect(() => {
+    load().catch((e: unknown) => setMsg({ kind: "error", text: errText(e) }));
+  }, [load]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  if (!data) return <p>{msg?.text ?? "Lade …"}</p>;
+  const a = data.automation;
+  const editable = a.status !== "active" && a.status !== "archived";
+  const emailById = new Map(data.emails.map((e) => [e.id, e]));
+
+  const change = (fn: (s: AutomationStep[]) => AutomationStep[]) => {
+    setSteps(fn);
+    setDirty(true);
+  };
+  const updateStep = (i: number, patch: Partial<AutomationStep>) => change((s) => s.map((x, j) => (j === i ? ({ ...x, ...patch } as AutomationStep) : x)));
+
+  async function save(quiet = false): Promise<boolean> {
+    setBusy(true);
+    try {
+      await automationsApi.save(id, { name, trigger_type: trigger, trigger_config: cfg, definition: { steps } });
+      await load();
+      if (!quiet) setMsg({ kind: "ok", text: "Gespeichert." });
+      return true;
+    } catch (e) {
+      setMsg({ kind: "error", text: errText(e) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addStep(at: number, type: AutomationStepType) {
+    setAdding(null);
+    let step: AutomationStep;
+    if (type === "wait") step = { id: newStepId(), type, amount: 1, unit: "days", businessHours: true };
+    else if (type === "notify")
+      step = { id: newStepId(), type, to: "", subject: "Neue Anfrage: {{vorname}} {{nachname}}", message: "Bitte innerhalb eines Werktags melden." };
+    else if (type === "tag") step = { id: newStepId(), type, action: "add", tag: "" };
+    else {
+      try {
+        const r = await automationsApi.newEmail(id, `${name} – E-Mail ${steps.filter((s) => s.type === "email").length + 1}`);
+        step = { id: newStepId(), type, campaignId: r.id, mode: trigger === "lead.received" ? "lead_reply" : "marketing" };
+      } catch (e) {
+        setMsg({ kind: "error", text: errText(e) });
+        return;
+      }
+    }
+    const next = [...steps.slice(0, at), step, ...steps.slice(at)];
+    setSteps(next);
+    setDirty(true);
+    if (type === "email") {
+      // Sofort speichern, damit die neue E-Mail zur Automation gehört.
+      setBusy(true);
+      try {
+        await automationsApi.save(id, { name, trigger_type: trigger, trigger_config: cfg, definition: { steps: next } });
+        await load();
+      } catch (e) {
+        setMsg({ kind: "error", text: errText(e) });
+      } finally {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function openEmail(campaignId: string) {
+    if (dirty && !(await save(true))) return;
+    window.location.hash = `#/newsletter/${campaignId}`;
+  }
+
+  async function activate() {
+    if (dirty && !(await save(true))) return;
+    setBusy(true);
+    const r = await automationsApi.activate(id);
+    setBusy(false);
+    if (r.ok) {
+      setMsg({ kind: "ok", text: "Aktiviert. Ab jetzt lösen neue Ereignisse die Automation aus (frühere nicht)." });
+      await load();
+    } else setMsg({ kind: "error", text: "Noch nicht bereit:", list: r.body.problems ?? [errText(new Error(r.body.error ?? "Fehler"))] });
+  }
+
+  async function pause() {
+    try {
+      await automationsApi.pause(id);
+      setMsg({ kind: "ok", text: "Pausiert. Wartende Kontakte bleiben stehen und laufen beim erneuten Aktivieren weiter." });
+      await load();
+    } catch (e) {
+      setMsg({ kind: "error", text: errText(e) });
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(a.status === "draft" ? "Automation löschen?" : "Automation löschen? Wenn schon Kontakte durchgelaufen sind, wird sie stattdessen archiviert (Protokoll bleibt).")) return;
+    try {
+      const r = await automationsApi.remove(id);
+      if (r.archived) window.alert("Die Automation wurde archiviert, weil schon Kontakte durchgelaufen sind.");
+      window.location.hash = "#/automationen";
+    } catch (e) {
+      setMsg({ kind: "error", text: errText(e) });
+    }
+  }
+
+  const insertButton = (at: number) =>
+    editable && (
+      <div className="flow-insert">
+        {adding === at ? (
+          <div className="flow-menu">
+            {(Object.keys(STEP_LABEL) as AutomationStepType[]).map((t) => (
+              <button key={t} type="button" className="secondary small-button" onClick={() => void addStep(at, t)}>
+                {STEP_ICON[t]} {STEP_LABEL[t]}
+              </button>
+            ))}
+            <button type="button" className="linklike small" onClick={() => setAdding(null)}>
+              abbrechen
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="flow-plus" onClick={() => setAdding(at)} title="Schritt einfügen">
+            +
+          </button>
+        )}
+      </div>
+    );
+
+  return (
+    <div className="automation">
+      <div className="nle-top">
+        <a href="#/automationen" className="small">
+          ← Alle Automationen
+        </a>
+        <input className="nle-name" value={name} onChange={(e) => (setName(e.target.value), setDirty(true))} disabled={!editable} maxLength={120} aria-label="Name" />
+        <span className={`badge ${STATUS[a.status]?.[1] ?? "neutral"}`}>{STATUS[a.status]?.[0]}</span>
+        {editable && <span className={`badge ${dirty ? "warn" : "ok"}`}>{dirty ? "nicht gespeichert" : "gespeichert"}</span>}
+        <span className="spacer" />
+        {editable && (
+          <button type="button" className="secondary" onClick={() => void save()} disabled={busy || !dirty}>
+            Speichern
+          </button>
+        )}
+        {a.status === "active" ? (
+          <button type="button" className="secondary" onClick={() => void pause()}>
+            ⏸ Pausieren
+          </button>
+        ) : a.status !== "archived" ? (
+          <button type="button" className="send-button" onClick={() => void activate()} disabled={busy}>
+            ▶ Aktivieren
+          </button>
+        ) : null}
+        {a.status !== "active" && (
+          <button type="button" className="secondary danger" onClick={() => void remove()}>
+            Löschen
+          </button>
+        )}
+      </div>
+      {msg && (
+        <div className={`msg ${msg.kind}`}>
+          {msg.text}
+          {msg.list && (
+            <ul>
+              {msg.list.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {a.status === "active" && <p className="msg info">Die Automation ist aktiv. Zum Bearbeiten bitte pausieren.</p>}
+
+      <div className="automation-grid">
+        <div className="flow">
+          <div className="flow-card flow-trigger">
+            <div className="flow-head">
+              <span className="flow-icon">⚡</span>
+              <strong>Auslöser</strong>
+            </div>
+            <select value={trigger} onChange={(e) => (setTrigger(e.target.value as AutomationTrigger), setDirty(true))} disabled={!editable}>
+              {AUTOMATION_TRIGGERS.map((t) => (
+                <option key={t} value={t}>
+                  {AUTOMATION_TRIGGER_LABEL[t]}
+                </option>
+              ))}
+            </select>
+            {trigger === "lead.received" && (
+              <div className="flow-sources">
+                <span className="small muted">Quellen:</span>
+                {LEAD_SOURCES.map((s) => (
+                  <label key={s} className="check-inline">
+                    <input
+                      type="checkbox"
+                      disabled={!editable}
+                      checked={!cfg.sources?.length || cfg.sources.includes(s)}
+                      onChange={(e) => {
+                        const all = cfg.sources?.length ? cfg.sources : [...LEAD_SOURCES];
+                        const next = e.target.checked ? [...new Set([...all, s])] : all.filter((x) => x !== s);
+                        setCfg({ ...cfg, sources: next.length === LEAD_SOURCES.length ? [] : next });
+                        setDirty(true);
+                      }}
+                    />
+                    {LEAD_SOURCE_LABEL[s]}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="hint">
+              {trigger === "lead.received"
+                ? "Startet bei jeder neuen (echten) Anfrage. Test-Leads lösen nichts aus. Eine Anfrage ist keine Newsletter-Einwilligung."
+                : "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."}
+            </p>
+            <label className="check-inline">
+              <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
+              Kontakte dürfen mehrfach durchlaufen
+            </label>
+          </div>
+
+          {insertButton(0)}
+          {steps.map((s, i) => (
+            <div key={s.id}>
+              <div className="flow-card">
+                <div className="flow-head">
+                  <span className="flow-icon">{STEP_ICON[s.type]}</span>
+                  <strong>
+                    {i + 1}. {STEP_LABEL[s.type]}
+                  </strong>
+                  {data.waitingAt[s.id] ? <span className="badge warn" title="Kontakte, für die dieser Schritt als Nächstes ansteht">{data.waitingAt[s.id]} warten auf diesen Schritt</span> : null}
+                  <span className="spacer" />
+                  {editable && (
+                    <>
+                      <button type="button" className="secondary small-button" disabled={i === 0} onClick={() => change((x) => swap(x, i, i - 1))} title="nach oben">
+                        ↑
+                      </button>
+                      <button type="button" className="secondary small-button" disabled={i === steps.length - 1} onClick={() => change((x) => swap(x, i, i + 1))} title="nach unten">
+                        ↓
+                      </button>
+                      <button type="button" className="secondary small-button danger" onClick={() => change((x) => x.filter((_, j) => j !== i))} title="Schritt entfernen">
+                        ✕
+                      </button>
+                    </>
+                  )}
+                </div>
+                <StepBody
+                  step={s}
+                  trigger={trigger}
+                  editable={editable}
+                  onChange={(p) => updateStep(i, p)}
+                  email={s.type === "email" ? emailById.get(s.campaignId) : undefined}
+                  onOpenEmail={(cid) => void openEmail(cid)}
+                  defaultNotify={data.defaultNotify}
+                />
+              </div>
+              {insertButton(i + 1)}
+            </div>
+          ))}
+          <div className="flow-end">Ende</div>
+        </div>
+
+        <aside className="automation-side">
+          <section className="card">
+            <h3>Durchläufe</h3>
+            <div className="stat-grid">
+              <div className="stat">
+                <div className="stat-value">{(data.runCounts.waiting ?? 0) + (data.runCounts.running ?? 0)}</div>
+                <div className="stat-label">gerade unterwegs</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{data.runCounts.completed ?? 0}</div>
+                <div className="stat-label">abgeschlossen</div>
+              </div>
+              <div className="stat">
+                <div className="stat-value">{data.runCounts.cancelled ?? 0}</div>
+                <div className="stat-label">gestoppt (z. B. abgemeldet)</div>
+              </div>
+              <div className={`stat${data.runCounts.failed ? " warn" : ""}`}>
+                <div className="stat-value">{data.runCounts.failed ?? 0}</div>
+                <div className="stat-label">mit Fehler</div>
+              </div>
+            </div>
+          </section>
+          <TestRun automationId={id} disabled={busy} beforeRun={async () => !dirty || (await save(true))} onDone={() => setRunsKey((k) => k + 1)} />
+          {a.status === "draft" && data.problems.length > 0 && (
+            <section className="card">
+              <h3>Noch zu erledigen</h3>
+              <ul className="small">
+                {data.problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>
+      </div>
+
+      <Runs automationId={id} steps={steps} key={runsKey} />
+    </div>
+  );
+}
+
+function swap<T>(arr: T[], i: number, j: number): T[] {
+  const next = [...arr];
+  [next[i], next[j]] = [next[j]!, next[i]!];
+  return next;
+}
+
+function StepBody({
+  step: s,
+  trigger,
+  editable,
+  onChange,
+  email,
+  onOpenEmail,
+  defaultNotify,
+}: {
+  step: AutomationStep;
+  trigger: AutomationTrigger;
+  editable: boolean;
+  onChange: (p: Partial<AutomationStep>) => void;
+  email?: { id: string; subject: string | null; has_content: number; reached: number; opened: number; clicked: number };
+  onOpenEmail: (id: string) => void;
+  defaultNotify: string[];
+}) {
+  switch (s.type) {
+    case "wait":
+      return (
+        <>
+          <div className="row" style={{ alignItems: "center" }}>
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={s.amount}
+              onChange={(e) => onChange({ amount: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
+              disabled={!editable}
+              style={{ maxWidth: 90, flex: "none", minWidth: 0 }}
+            />
+            <select value={s.unit} onChange={(e) => onChange({ unit: e.target.value as "minutes" | "hours" | "days" })} disabled={!editable} style={{ maxWidth: 160 }}>
+              <option value="minutes">Minuten</option>
+              <option value="hours">Stunden</option>
+              <option value="days">Tage</option>
+            </select>
+          </div>
+          <label className="check-inline">
+            <input type="checkbox" checked={!!s.businessHours} onChange={(e) => onChange({ businessHours: e.target.checked })} disabled={!editable} />
+            danach nur Mo–Fr 9–17 Uhr weitermachen (sonst auf den nächsten Werktag verschieben)
+          </label>
+        </>
+      );
+    case "email":
+      return (
+        <>
+          <div className="row wrap" style={{ alignItems: "center" }}>
+            <select value={s.mode} onChange={(e) => onChange({ mode: e.target.value as "marketing" | "lead_reply" })} disabled={!editable} style={{ maxWidth: 360 }}>
+              <option value="marketing">Werbe-Mail (nur an Newsletter-Abonnenten)</option>
+              <option value="lead_reply" disabled={trigger !== "lead.received"}>
+                Antwort auf die Anfrage (ohne Werbung)
+              </option>
+            </select>
+            <button type="button" className="secondary" onClick={() => onOpenEmail(s.campaignId)}>
+              {email?.has_content ? "✎ E-Mail bearbeiten" : "✎ E-Mail gestalten"}
+            </button>
+          </div>
+          <p className="small">
+            Betreff: {email?.subject ? <strong>{email.subject}</strong> : <span className="muted">noch keiner</span>}
+            {!email?.has_content && <span className="badge warn" style={{ marginLeft: 6 }}>noch nicht gestaltet</span>}
+          </p>
+          {email && email.reached > 0 && (
+            <p className="small">
+              Verschickt {email.reached}
+              {s.mode === "marketing" && (
+                <>
+                  {" "}
+                  · geöffnet {pct(email.opened, email.reached)} · geklickt {pct(email.clicked, email.reached)}
+                </>
+              )}
+            </p>
+          )}
+          <p className="hint">
+            {s.mode === "lead_reply"
+              ? "Geht auch ohne Newsletter-Einwilligung raus – darum nur sachliche Antwort (Eingangsbestätigung, Ansprechpartner), keine Werbung. Ohne Öffnungs-/Klickmessung."
+              : "Kontakte ohne Newsletter-Einwilligung werden bei diesem Schritt übersprungen. Abgemeldete und gesperrte Adressen stoppen die Automation."}
+          </p>
+        </>
+      );
+    case "notify":
+      return (
+        <>
+          <label>
+            An (intern)
+            <input
+              value={s.to}
+              onChange={(e) => onChange({ to: e.target.value })}
+              disabled={!editable}
+              placeholder={defaultNotify.length ? `leer = ${defaultNotify.join(", ")}` : "vertrieb@mueller-systems.eu"}
+            />
+          </label>
+          <label>
+            Betreff
+            <input value={s.subject} onChange={(e) => onChange({ subject: e.target.value })} disabled={!editable} maxLength={150} />
+          </label>
+          <label>
+            Nachricht
+            <textarea value={s.message} onChange={(e) => onChange({ message: e.target.value })} disabled={!editable} maxLength={2000} rows={3} />
+          </label>
+          <p className="hint">Die Mail enthält automatisch Name, Kontaktdaten und – bei Anfragen – Quelle und Nachricht. Platzhalter: {"{{vorname}}"}, {"{{nachname}}"}.</p>
+        </>
+      );
+    case "tag":
+      return (
+        <div className="row wrap" style={{ alignItems: "center" }}>
+          <select value={s.action} onChange={(e) => onChange({ action: e.target.value as "add" | "remove" })} disabled={!editable} style={{ maxWidth: 160 }}>
+            <option value="add">setzen</option>
+            <option value="remove">entfernen</option>
+          </select>
+          <input value={s.tag} onChange={(e) => onChange({ tag: e.target.value })} disabled={!editable} maxLength={60} placeholder="Merkmal, z. B. Anfrage Website" />
+        </div>
+      );
+  }
+}
+
+function TestRun({ automationId, disabled, beforeRun, onDone }: { automationId: string; disabled: boolean; beforeRun: () => Promise<boolean>; onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string; log?: LogItem[]; problems?: string[] } | null>(null);
+  async function run() {
+    if (!(await beforeRun())) return;
+    setBusy(true);
+    setResult(null);
+    const r = await automationsApi.test(automationId, email.trim());
+    setBusy(false);
+    if (r.ok) setResult({ ok: true, text: `Testlauf ${r.body.status === "completed" ? "abgeschlossen" : (RUN_STATUS[r.body.status ?? ""]?.[0] ?? r.body.status)}.`, log: r.body.log });
+    else setResult({ ok: false, text: ERR[r.body.error ?? ""] ?? (r.body.error === "not_ready" ? "Noch nicht bereit:" : (r.body.error ?? "Fehler")), problems: r.body.problems });
+    onDone();
+  }
+  return (
+    <section className="card">
+      <h3>Testlauf</h3>
+      <p className="hint">Mit einem vorhandenen Kontakt (z. B. Ihre eigene Adresse). Wartezeiten werden übersprungen; Einwilligung und Sperrliste gelten wie im Echtbetrieb.</p>
+      <div className="row">
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail eines Kontakts" />
+        <button type="button" onClick={() => void run()} disabled={disabled || busy || !email.trim()}>
+          {busy ? "läuft …" : "Testen"}
+        </button>
+      </div>
+      {result && (
+        <div className={`msg ${result.ok ? "ok" : "error"}`} style={{ marginTop: 8 }}>
+          {result.text}
+          {result.problems && (
+            <ul>
+              {result.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+          {result.log && <LogList items={result.log} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** ISO-Zeitpunkte im Protokoll lesbar machen. */
+const niceNote = (n: string | null | undefined) => (n ?? "").replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, (iso) => fmt(iso));
+
+function LogList({ items }: { items: LogItem[] }) {
+  const steps = items.filter((l) => l.type === "automation.step" || l.type === "automation.cancelled" || l.type === "automation.failed");
+  return (
+    <ol className="small run-log">
+      {steps.map((l, i) => (
+        <li key={i}>
+          <span className="muted">{fmt(l.occurred_at)}</span>{" "}
+          {l.type === "automation.step" ? (
+            <>
+              {STEP_LABEL[l.data.stepType as AutomationStepType] ?? l.data.stepType}: {niceNote(l.data.note)}
+              {l.data.result === "retry" && " (wird wiederholt)"}
+            </>
+          ) : (
+            <strong>{l.type === "automation.cancelled" ? "Gestoppt" : "Fehler"}: {l.data.note}</strong>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Runs({ automationId, steps }: { automationId: string; steps: AutomationStep[] }) {
+  const [filter, setFilter] = useState("");
+  const [items, setItems] = useState<RunItem[] | null>(null);
+  const [open, setOpen] = useState<{ run: RunItem; log: LogItem[] } | null>(null);
+  const load = useCallback(() => {
+    automationsApi
+      .runs(automationId, filter || undefined)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  }, [automationId, filter]);
+  useEffect(load, [load]);
+  const stepName = (id: string | null) => {
+    const i = steps.findIndex((s) => s.id === id);
+    return i < 0 ? "–" : `${i + 1}. ${STEP_LABEL[steps[i]!.type]}`;
+  };
+  return (
+    <section className="card" style={{ marginTop: 16 }}>
+      <div className="row" style={{ alignItems: "center" }}>
+        <h2 style={{ flex: 1, margin: 0 }}>Kontakte in dieser Automation</h2>
+        <select value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 200 }}>
+          <option value="">alle</option>
+          {Object.entries(RUN_STATUS).map(([k, [l]]) => (
+            <option key={k} value={k}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="secondary small-button" onClick={load}>
+          Aktualisieren
+        </button>
+      </div>
+      {!items ? (
+        <p>Lade …</p>
+      ) : items.length === 0 ? (
+        <p className="hint">Noch niemand.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kontakt</th>
+                <th>Status</th>
+                <th>Nächster Schritt</th>
+                <th>Fällig</th>
+                <th>Gestartet</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    {[r.first_name, r.last_name].filter(Boolean).join(" ") || r.email || "(gelöscht)"}
+                    {r.is_test ? <span className="badge neutral" style={{ marginLeft: 6 }}>Test</span> : null}
+                    <div className="small muted">{r.email}</div>
+                  </td>
+                  <td>
+                    <span className={`badge ${RUN_STATUS[r.status]?.[1] ?? "neutral"}`}>{RUN_STATUS[r.status]?.[0] ?? r.status}</span>
+                    {r.error && <div className="small muted">{r.error}</div>}
+                  </td>
+                  <td className="small">{r.status === "waiting" || r.status === "running" ? stepName(r.current_step) : "–"}</td>
+                  <td className="small nowrap">{r.status === "waiting" ? fmt(r.next_run_at) : "–"}</td>
+                  <td className="small nowrap">{fmt(r.started_at)}</td>
+                  <td className="nowrap">
+                    <button
+                      type="button"
+                      className="secondary small-button"
+                      onClick={async () => setOpen({ run: r, log: (await automationsApi.log(automationId, r.id)).items })}
+                    >
+                      Verlauf
+                    </button>{" "}
+                    {(r.status === "waiting" || r.status === "running") && (
+                      <button
+                        type="button"
+                        className="secondary small-button danger"
+                        onClick={async () => {
+                          if (!window.confirm("Durchlauf für diesen Kontakt beenden?")) return;
+                          await automationsApi.cancelRun(automationId, r.id);
+                          load();
+                        }}
+                      >
+                        Beenden
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open && (
+        <div className="modal" onClick={() => setOpen(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ alignItems: "center" }}>
+              <h3 style={{ flex: 1 }}>Verlauf: {[open.run.first_name, open.run.last_name].filter(Boolean).join(" ") || open.run.email}</h3>
+              <button type="button" className="secondary small-button" onClick={() => setOpen(null)}>
+                Schließen
+              </button>
+            </div>
+            {open.log.length ? <LogList items={open.log} /> : <p className="hint">Noch keine Schritte ausgeführt.</p>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

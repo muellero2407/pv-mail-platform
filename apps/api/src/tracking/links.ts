@@ -45,13 +45,13 @@ export function extractLinks(html: string): ExtractedLink[] {
 /**
  * Bereitet das HTML eines Newsletters für die Messung vor (einmal je Päckchen): Links → Weiterleitung mit
  * Token-Platzhalter, Pixel vor </body>. `forMessage` setzt danach je Mail nur noch das Token ein.
+ * `linkIds` ordnet jeder Ziel-URL ihre feste Nummer zu (campaign_links); unbekannte Links bleiben unverändert.
  */
-export function prepareTrackedHtml(html: string, publicBase: string): string {
+export function prepareTrackedHtml(html: string, publicBase: string, linkIds: ReadonlyMap<string, number>): string {
   const base = publicBase.replace(/\/+$/, "");
-  let i = 0;
-  let out = html.replace(HREF_RE, (all, pre: string, q: string) => {
-    if (i >= MAX_LINKS) return all;
-    return `${pre}${q}${base}/t/c/${TOKEN_PLACEHOLDER}/${i++}${q}`;
+  let out = html.replace(HREF_RE, (all, pre: string, q: string, url: string) => {
+    const idx = linkIds.get(decodeEntities(url));
+    return idx === undefined ? all : `${pre}${q}${base}/t/c/${TOKEN_PLACEHOLDER}/${idx}${q}`;
   });
   const pixel = `<img src="${base}/t/o/${TOKEN_PLACEHOLDER}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;margin:0;padding:0" />`;
   out = /<\/body>/i.test(out) ? out.replace(/<\/body>/i, `${pixel}</body>`) : out + pixel;

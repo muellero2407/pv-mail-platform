@@ -30,6 +30,7 @@ export interface CampaignDetail {
   projectTypes?: { id: string; name: string }[];
   queueConfigured?: boolean;
   interests?: string[];
+  automation?: { id: string; name: string; status: string } | null;
   brandTemplate?: { id: string; name: string };
   brandTemplates?: { id: string; name: string; isDefault: boolean }[];
   design: unknown;

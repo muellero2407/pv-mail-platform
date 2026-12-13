@@ -42,7 +42,7 @@ export function overviewRoutes() {
         )
         .bind(since7, leadsSince, leadsSince),
       db.prepare(
-        `SELECT SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS drafts,
+        `SELECT SUM(CASE WHEN status = 'draft' AND automation_id IS NULL THEN 1 ELSE 0 END) AS drafts,
                 SUM(CASE WHEN status IN ('sending','paused') THEN 1 ELSE 0 END) AS sending
          FROM campaigns WHERE channel = 'email'`,
       ),

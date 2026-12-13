@@ -1,0 +1,498 @@
+/**
+ * Automationen (Phase 5) – Ablauf ohne Cloudflare Workflows (Entscheidung des Nutzers 2026-12-13).
+ *
+ * 1. Aufnahme: Der Minuten-Takt liest neue Ereignisse (lead.received, contact.subscribed aus dem Formular) und legt
+ *    für jede passende aktive Automation einen Durchlauf (automation_runs) an – je Kontakt standardmäßig nur einmal.
+ * 2. Abarbeitung: fällige Durchläufe (next_run_at <= jetzt) werden reserviert und Schritt für Schritt ausgeführt.
+ *    „Warten“ setzt next_run_at in die Zukunft. Gestoppt wird bei Abmeldung, Bounce, Beschwerde oder Sperrliste.
+ * Free-Tarif (10 ms CPU): wenige Schritte je Takt, Rest im nächsten Takt.
+ */
+import {
+  activationProblems,
+  normalizeDefinition,
+  normalizeTriggerConfig,
+  nextBusinessTime,
+  parseRecipientList,
+  waitMinutes,
+  type AutomationDefinition,
+  type AutomationStep,
+  type AutomationTrigger,
+} from "@pv/shared";
+import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campaigns/sending.js";
+import type { Env } from "../env.js";
+import { insertEventStmt } from "../lib/events.js";
+import { newId } from "../lib/ids.js";
+import { personalize } from "../lib/personalize.js";
+import { createMailProvider } from "../mail/factory.js";
+import type { MailProvider } from "../mail/mail-provider.js";
+import { SendService } from "../mail/send-service.js";
+import { notifyRecipients } from "../leads/notify.js";
+import { forMessage, prepareTrackedHtml, trackingToken } from "../tracking/links.js";
+
+const CURSOR_KEY = "automation_cursor";
+/** Ereignisse werden mit etwas Überlappung gelesen (verschiedene Worker schreiben nahezu gleichzeitig); Doppeltes verhindert der Unique-Index. */
+const LOOKBACK_MS = 60_000;
+const INTAKE_LIMIT = 200;
+/** Reservierung eines Durchlaufs während der Ausführung. */
+const LEASE_MS = 5 * 60_000;
+const MAX_ATTEMPTS = 6;
+const STOP_STATUSES = new Set(["unsubscribed", "bounced", "complained"]);
+
+export interface AutomationRow {
+  id: string;
+  name: string;
+  trigger_type: AutomationTrigger;
+  trigger_config: string;
+  definition: string;
+  status: "draft" | "active" | "paused" | "archived";
+  activated_at: string | null;
+}
+
+export const parseAutomation = (a: AutomationRow) => ({
+  trigger: normalizeTriggerConfig(a.trigger_type, safeJson(a.trigger_config)),
+  definition: normalizeDefinition(safeJson(a.definition)),
+});
+
+function safeJson(s: string | null | undefined): unknown {
+  try {
+    return s ? JSON.parse(s) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function stepsPerTick(env: Env): number {
+  const n = Number.parseInt(env.AUTOMATION_STEPS_PER_TICK ?? "", 10);
+  return Number.isFinite(n) && n >= 1 && n <= 50 ? n : 8;
+}
+
+export function problemsFor(env: Env, a: AutomationRow): string[] {
+  const { definition } = parseAutomation(a);
+  return activationProblems(a.trigger_type, definition, { defaultNotifyRecipients: notifyRecipients(env).length > 0 });
+}
+
+// ---------------------------------------------------------------------------
+// 1. Aufnahme neuer Ereignisse
+// ---------------------------------------------------------------------------
+
+interface TriggerEvent {
+  id: string;
+  type: string;
+  contact_id: string | null;
+  data: string;
+  occurred_at: string;
+  created_at: string;
+}
+
+export async function intakeEvents(env: Env, now = new Date()): Promise<number> {
+  const db = env.DB;
+  const iso = now.toISOString();
+  const cursorRow = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(CURSOR_KEY).first<{ value: string }>();
+  // Erster Lauf: ab jetzt (alte Ereignisse lösen nichts aus).
+  const cursor = cursorRow?.value ?? iso;
+  const from = new Date(Date.parse(cursor) - LOOKBACK_MS).toISOString();
+
+  const automations = await db
+    .prepare(`SELECT * FROM automations WHERE status = 'active'`)
+    .all<AutomationRow>();
+  let created = 0;
+  let newest = cursor;
+  if (automations.results.length) {
+    const events = await db
+      .prepare(
+        `SELECT id, type, contact_id, data, occurred_at, created_at FROM events
+         WHERE created_at >= ? AND contact_id IS NOT NULL
+           AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
+             OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form'))
+         ORDER BY created_at, id LIMIT ?`,
+      )
+      .bind(from, INTAKE_LIMIT)
+      .all<TriggerEvent>();
+    for (const e of events.results) {
+      if (e.created_at > newest) newest = e.created_at;
+      const data = safeJson(e.data) as { source?: string; leadId?: string };
+      for (const a of automations.results) {
+        if (a.trigger_type !== e.type || !a.activated_at || e.occurred_at < a.activated_at) continue;
+        const { trigger, definition } = parseAutomation(a);
+        if (!definition.steps.length) continue;
+        if (e.type === "lead.received" && trigger.sources?.length && !trigger.sources.includes(data.source ?? "")) continue;
+        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context: { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null }, allowReentry: !!trigger.allowReentry, now })) created++;
+      }
+    }
+    if (events.results.length === INTAKE_LIMIT) newest = events.results[events.results.length - 1]!.created_at;
+  } else {
+    newest = iso; // keine aktive Automation: nichts nachholen
+  }
+  if (newest !== cursorRow?.value) {
+    await db
+      .prepare(
+        `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, 'system')
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .bind(CURSOR_KEY, newest, iso)
+      .run();
+  }
+  return created;
+}
+
+/** Legt einen Durchlauf an. false, wenn schon vorhanden (gleiches Ereignis bzw. Kontakt ohne Mehrfach-Durchlauf). */
+export async function startRun(
+  db: D1Database,
+  a: Pick<AutomationRow, "id">,
+  definition: AutomationDefinition,
+  contactId: string,
+  opts: { eventId: string; context: Record<string, unknown>; allowReentry: boolean; now: Date; test?: boolean },
+): Promise<string | null> {
+  const iso = opts.now.toISOString();
+  if (!opts.allowReentry && !opts.test) {
+    const prev = await db
+      .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND contact_id = ? AND is_test = 0 LIMIT 1`)
+      .bind(a.id, contactId)
+      .first();
+    if (prev) return null;
+  }
+  const id = newId();
+  const r = await db
+    .prepare(
+      `INSERT OR IGNORE INTO automation_runs (id, automation_id, contact_id, status, current_step, context, started_at, updated_at, next_run_at, trigger_event_id, is_test)
+       VALUES (?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, a.id, contactId, definition.steps[0]?.id ?? null, JSON.stringify(opts.context), iso, iso, iso, opts.eventId, opts.test ? 1 : 0)
+    .run();
+  if (!r.meta.changes) return null;
+  await insertEventStmt(db, { type: "automation.started", contactId, data: { automationId: a.id, runId: id, test: !!opts.test }, occurredAt: iso }).run();
+  return id;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Abarbeitung fälliger Durchläufe
+// ---------------------------------------------------------------------------
+
+interface RunRow {
+  id: string;
+  automation_id: string;
+  contact_id: string | null;
+  status: string;
+  current_step: string | null;
+  context: string;
+  next_run_at: string;
+  is_test: number;
+  attempts: number;
+}
+
+interface ContactRow {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  street: string | null;
+  postal_code: string | null;
+  city: string | null;
+  status: string;
+}
+
+type StepResult =
+  | { kind: "next"; note: string } // weiter mit dem nächsten Schritt
+  | { kind: "wait"; until: Date; note: string } // nächster Schritt erst später
+  | { kind: "retry"; note: string } // vorübergehender Fehler, denselben Schritt später erneut
+  | { kind: "stop"; note: string } // Durchlauf abbrechen (z. B. abgemeldet)
+  | { kind: "fail"; note: string }; // Fehler, Durchlauf als fehlgeschlagen beenden
+
+export async function processDueRuns(env: Env, provider?: MailProvider, now = () => new Date(), budget = stepsPerTick(env)): Promise<number> {
+  const db = env.DB;
+  const iso = now().toISOString();
+  const due = await db
+    .prepare(
+      `SELECT r.id, r.automation_id, r.contact_id, r.status, r.current_step, r.context, r.next_run_at, r.is_test, r.attempts
+       FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+       WHERE r.status IN ('waiting', 'running') AND r.next_run_at <= ? AND (a.status = 'active' OR r.is_test = 1)
+       ORDER BY r.next_run_at LIMIT ?`,
+    )
+    .bind(iso, budget)
+    .all<RunRow>();
+  if (!due.results.length) return 0;
+  let mail: MailProvider | null = provider ?? null;
+  const getProvider = () => (mail ??= createMailProvider(env));
+  let used = 0;
+  const automations = new Map<string, AutomationRow>();
+  for (const run of due.results) {
+    if (used >= budget) break;
+    // Reservieren (verhindert Doppelausführung bei überlappenden Takten).
+    const lease = new Date(now().getTime() + LEASE_MS).toISOString();
+    const claim = await db
+      .prepare(`UPDATE automation_runs SET status = 'running', next_run_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND next_run_at = ? AND status IN ('waiting','running')`)
+      .bind(lease, iso, run.id, run.next_run_at)
+      .run();
+    if (!claim.meta.changes) continue;
+    let a = automations.get(run.automation_id);
+    if (!a) {
+      a = (await db.prepare(`SELECT * FROM automations WHERE id = ?`).bind(run.automation_id).first<AutomationRow>()) ?? undefined;
+      if (a) automations.set(a.id, a);
+    }
+    if (!a) continue;
+    used += await advanceRun(env, a, run, getProvider, now, budget - used);
+  }
+  return used;
+}
+
+/** Führt Schritte eines Durchlaufs aus, bis gewartet werden muss, er endet oder das Budget aufgebraucht ist. */
+async function advanceRun(env: Env, a: AutomationRow, run: RunRow, provider: () => MailProvider, now: () => Date, budget: number): Promise<number> {
+  const db = env.DB;
+  const { definition } = parseAutomation(a);
+  const context = safeJson(run.context) as Record<string, unknown>;
+  let stepId = run.current_step;
+  let used = 0;
+  while (true) {
+    const idx = definition.steps.findIndex((s) => s.id === stepId);
+    if (idx < 0) return (await finish(db, run, "completed", stepId ? "Schritt nicht mehr vorhanden – beendet" : null, now())), used;
+    if (used >= Math.max(1, budget)) {
+      await setRun(db, run.id, { status: "waiting", current_step: stepId, next_run_at: now().toISOString(), attempts: run.attempts }, now());
+      return used;
+    }
+    const step = definition.steps[idx]!;
+    const contact = run.contact_id
+      ? await db
+          .prepare(`SELECT id, email, phone, first_name, last_name, company, street, postal_code, city, status FROM contacts WHERE id = ?`)
+          .bind(run.contact_id)
+          .first<ContactRow>()
+      : null;
+    let res: StepResult;
+    if (!contact) res = { kind: "stop", note: "Kontakt gelöscht" };
+    else if (STOP_STATUSES.has(contact.status)) res = { kind: "stop", note: `Kontakt ${contact.status === "unsubscribed" ? "abgemeldet" : contact.status === "bounced" ? "unzustellbar" : "hat sich beschwert"}` };
+    else if (contact.email && (await db.prepare(`SELECT 1 FROM suppressions WHERE channel = 'email' AND address = ?`).bind(contact.email.toLowerCase()).first()) && step.type === "email")
+      res = { kind: "stop", note: "Adresse auf der Sperrliste" };
+    else {
+      try {
+        res = await executeStep(env, a, step, contact, run, context, provider, now());
+      } catch (e) {
+        res = { kind: "retry", note: e instanceof Error ? e.message.slice(0, 200) : "Fehler" };
+      }
+    }
+    used++;
+    await insertEventStmt(db, {
+      type: "automation.step",
+      contactId: run.contact_id,
+      data: { automationId: a.id, runId: run.id, stepId: step.id, stepType: step.type, result: res.kind, note: res.note },
+      occurredAt: now().toISOString(),
+    }).run();
+
+    const nextId = definition.steps[idx + 1]?.id ?? null;
+    switch (res.kind) {
+      case "next":
+        stepId = nextId;
+        run.attempts = 0;
+        if (!stepId) return (await finish(db, run, "completed", null, now())), used;
+        continue;
+      case "wait":
+        await setRun(db, run.id, { status: "waiting", current_step: nextId, next_run_at: res.until.toISOString(), attempts: 0 }, now());
+        if (!nextId) await finish(db, run, "completed", null, now());
+        return used;
+      case "retry": {
+        const attempts = run.attempts + 1;
+        if (attempts >= MAX_ATTEMPTS) return (await finish(db, run, "failed", res.note, now())), used;
+        const later = new Date(now().getTime() + Math.min(60, 2 ** attempts) * 60_000);
+        await db
+          .prepare(`UPDATE automation_runs SET status = 'waiting', current_step = ?, next_run_at = ?, error = ?, updated_at = ? WHERE id = ?`)
+          .bind(step.id, later.toISOString(), res.note, now().toISOString(), run.id)
+          .run();
+        return used;
+      }
+      case "stop":
+        return (await finish(db, run, "cancelled", res.note, now())), used;
+      case "fail":
+        return (await finish(db, run, "failed", res.note, now())), used;
+    }
+  }
+}
+
+async function setRun(db: D1Database, id: string, v: { status: string; current_step: string | null; next_run_at: string; attempts: number }, now: Date) {
+  await db
+    .prepare(`UPDATE automation_runs SET status = ?, current_step = ?, next_run_at = ?, attempts = ?, error = NULL, updated_at = ? WHERE id = ?`)
+    .bind(v.status, v.current_step, v.next_run_at, v.attempts, now.toISOString(), id)
+    .run();
+}
+
+async function finish(db: D1Database, run: RunRow, status: "completed" | "cancelled" | "failed", note: string | null, now: Date) {
+  const iso = now.toISOString();
+  await db.batch([
+    db
+      .prepare(`UPDATE automation_runs SET status = ?, next_run_at = NULL, error = ?, finished_at = ?, updated_at = ? WHERE id = ?`)
+      .bind(status, note, iso, iso, run.id),
+    insertEventStmt(db, { type: `automation.${status}`, contactId: run.contact_id, data: { automationId: run.automation_id, runId: run.id, note }, occurredAt: iso }),
+  ]);
+}
+
+async function executeStep(
+  env: Env,
+  a: AutomationRow,
+  step: AutomationStep,
+  contact: ContactRow,
+  run: RunRow,
+  context: Record<string, unknown>,
+  provider: () => MailProvider,
+  now: Date,
+): Promise<StepResult> {
+  switch (step.type) {
+    case "wait": {
+      if (run.is_test) return { kind: "wait", until: now, note: "Testlauf: Wartezeit übersprungen" };
+      let until = new Date(now.getTime() + waitMinutes(step) * 60_000);
+      if (step.businessHours) until = nextBusinessTime(until);
+      return { kind: "wait", until, note: `bis ${until.toISOString()}` };
+    }
+    case "tag":
+      return applyTag(env.DB, contact.id, step.action, step.tag, now);
+    case "notify":
+      return notify(env, step, contact, context, provider());
+    case "email":
+      return sendStepEmail(env, a, step, contact, run, provider(), now);
+  }
+}
+
+async function applyTag(db: D1Database, contactId: string, action: "add" | "remove", name: string, now: Date): Promise<StepResult> {
+  const iso = now.toISOString();
+  if (action === "add") {
+    await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO tags (id, name, created_at) VALUES (?, ?, ?)`).bind(newId(), name, iso),
+      db.prepare(`INSERT OR IGNORE INTO contact_tags (contact_id, tag_id, created_at) SELECT ?, id, ? FROM tags WHERE name = ?`).bind(contactId, iso, name),
+    ]);
+    return { kind: "next", note: `Merkmal „${name}“ gesetzt` };
+  }
+  await db
+    .prepare(`DELETE FROM contact_tags WHERE contact_id = ? AND tag_id IN (SELECT id FROM tags WHERE name = ?)`)
+    .bind(contactId, name)
+    .run();
+  return { kind: "next", note: `Merkmal „${name}“ entfernt` };
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", landingpage: "Website", meta_ads: "Meta" };
+
+async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }>, c: ContactRow, context: Record<string, unknown>, provider: MailProvider): Promise<StepResult> {
+  const to = parseRecipientList(step.to);
+  const recipients = to.length ? to : notifyRecipients(env);
+  if (!recipients.length) return { kind: "fail", note: "Kein Empfänger für die Benachrichtigung" };
+  const person = { firstName: c.first_name, lastName: c.last_name, email: c.email };
+  const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || "(ohne Namen)";
+  const rows: [string, string | null][] = [
+    ["Name", name],
+    ["Firma", c.company],
+    ["E-Mail", c.email],
+    ["Telefon", c.phone],
+    ["Adresse", [c.street, [c.postal_code, c.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || null],
+  ];
+  if (typeof context.leadId === "string") {
+    const lead = await env.DB.prepare(`SELECT source, form_name, raw_payload FROM leads WHERE id = ?`)
+      .bind(context.leadId)
+      .first<{ source: string; form_name: string | null; raw_payload: string }>();
+    if (lead) {
+      const raw = safeJson(lead.raw_payload) as Record<string, unknown>;
+      rows.push(["Anfrage über", `${SOURCE_LABEL[lead.source] ?? lead.source}${lead.form_name ? ` – ${lead.form_name}` : ""}`]);
+      if (typeof raw.message === "string") rows.push(["Nachricht", raw.message.slice(0, 2000)]);
+      if (Array.isArray(raw.interests)) rows.push(["Interesse", raw.interests.filter((x) => typeof x === "string").join(", ")]);
+    }
+  }
+  const filled = rows.filter(([, v]) => v) as [string, string][];
+  const subject = personalize(step.subject, person, "text").slice(0, 200);
+  const message = personalize(step.message, person, "text");
+  const text = [message, "", ...filled.map(([k, v]) => `${k}: ${v}`)].join("\n").trim();
+  const html = `<!doctype html><html lang="de"><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433">
+${message ? `<p style="white-space:pre-wrap;font-size:15px">${esc(message)}</p>` : ""}
+<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px">
+${filled.map(([k, v]) => `<tr><td style="color:#5b6475;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join("\n")}
+</table>
+<p style="font-size:12px;color:#5b6475">Automatische Benachrichtigung der Mail-Plattform.</p>
+</body></html>`;
+  const service = new SendService(env, provider);
+  let sent = 0;
+  for (const address of recipients) {
+    const r = await service.sendEmail({ to: address, subject, text, html, kind: "transactional", contactId: null, automationRunId: null });
+    if (r.status === "sent") sent++;
+    else if (r.status === "failed" && r.retryable) return { kind: "retry", note: r.error };
+  }
+  return sent ? { kind: "next", note: `Benachrichtigung an ${sent} Empfänger` } : { kind: "fail", note: "Benachrichtigung nicht zugestellt" };
+}
+
+async function sendStepEmail(
+  env: Env,
+  a: AutomationRow,
+  step: Extract<AutomationStep, { type: "email" }>,
+  contact: ContactRow,
+  run: RunRow,
+  provider: MailProvider,
+  now: Date,
+): Promise<StepResult> {
+  const db = env.DB;
+  const leadReply = step.mode === "lead_reply";
+  if (leadReply && a.trigger_type !== "lead.received") return { kind: "fail", note: "Antwort auf Anfrage nur beim Auslöser „Neue Anfrage“" };
+  if (!contact.email) return { kind: "next", note: "Übersprungen: keine E-Mail-Adresse" };
+  if (!leadReply && contact.status !== "subscribed") return { kind: "next", note: "Übersprungen: keine Newsletter-Einwilligung" };
+  const c = await loadCampaign(db, step.campaignId);
+  if (!c?.html || !c.text || !c.subject) return { kind: "fail", note: "E-Mail ist noch nicht fertig gestaltet (Betreff/Inhalt fehlt)" };
+
+  const iso = now.toISOString();
+  const messageId = newId();
+  const kind = leadReply ? "transactional" : "automation";
+  await db
+    .prepare(
+      `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, automation_run_id, address, subject, status, provider, created_at, updated_at)
+       VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'queued', 'ses', ?, ?)`,
+    )
+    .bind(messageId, kind, contact.id, c.id, run.id, contact.email, c.subject, iso, iso)
+    .run();
+
+  let html = c.html;
+  // Messung nur bei Werbe-Mails an Abonnenten (Einwilligung umfasst die Messung); Antworten auf Anfragen nie.
+  if (!leadReply && trackingEnabled(env)) {
+    await registerLinks(db, c, iso);
+    html = forMessage(prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)), await trackingToken(env.UNSUBSCRIBE_SECRET!, messageId));
+  }
+  const person = { firstName: contact.first_name, lastName: contact.last_name, email: contact.email };
+  const r = await new SendService(env, provider).sendEmail({
+    to: contact.email,
+    subject: personalize(c.subject, person, "text"),
+    html: personalize(html, person, "html"),
+    text: personalize(c.text, person, "text"),
+    kind,
+    contactId: contact.id,
+    campaignId: c.id,
+    automationRunId: run.id,
+    existingMessageId: messageId,
+  });
+  switch (r.status) {
+    case "sent":
+      return { kind: "next", note: `E-Mail „${c.subject}“ verschickt` };
+    case "not_subscribed":
+      return { kind: "next", note: "Übersprungen: keine Newsletter-Einwilligung" };
+    case "suppressed":
+      return { kind: "stop", note: "Adresse auf der Sperrliste" };
+    case "failed":
+      return r.retryable ? { kind: "retry", note: r.error } : { kind: "fail", note: r.error };
+  }
+}
+
+/** Testlauf sofort ausführen (Wartezeiten werden übersprungen). */
+export async function runTestNow(env: Env, runId: string, provider?: MailProvider, now = () => new Date()): Promise<void> {
+  const db = env.DB;
+  let mail: MailProvider | null = provider ?? null;
+  const getProvider = () => (mail ??= createMailProvider(env));
+  for (let i = 0; i < 40; i++) {
+    const run = await db
+      .prepare(`SELECT id, automation_id, contact_id, status, current_step, context, next_run_at, is_test, attempts FROM automation_runs WHERE id = ? AND is_test = 1`)
+      .bind(runId)
+      .first<RunRow>();
+    if (!run || (run.status !== "waiting" && run.status !== "running") || !run.next_run_at || run.next_run_at > now().toISOString()) return;
+    const a = await db.prepare(`SELECT * FROM automations WHERE id = ?`).bind(run.automation_id).first<AutomationRow>();
+    if (!a) return;
+    await advanceRun(env, a, run, getProvider, now, 40);
+  }
+}
+
+/** Minuten-Takt (nur Admin-Worker). */
+export async function runAutomationTick(env: Env, now = new Date()): Promise<{ started: number; steps: number }> {
+  if (env.WORKER_ROLE === "public") return { started: 0, steps: 0 };
+  const started = await intakeEvents(env, now);
+  const steps = await processDueRuns(env, undefined, () => new Date());
+  return { started, steps };
+}

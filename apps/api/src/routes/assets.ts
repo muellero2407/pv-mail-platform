@@ -217,7 +217,8 @@ export function assetRoutes(deps: AppDeps) {
     if (!asset) return c.json({ error: "not_found" }, 404);
     const use = await db
       .prepare(
-        `SELECT sum(CASE WHEN c.status = 'draft' THEN 1 ELSE 0 END) AS drafts, sum(CASE WHEN c.status <> 'draft' THEN 1 ELSE 0 END) AS sent
+        `SELECT sum(CASE WHEN c.status = 'draft' AND c.automation_id IS NULL THEN 1 ELSE 0 END) AS drafts,
+                sum(CASE WHEN c.status <> 'draft' OR c.automation_id IS NOT NULL THEN 1 ELSE 0 END) AS sent
          FROM campaigns c JOIN templates t ON t.id = c.template_id
          WHERE instr(coalesce(t.design_json, ''), ?) > 0 OR instr(coalesce(t.html, ''), ?) > 0`,
       )

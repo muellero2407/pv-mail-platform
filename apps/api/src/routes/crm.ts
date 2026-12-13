@@ -196,7 +196,7 @@ export function crmRoutes(deps: AppDeps) {
       .bind(id)
       .first<Record<string, unknown> & { email: string | null; attributes: string }>();
     if (!contact) return c.json({ error: "not_found" }, 404);
-    const [consents, deals, messages, leads, tags, suppression] = await db.batch([
+    const [consents, deals, messages, leads, tags, suppression, automations] = await db.batch([
       db
         .prepare(
           `SELECT action, method, source, occurred_at, details FROM consents
@@ -226,6 +226,13 @@ export function crmRoutes(deps: AppDeps) {
         .bind(id),
       db.prepare(`SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = ? ORDER BY t.name`).bind(id),
       db.prepare(`SELECT reason, created_at FROM suppressions WHERE channel = 'email' AND address = ?`).bind(contact.email ?? ""),
+      db
+        .prepare(
+          `SELECT a.id AS automation_id, a.name, r.status, r.started_at, r.finished_at, r.next_run_at, r.error, r.is_test
+           FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+           WHERE r.contact_id = ? ORDER BY r.started_at DESC LIMIT 20`,
+        )
+        .bind(id),
     ]);
     let crmTags: string[] = [];
     try {
@@ -253,6 +260,7 @@ export function crmRoutes(deps: AppDeps) {
       deals: deals!.results,
       messages: messages!.results,
       leads: leads!.results,
+      automations: automations!.results,
     });
   });
 

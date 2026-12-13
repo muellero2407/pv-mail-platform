@@ -37,7 +37,7 @@ describe("Link-Logik", () => {
       { idx: 0, url: "https://a.example/x?p=1&q=2", label: "Mehr lesen" },
       { idx: 1, url: "https://b.example/", label: "Wärmepumpe" },
     ]);
-    const out = prepareTrackedHtml(html, "https://go.example.test/");
+    const out = prepareTrackedHtml(html, "https://go.example.test/", new Map([["https://a.example/x?p=1&q=2", 0], ["https://b.example/", 1]]));
     expect(out).toContain(`href="https://go.example.test/t/c/__PV_TRACK_TOKEN__/0"`);
     expect(out).toContain(`href='https://go.example.test/t/c/__PV_TRACK_TOKEN__/1'`);
     expect(out).toContain(`href="{{unsubscribe_url}}"`);

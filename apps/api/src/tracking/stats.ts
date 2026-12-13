@@ -37,7 +37,7 @@ export async function campaignStats(db: D1Database, campaignId: string): Promise
            SUM(CASE WHEN opened_at IS NULL AND auto_opened_at IS NOT NULL THEN 1 ELSE 0 END) AS autoOpenedOnly,
            SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked,
            SUM(CASE WHEN clicked_at IS NULL AND auto_clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS scannerOnly
-         FROM messages WHERE campaign_id = ? AND kind = 'campaign'`,
+         FROM messages WHERE campaign_id = ? AND kind <> 'test'`,
       )
       .bind(campaignId),
     db

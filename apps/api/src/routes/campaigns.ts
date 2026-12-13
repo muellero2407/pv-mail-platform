@@ -42,6 +42,7 @@ interface CampaignRow {
   recipients_total: number | null;
   scheduled_by: string | null;
   send_error: string | null;
+  automation_id: string | null;
 }
 
 interface TemplateRow {
@@ -81,7 +82,7 @@ export function campaignRoutes(deps: AppDeps) {
     const campaign = await db
       .prepare(
         `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id, brand_id, project_types,
-                recipients_total, scheduled_by, send_error
+                recipients_total, scheduled_by, send_error, automation_id
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
       .bind(id)
@@ -101,7 +102,7 @@ export function campaignRoutes(deps: AppDeps) {
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('sent','delivered','complained')) AS reached,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.opened_at IS NOT NULL) AS opened,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.clicked_at IS NOT NULL) AS clicked
-       FROM campaigns c WHERE c.channel = 'email' ORDER BY c.updated_at DESC LIMIT 500`,
+       FROM campaigns c WHERE c.channel = 'email' AND c.automation_id IS NULL ORDER BY c.updated_at DESC LIMIT 500`,
     ).all<Record<string, unknown> & { project_types: string }>();
     return c.json({
       items: rows.results.map((r) => ({ ...r, project_types: parseProjectTypes(r.project_types) })),
@@ -139,6 +140,9 @@ export function campaignRoutes(deps: AppDeps) {
       projectTypes: await projectTypeOptions(c.env.DB),
       progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
       queueConfigured: !!c.env.SEND_QUEUE,
+      automation: found.campaign.automation_id
+        ? await c.env.DB.prepare(`SELECT id, name, status FROM automations WHERE id = ?`).bind(found.campaign.automation_id).first()
+        : null,
       interests: await loadInterests(c.env.DB),
       design,
       html: found.template?.html ?? null,
@@ -277,7 +281,7 @@ export function campaignRoutes(deps: AppDeps) {
     const db = c.env.DB;
     const found = await load(db, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);
-    if (found.campaign.status !== "draft") return c.json({ error: "not_deletable" }, 409);
+    if (found.campaign.status !== "draft" || found.campaign.automation_id) return c.json({ error: "not_deletable" }, 409);
     const sent = await db.prepare(`SELECT 1 AS x FROM messages WHERE campaign_id = ? AND kind = 'campaign' LIMIT 1`).bind(found.campaign.id).first();
     if (sent) return c.json({ error: "not_deletable" }, 409);
     // Testmails behalten ihr Protokoll, verlieren nur den Bezug (ON DELETE SET NULL).
@@ -337,6 +341,7 @@ export function campaignRoutes(deps: AppDeps) {
     const found = await load(db, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);
     const camp = found.campaign;
+    if (camp.automation_id) return c.json({ error: "automation_mail" }, 409);
     if (camp.status !== "draft") return c.json({ error: "not_editable" }, 409);
     if (!c.env.SEND_QUEUE) return c.json({ error: "queue_not_configured" }, 503);
     if (!camp.subject?.trim()) return c.json({ error: "subject_missing" }, 400);

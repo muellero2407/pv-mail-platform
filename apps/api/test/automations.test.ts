@@ -1,0 +1,196 @@
+import { env } from "cloudflare:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import { nextBusinessTime } from "@pv/shared";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { intakeEvents, processDueRuns } from "../src/automations/engine.js";
+import type { Env } from "../src/env.js";
+import { RecordingMailProvider } from "./helpers.js";
+
+let privateKey: CryptoKey;
+let keys: JWTVerifyGetKey;
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey as CryptoKey;
+  keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" }] });
+});
+beforeEach(async () => {
+  await env.DB.prepare(`DELETE FROM settings WHERE key = 'automation_cursor'`).run();
+  await env.DB.prepare(`UPDATE automations SET status = 'paused'`).run(); // andere Tests stören nicht
+});
+async function auth(): Promise<Record<string, string>> {
+  const t = await new SignJWT({ email: "team@example.test" })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setSubject("user-1")
+    .setIssuer("https://test-team.cloudflareaccess.com")
+    .setAudience("test-aud")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(privateKey);
+  return { "cf-access-jwt-assertion": t, "content-type": "application/json" };
+}
+
+const HTML = `<html><body><p>Hallo {{vorname|du}}</p><a href="https://shop.example/wp">Mehr</a><p>Musterstraße 1</p><a href="{{unsubscribe_url}}">Abmelden</a></body></html>`;
+const TEXT = `Hallo {{vorname|du}} Musterstraße 1 {{unsubscribe_url}}`;
+
+function setup() {
+  const provider = new RecordingMailProvider();
+  const app = createApp({ accessKeys: () => keys, mailProvider: () => provider });
+  const call = async (path: string, method = "GET", body?: unknown) =>
+    app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, env as Env);
+  return { provider, call };
+}
+
+async function contact(status: string) {
+  const id = `auto-${crypto.randomUUID().slice(0, 12)}`;
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO contacts (id, email, first_name, status, created_at, updated_at) VALUES (?, ?, 'Anna', ?, ?, ?)`)
+    .bind(id, `${id}@example.test`, status, now, now)
+    .run();
+  return id;
+}
+
+async function leadEvent(contactId: string, at: Date, source = "landingpage", extra: Record<string, unknown> = {}) {
+  const iso = at.toISOString();
+  const id = `01EV${crypto.randomUUID().replace(/-/g, "").slice(0, 22).toUpperCase()}`;
+  await env.DB.prepare(`INSERT INTO events (id, type, contact_id, data, occurred_at, created_at) VALUES (?, 'lead.received', ?, ?, ?, ?)`)
+    .bind(id, contactId, JSON.stringify({ leadId: null, source, isTest: false, ...extra }), iso, iso)
+    .run();
+}
+
+async function build(call: ReturnType<typeof setup>["call"], trigger = "lead.received") {
+  const { id } = (await (await call("/automations", "POST", { name: "Anfrage-Strecke", trigger_type: trigger })).json()) as { id: string };
+  const mail = (await (await call(`/automations/${id}/emails`, "POST", {})).json()) as { id: string };
+  const steps = [
+    { id: "n1", type: "notify", to: "vertrieb@example.test", subject: "Neue Anfrage von {{vorname}}", message: "Bitte melden." },
+    { id: "w1", type: "wait", amount: 2, unit: "days", businessHours: true },
+    { id: "e1", type: "email", campaignId: mail.id, mode: "marketing" },
+    { id: "t1", type: "tag", action: "add", tag: "Strecke Anfrage durchlaufen" },
+  ];
+  expect((await call(`/automations/${id}`, "PUT", { trigger_config: { sources: ["landingpage"] }, definition: { steps } })).status).toBe(200);
+  return { id, mailId: mail.id };
+}
+
+describe("Automationen", () => {
+  it("prüft vor dem Aktivieren, nimmt passende Anfragen auf und arbeitet die Schritte ab", async () => {
+    const { call, provider } = setup();
+    const { id, mailId } = await build(call);
+
+    const notReady = await call(`/automations/${id}/activate`, "POST", {});
+    expect(notReady.status).toBe(400);
+    expect(((await notReady.json()) as { problems: string[] }).problems.join(" ")).toMatch(/nicht gestaltet/);
+
+    expect((await call(`/campaigns/${mailId}`, "PUT", { subject: "Danke, {{vorname}}", html: HTML, text: TEXT, design: {} })).status).toBe(200);
+    // Automations-Mails erscheinen nicht in der Newsletter-Liste und lassen sich nicht als Newsletter versenden.
+    const list = (await (await call(`/campaigns`)).json()) as { items: { id: string }[] };
+    expect(list.items.some((i) => i.id === mailId)).toBe(false);
+    expect((await call(`/campaigns/${mailId}/send`, "POST", {})).status).toBe(409);
+    expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+    expect((await call(`/automations/${id}`, "PUT", { name: "x" })).status).toBe(409); // erst pausieren
+
+    const t0 = new Date(Date.now() + 1000);
+    const sub = await contact("subscribed");
+    const none = await contact("none");
+    const meta = await contact("subscribed");
+    await leadEvent(sub, t0);
+    await leadEvent(none, t0);
+    await leadEvent(meta, t0, "meta_ads"); // andere Quelle → nicht aufgenommen
+    await leadEvent(sub, t0); // zweite Anfrage desselben Kontakts → kein zweiter Durchlauf
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 5000))).toBe(2);
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 65000))).toBe(0); // erneutes Lesen: nichts doppelt
+
+    // Schritt 1 (Benachrichtigung) + Warten
+    const t1 = new Date(t0.getTime() + 70_000);
+    await processDueRuns(env as Env, provider, () => t1, 20);
+    const notes = provider.sent.filter((m) => m.to === "vertrieb@example.test");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]!.subject).toBe("Neue Anfrage von Anna");
+    const waiting = await env.DB.prepare(`SELECT contact_id, status, current_step, next_run_at FROM automation_runs WHERE automation_id = ? ORDER BY contact_id`)
+      .bind(id)
+      .all<{ status: string; current_step: string; next_run_at: string }>();
+    expect(waiting.results.every((r) => r.status === "waiting" && r.current_step === "e1")).toBe(true);
+    expect(waiting.results[0]!.next_run_at).toBe(nextBusinessTime(new Date(t1.getTime() + 2 * 86_400_000)).toISOString());
+
+    // Nach der Wartezeit: E-Mail nur an den Abonnenten, Merkmal für beide, dann abgeschlossen.
+    const t2 = new Date(Date.parse(waiting.results[0]!.next_run_at) + 1000);
+    await processDueRuns(env as Env, provider, () => t2, 20);
+    const mails = provider.sent.filter((m) => m.subject === "Danke, Anna");
+    expect(mails.map((m) => m.to)).toEqual([`${sub}@example.test`]);
+    expect(mails[0]!.html).toMatch(/\/t\/o\//); // Messung bei Werbe-Mail an Abonnenten
+    const done = await env.DB.prepare(`SELECT status FROM automation_runs WHERE automation_id = ?`).bind(id).all<{ status: string }>();
+    expect(done.results.map((r) => r.status)).toEqual(["completed", "completed"]);
+    const tagged = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE t.name = 'Strecke Anfrage durchlaufen' AND ct.contact_id IN (?, ?)`,
+    )
+      .bind(sub, none)
+      .first<{ n: number }>();
+    expect(tagged?.n).toBe(2);
+
+    const detail = (await (await call(`/automations/${id}`)).json()) as { runCounts: Record<string, number>; emails: { reached: number }[] };
+    expect(detail.runCounts.completed).toBe(2);
+    expect(detail.emails[0]!.reached).toBe(1);
+    const log = (await (await call(`/automations/${id}/runs`)).json()) as { items: { id: string }[] };
+    const steps = (await (await call(`/automations/${id}/runs/${log.items[0]!.id}/log`)).json()) as { items: { type: string }[] };
+    expect(steps.items.map((s) => s.type)).toContain("automation.completed");
+  });
+
+  it("stoppt bei Abmeldung, ignoriert alte Ereignisse und Test-Leads", async () => {
+    const { call, provider } = setup();
+    const { id, mailId } = await build(call);
+    await call(`/campaigns/${mailId}`, "PUT", { subject: "Hallo", html: HTML, text: TEXT, design: {} });
+    const old = await contact("subscribed");
+    await leadEvent(old, new Date(Date.now() - 30_000)); // vor dem Aktivieren
+    expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+    const t0 = new Date(Date.now() + 120_000); // außerhalb des Lesefensters früherer Tests
+    const k = await contact("subscribed");
+    const testLead = await contact("subscribed");
+    await leadEvent(k, t0);
+    await leadEvent(testLead, t0, "landingpage", { isTest: true });
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 5000))).toBe(1);
+    await env.DB.prepare(`UPDATE contacts SET status = 'unsubscribed' WHERE id = ?`).bind(k).run();
+    await processDueRuns(env as Env, provider, () => new Date(t0.getTime() + 10_000), 20);
+    const run = await env.DB.prepare(`SELECT status, error FROM automation_runs WHERE automation_id = ?`).bind(id).first<{ status: string; error: string }>();
+    expect(run).toMatchObject({ status: "cancelled", error: "Kontakt abgemeldet" });
+    expect(provider.sent).toHaveLength(0);
+  });
+
+  it("Testlauf überspringt Wartezeiten; „Antwort auf Anfrage“ nur bei Anfragen", async () => {
+    const { call, provider } = setup();
+    const { id, mailId } = await build(call);
+    await call(`/campaigns/${mailId}`, "PUT", { subject: "Eingang bestätigt", html: HTML, text: TEXT, design: {} });
+    const k = await contact("none");
+    const def = (await (await call(`/automations/${id}`)).json()) as { definition: { steps: { id: string; type: string; mode?: string }[] } };
+    const steps = def.definition.steps.map((s) => (s.type === "email" ? { ...s, mode: "lead_reply" } : s));
+    expect((await call(`/automations/${id}`, "PUT", { definition: { steps } })).status).toBe(200);
+
+    const r = (await (await call(`/automations/${id}/test`, "POST", { email: `${k}@example.test` })).json()) as { status: string; log: { type: string; data: { note?: string } }[] };
+    expect(r.status).toBe("completed");
+    expect(r.log.some((l) => l.data.note === "Testlauf: Wartezeit übersprungen")).toBe(true);
+    // Antwort auf Anfrage geht auch ohne Newsletter-Einwilligung raus – ohne Messung.
+    const reply = provider.sent.find((m) => m.to === `${k}@example.test`)!;
+    expect(reply.subject).toBe("Eingang bestätigt");
+    expect(reply.html).not.toMatch(/\/t\/o\//);
+    // Testläufe zählen nicht als echte Durchläufe (Kontakt kann später echt starten).
+    const counts = (await (await call(`/automations/${id}`)).json()) as { runCounts: Record<string, number> };
+    expect(counts.runCounts.completed ?? 0).toBe(0);
+
+    // Bei „Anmeldung bestätigt“ ist die Antwort-Mail nicht erlaubt.
+    expect((await call(`/automations/${id}`, "PUT", { trigger_type: "contact.subscribed" })).status).toBe(200);
+    const blocked = await call(`/automations/${id}/activate`, "POST", {});
+    expect(blocked.status).toBe(400);
+    expect(JSON.stringify(await blocked.json())).toMatch(/nur beim Auslöser/);
+
+    // Löschen ohne echte Durchläufe entfernt auch die Mail.
+    expect(((await (await call(`/automations/${id}`, "DELETE")).json()) as { archived: boolean }).archived).toBe(false);
+    expect(await env.DB.prepare(`SELECT 1 FROM campaigns WHERE id = ?`).bind(mailId).first()).toBeNull();
+  });
+});
+
+describe("Geschäftszeiten", () => {
+  it("verschiebt auf Mo–Fr 9–17 Uhr deutscher Zeit", () => {
+    // Fr 12.12.2025? → nutze festen Termin: Samstag 2026-12-12 10:00 UTC = 11:00 Berlin → Montag 9:00 Berlin = 08:00 UTC
+    expect(nextBusinessTime(new Date("2026-12-12T10:00:00Z")).toISOString()).toBe("2026-12-14T08:00:00.000Z");
+    expect(nextBusinessTime(new Date("2026-12-14T10:30:00Z")).toISOString()).toBe("2026-12-14T10:30:00.000Z");
+    expect(nextBusinessTime(new Date("2026-07-03T16:10:00Z")).toISOString()).toBe("2026-07-06T07:00:00.000Z"); // Fr 18:10 Sommerzeit
+  });
+});

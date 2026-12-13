@@ -1,5 +1,6 @@
 import { createApp } from "./app.js";
 import { processSendJob, runCampaignTick } from "./campaigns/sending.js";
+import { runAutomationTick } from "./automations/engine.js";
 import { runCrmTick } from "./crm/run.js";
 import type { Env, SendJob } from "./env.js";
 
@@ -13,6 +14,9 @@ export default {
         // Zuerst der (leichte) Newsletter-Takt: geplante Newsletter starten, hängende Päckchen neu einreihen.
         await runCampaignTick(env).catch((e: unknown) => {
           console.error("Newsletter-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runAutomationTick(env).catch((e: unknown) => {
+          console.error("Automationen-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));

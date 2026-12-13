@@ -19,7 +19,7 @@ interface TrackedMessage {
 
 async function loadMessage(db: D1Database, messageId: string): Promise<TrackedMessage | null> {
   return db
-    .prepare(`SELECT id, campaign_id, contact_id, sent_at FROM messages WHERE id = ? AND kind = 'campaign'`)
+    .prepare(`SELECT id, campaign_id, contact_id, sent_at FROM messages WHERE id = ? AND kind IN ('campaign', 'automation')`)
     .bind(messageId)
     .first<TrackedMessage>();
 }
