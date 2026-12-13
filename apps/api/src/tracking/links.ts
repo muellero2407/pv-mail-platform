@@ -112,6 +112,8 @@ export interface RequestInfo {
   userAgent: string;
   asOrganization: string;
   method: string;
+  /** Land/Bundesland, z. B. "DE-BY" (nur grob, keine IP). */
+  region?: string | null;
 }
 
 /**
@@ -140,3 +142,42 @@ export function isAutomaticClick(r: RequestInfo, msSinceSent: number | null, bur
 }
 
 export const trackingTokenPlaceholder = TOKEN_PLACEHOLDER;
+
+// ---------------------------------------------------------------------------
+// UTM-Kennzeichnung der eigenen Website-Links (Auswertung in der Website-Statistik)
+// ---------------------------------------------------------------------------
+
+/** Kurzname für utm_campaign (keine Personendaten, nur der Newsletter-Name). */
+export function utmSlug(name: string | null): string {
+  const s = (name ?? "newsletter")
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return s || "newsletter";
+}
+
+/**
+ * Hängt utm_source/utm_medium/utm_campaign an Links auf eigene Domains (ownHosts) an.
+ * Vorhandene utm_-Angaben im Link bleiben unverändert; fremde Websites bekommen nichts.
+ */
+export function withUtm(url: string, ownHosts: readonly string[], campaignName: string | null, medium: "newsletter" | "automation"): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (!ownHosts.includes(host)) return url;
+  if ([...u.searchParams.keys()].some((k) => k.toLowerCase().startsWith("utm_"))) return url;
+  u.searchParams.set("utm_source", "newsletter");
+  u.searchParams.set("utm_medium", medium === "automation" ? "automation" : "email");
+  u.searchParams.set("utm_campaign", utmSlug(campaignName));
+  return u.toString();
+}

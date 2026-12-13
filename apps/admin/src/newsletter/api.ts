@@ -54,6 +54,39 @@ export interface CampaignStats {
   interests: { interest: string; contacts: number }[];
   firstOpenAt: string | null;
   lastActivityAt: string | null;
+  tracked?: boolean;
+  devices?: Breakdown[];
+  os?: Breakdown[];
+  clients?: Breakdown[];
+  regions?: Breakdown[];
+  providers?: { key: string; sent: number; opened: number; clicked: number }[];
+  timeline?: { start: string | null; opens: number[]; clicks: number[]; laterOpens: number; laterClicks: number };
+  impact?: CampaignImpact;
+}
+
+export interface Breakdown {
+  key: string;
+  opens: number;
+  clicks: number;
+}
+
+export interface CampaignImpact {
+  leads: number;
+  projects: number;
+  orders: number;
+  orderAmount: number;
+}
+
+export interface Insights {
+  campaigns: { id: string; name: string; sent_at: string | null; reached: number; opened: number; clicked: number; unsubscribed: number; bounced: number; impact: CampaignImpact }[];
+  heat: { opens: number[][]; clicks: number[][]; since: string };
+  topics: { interest: string; clicks: number; contacts: number }[];
+}
+
+export interface AttributionSettings {
+  orderStatusIds: string[];
+  leadDays: number;
+  dealDays: number;
 }
 
 export interface TestResult {
@@ -82,6 +115,9 @@ export const newsletterApi = {
     request<{ ok: true; updated_at: string }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   duplicate: (id: string) => request<{ id: string }>(`${base}/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: "{}" }),
   remove: (id: string) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  insights: () => request<Insights>(`${base}/insights`),
+  attribution: () => request<{ settings: AttributionSettings; statuses: { id: string; name: string }[] }>(`${base}/attribution`),
+  saveAttribution: (s: AttributionSettings) => request<{ settings: AttributionSettings }>(`${base}/attribution`, { method: "PUT", body: JSON.stringify(s) }),
   stats: (id: string) => request<{ stats: CampaignStats }>(`${base}/${encodeURIComponent(id)}/stats`),
   test: (id: string, to: string[]) =>
     request<TestResult>(`${base}/${encodeURIComponent(id)}/test`, { method: "POST", body: JSON.stringify({ to }) }),

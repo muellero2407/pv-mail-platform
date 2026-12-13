@@ -142,6 +142,38 @@ export function automationRoutes(deps: AppDeps = {}) {
     return c.json({ id }, 201);
   });
 
+  /** Inhalt eines vorhandenen Newsletters (Betreff, Gestaltung, Markenvorlage) in die E-Mail eines Schritts übernehmen. */
+  app.post("/:id/emails/:cid/copy-from", async (c) => {
+    const db = c.env.DB;
+    const a = await load(db, c.req.param("id"));
+    if (!a) return c.json({ error: "not_found" }, 404);
+    if (a.status === "active") return c.json({ error: "active" }, 409);
+    const body = await c.req.json<{ sourceId?: unknown }>().catch(() => ({}) as { sourceId?: unknown });
+    if (typeof body.sourceId !== "string") return c.json({ error: "invalid" }, 400);
+    const target = await db
+      .prepare(`SELECT id, template_id FROM campaigns WHERE id = ? AND automation_id = ?`)
+      .bind(c.req.param("cid"), a.id)
+      .first<{ id: string; template_id: string | null }>();
+    if (!target?.template_id) return c.json({ error: "not_found" }, 404);
+    const src = await db
+      .prepare(
+        `SELECT c.subject, c.brand_id, t.design_json, t.mjml, t.html, t.text FROM campaigns c JOIN templates t ON t.id = c.template_id
+         WHERE c.id = ? AND c.id <> ?`,
+      )
+      .bind(body.sourceId, target.id)
+      .first<{ subject: string | null; brand_id: string | null; design_json: string | null; mjml: string | null; html: string | null; text: string | null }>();
+    if (!src) return c.json({ error: "source_not_found" }, 404);
+    if (!src.html || !src.design_json) return c.json({ error: "source_empty" }, 400);
+    const now = new Date().toISOString();
+    await db.batch([
+      db
+        .prepare(`UPDATE templates SET subject = ?, design_json = ?, mjml = ?, html = ?, text = ?, updated_at = ? WHERE id = ?`)
+        .bind(src.subject, src.design_json, src.mjml, src.html, src.text, now, target.template_id),
+      db.prepare(`UPDATE campaigns SET subject = ?, brand_id = ?, updated_at = ? WHERE id = ?`).bind(src.subject, src.brand_id, now, target.id),
+    ]);
+    return c.json({ ok: true });
+  });
+
   app.post("/:id/activate", async (c) => {
     const db = c.env.DB;
     const a = await load(db, c.req.param("id"));

@@ -1,15 +1,17 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../types.js";
 import type { RequestInfo } from "../tracking/links.js";
-import { verifyTrackingToken } from "../tracking/links.js";
+import { verifyTrackingToken, withUtm } from "../tracking/links.js";
+import type { Env } from "../env.js";
 import { recordClick, recordOpen } from "../tracking/service.js";
+import { regionOf } from "../tracking/ua.js";
 
 /** 1×1 transparentes GIF. */
 const PIXEL = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (ch) => ch.charCodeAt(0));
 
 function requestInfo(req: Request): RequestInfo {
-  const cf = (req as Request & { cf?: { asOrganization?: string } }).cf;
-  return { userAgent: req.headers.get("user-agent") ?? "", asOrganization: cf?.asOrganization ?? "", method: req.method };
+  const cf = (req as Request & { cf?: { asOrganization?: string; country?: string; regionCode?: string } }).cf;
+  return { userAgent: req.headers.get("user-agent") ?? "", asOrganization: cf?.asOrganization ?? "", method: req.method, region: regionOf(cf) };
 }
 
 /**
@@ -47,7 +49,8 @@ export function trackRoutes() {
     let target: string | null = null;
     if (id) {
       try {
-        target = (await recordClick(c.env.DB, id, idx, requestInfo(c.req.raw)))?.url ?? null;
+        const r = await recordClick(c.env.DB, id, idx, requestInfo(c.req.raw));
+        target = r ? (c.env.UTM_TAGGING === "off" ? r.url : withUtm(r.url, ownHosts(c.env), r.campaignName, r.medium)) : null;
       } catch (e) {
         console.error("Klick nicht gespeichert:", e instanceof Error ? e.message : e);
         // Ziel trotzdem ermitteln, damit der Leser ankommt.
@@ -74,4 +77,19 @@ export function trackRoutes() {
   });
 
   return app;
+}
+
+/** Eigene Website-Domains für UTM: aus FORM_ALLOWED_ORIGINS (ohne „www.“) plus UTM_HOSTS (kommagetrennt). */
+export function ownHosts(env: Env): string[] {
+  const out = new Set<string>();
+  for (const raw of [...(env.FORM_ALLOWED_ORIGINS ?? "").split(","), ...(env.UTM_HOSTS ?? "").split(",")]) {
+    const v = raw.trim().toLowerCase();
+    if (!v) continue;
+    try {
+      out.add(new URL(v.includes("://") ? v : `https://${v}`).hostname.replace(/^www\./, ""));
+    } catch {
+      /* ungültig – ignorieren */
+    }
+  }
+  return [...out];
 }

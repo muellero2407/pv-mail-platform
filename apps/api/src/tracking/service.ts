@@ -6,20 +6,29 @@
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
 import { interestTagName, isAutomaticClick, isAutomaticOpen, type RequestInfo } from "./links.js";
+import { classifyUserAgent } from "./ua.js";
+
+/** Abgeleitete Merkmale für die Auswertung (Gerät, System, Programm, Region) – ohne User-Agent/IP. */
+const traits = (info: RequestInfo) => ({ ...classifyUserAgent(info.userAgent), geo: info.region ?? null });
 
 /** Klicks verschiedener Links derselben Mail innerhalb dieser Zeit gelten als Scanner-Serie. */
 const BURST_MS = 2_000;
 
 interface TrackedMessage {
   id: string;
+  kind: string;
   campaign_id: string | null;
   contact_id: string | null;
   sent_at: string | null;
+  campaign_name: string | null;
 }
 
 async function loadMessage(db: D1Database, messageId: string): Promise<TrackedMessage | null> {
   return db
-    .prepare(`SELECT id, campaign_id, contact_id, sent_at FROM messages WHERE id = ? AND kind IN ('campaign', 'automation')`)
+    .prepare(
+      `SELECT m.id, m.kind, m.campaign_id, m.contact_id, m.sent_at, c.name AS campaign_name
+       FROM messages m LEFT JOIN campaigns c ON c.id = m.campaign_id WHERE m.id = ? AND m.kind IN ('campaign', 'automation')`,
+    )
     .bind(messageId)
     .first<TrackedMessage>();
 }
@@ -39,7 +48,7 @@ export async function recordOpen(db: D1Database, messageId: string, info: Reques
       contactId: m.contact_id,
       messageId: m.id,
       campaignId: m.campaign_id,
-      data: { auto },
+      data: { auto, ...traits(info) },
       occurredAt: iso,
     }).run();
   }
@@ -47,6 +56,8 @@ export async function recordOpen(db: D1Database, messageId: string, info: Reques
 
 export interface ClickResult {
   url: string;
+  campaignName: string | null;
+  medium: "newsletter" | "automation";
 }
 
 /** Liefert das Ziel des Links (nur aus campaign_links – kein offener Redirect) oder null. */
@@ -59,7 +70,8 @@ export async function recordClick(db: D1Database, messageId: string, idx: number
     .first<{ url: string; interest: string | null }>();
   if (!link) return null;
   // HEAD-Anfragen (Scanner prüfen nur das Ziel) nicht speichern, nur weiterleiten.
-  if (info.method === "HEAD") return { url: link.url };
+  const result: ClickResult = { url: link.url, campaignName: m.campaign_name, medium: m.kind === "automation" ? "automation" : "newsletter" };
+  if (info.method === "HEAD") return result;
 
   const iso = now.toISOString();
   const windowStart = new Date(now.getTime() - BURST_MS).toISOString();
@@ -95,13 +107,13 @@ export async function recordClick(db: D1Database, messageId: string, idx: number
       contactId: m.contact_id,
       messageId: m.id,
       campaignId: m.campaign_id,
-      data: { link: idx, auto },
+      data: { link: idx, auto, ...traits(info) },
       occurredAt: iso,
     }),
   );
   if (!auto && link.interest && m.contact_id) stmts.push(...(await interestStmts(db, m, link.interest, idx, iso)));
   await db.batch(stmts);
-  return { url: link.url };
+  return result;
 }
 
 /** Merkmal „Interesse: …“ anlegen (falls neu) und dem Kontakt zuordnen. */

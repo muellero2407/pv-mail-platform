@@ -17,6 +17,8 @@ import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { campaignStats } from "../tracking/stats.js";
+import { loadInsights } from "../tracking/insights.js";
+import { cleanAttribution, loadAttributionSettings, saveAttributionSettings } from "../tracking/attribution.js";
 import { loadInterests } from "../tracking/interests.js";
 
 /** Größenlimits (D1-Zeilen höchstens 2 MB). */
@@ -123,6 +125,24 @@ export function campaignRoutes(deps: AppDeps) {
       ).bind(id, name, templateId, now, now),
     ]);
     return c.json({ id }, 201);
+  });
+
+  /** Auswertung über alle Newsletter (Vergleich, beste Versandzeit, Themen). */
+  app.get("/insights", async (c) => c.json(await loadInsights(c.env.DB)));
+
+  /** Einstellungen der Wirkungs-Zuordnung (welche Projektstatus gelten als Auftrag, Zeitfenster). */
+  app.get("/attribution", async (c) => {
+    const statuses = await c.env.DB.prepare(
+      `SELECT external_id AS id, name FROM crm_lookups WHERE system = 'photovate' AND kind = 'deal_status' ORDER BY name`,
+    ).all<{ id: string; name: string }>();
+    return c.json({ settings: await loadAttributionSettings(c.env.DB), statuses: statuses.results });
+  });
+  app.put("/attribution", async (c) => {
+    const body = await c.req.json<unknown>().catch(() => null);
+    if (!body) return c.json({ error: "invalid_json" }, 400);
+    const s = cleanAttribution(body);
+    await saveAttributionSettings(c.env.DB, s, c.get("user").email, new Date().toISOString());
+    return c.json({ settings: s });
   });
 
   app.get("/:id", async (c) => {

@@ -11,6 +11,7 @@ import {
 } from "@pv/shared";
 import { useCallback, useEffect, useState } from "react";
 import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
+import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
 
 const STATUS: Record<string, [string, string]> = {
@@ -166,6 +167,7 @@ function AutomationEditor({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string; list?: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [newsletters, setNewsletters] = useState<CampaignListItem[]>([]);
   const [adding, setAdding] = useState<number | null>(null);
   const [runsKey, setRunsKey] = useState(0);
 
@@ -181,6 +183,30 @@ function AutomationEditor({ id }: { id: string }) {
   useEffect(() => {
     load().catch((e: unknown) => setMsg({ kind: "error", text: errText(e) }));
   }, [load]);
+
+  useEffect(() => {
+    newsletterApi
+      .list()
+      .then((r) => setNewsletters(r.items.filter((x) => x.subject)))
+      .catch(() => setNewsletters([]));
+  }, []);
+
+  async function copyFrom(campaignId: string, sourceId: string, hasContent: boolean) {
+    const src = newsletters.find((x) => x.id === sourceId);
+    if (!src) return;
+    if (hasContent && !window.confirm(`Den bisherigen Inhalt dieser E-Mail durch „${src.name}“ ersetzen?`)) return;
+    if (dirty && !(await save(true))) return;
+    setBusy(true);
+    try {
+      await automationsApi.copyEmailFrom(id, campaignId, sourceId);
+      await load();
+      setMsg({ kind: "ok", text: `Inhalt aus „${src.name}“ übernommen. Mit „E-Mail bearbeiten“ können Sie ihn anpassen – der Newsletter selbst bleibt unverändert.` });
+    } catch (e) {
+      setMsg({ kind: "error", text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!dirty) return;
@@ -429,6 +455,8 @@ function AutomationEditor({ id }: { id: string }) {
                   onChange={(p) => updateStep(i, p)}
                   email={s.type === "email" ? emailById.get(s.campaignId) : undefined}
                   onOpenEmail={(cid) => void openEmail(cid)}
+                  newsletters={newsletters}
+                  onCopyFrom={(cid, src, has) => void copyFrom(cid, src, has)}
                   defaultNotify={data.defaultNotify}
                 />
               </div>
@@ -492,6 +520,8 @@ function StepBody({
   onChange,
   email,
   onOpenEmail,
+  newsletters,
+  onCopyFrom,
   defaultNotify,
 }: {
   step: AutomationStep;
@@ -500,6 +530,8 @@ function StepBody({
   onChange: (p: Partial<AutomationStep>) => void;
   email?: { id: string; subject: string | null; has_content: number; reached: number; opened: number; clicked: number };
   onOpenEmail: (id: string) => void;
+  newsletters: CampaignListItem[];
+  onCopyFrom: (campaignId: string, sourceId: string, hasContent: boolean) => void;
   defaultNotify: string[];
 }) {
   switch (s.type) {
@@ -542,6 +574,31 @@ function StepBody({
               {email?.has_content ? "✎ E-Mail bearbeiten" : "✎ E-Mail gestalten"}
             </button>
           </div>
+          {editable && newsletters.length > 0 && (
+            <label className="small" style={{ display: "block", marginTop: 8 }}>
+              Inhalt aus vorhandenem Newsletter übernehmen
+              <select
+                value=""
+                onChange={(e) => e.target.value && onCopyFrom(s.campaignId, e.target.value, !!email?.has_content)}
+                style={{ maxWidth: 520, display: "block" }}
+              >
+                <option value="">– Newsletter auswählen –</option>
+                {(["draft", "sent", "scheduled"] as const).map((st) => {
+                  const items = newsletters.filter((n) => (st === "sent" ? n.status !== "draft" && n.status !== "scheduled" : n.status === st));
+                  if (!items.length) return null;
+                  return (
+                    <optgroup key={st} label={st === "draft" ? "Entwürfe" : st === "sent" ? "Versendet" : "Geplant"}>
+                      {items.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </label>
+          )}
           <p className="small">
             Betreff: {email?.subject ? <strong>{email.subject}</strong> : <span className="muted">noch keiner</span>}
             {!email?.has_content && <span className="badge warn" style={{ marginLeft: 6 }}>noch nicht gestaltet</span>}

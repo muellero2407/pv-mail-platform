@@ -13,6 +13,10 @@ export interface Env {
   SEND_BATCH_SIZE?: string;
   /** "off" schaltet Öffnungs-/Klickmessung im Newsletter-Versand ab. */
   TRACKING?: string;
+  /** "off" = keine utm_-Parameter an eigenen Website-Links. */
+  UTM_TAGGING?: string;
+  /** Zusätzliche eigene Domains für UTM (kommagetrennt), neben FORM_ALLOWED_ORIGINS. */
+  UTM_HOSTS?: string;
   /** Höchstzahl Automations-Schritte je Minuten-Takt (Standard 8). */
   AUTOMATION_STEPS_PER_TICK?: string;
   ASSETS: Fetcher;

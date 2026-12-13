@@ -4,7 +4,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { processSendJob } from "../src/campaigns/sending.js";
 import type { Env, SendJob } from "../src/env.js";
-import { extractLinks, isAutomaticClick, isAutomaticOpen, prepareTrackedHtml } from "../src/tracking/links.js";
+import { extractLinks, isAutomaticClick, isAutomaticOpen, prepareTrackedHtml, withUtm } from "../src/tracking/links.js";
+import { berlinOffsetHours } from "../src/tracking/insights.js";
+import { classifyUserAgent } from "../src/tracking/ua.js";
 import { RecordingMailProvider } from "./helpers.js";
 
 let privateKey: CryptoKey;
@@ -43,6 +45,21 @@ describe("Link-Logik", () => {
     expect(out).toContain(`href="{{unsubscribe_url}}"`);
     expect(out).toContain(`href="mailto:info@example.test"`);
     expect(out).toMatch(/<img src="https:\/\/go\.example\.test\/t\/o\/__PV_TRACK_TOKEN__"[^>]*\/><\/body>/);
+  });
+
+  it("ordnet Geräte/Programme ein, setzt UTM nur bei eigenen Domains, rechnet Sommerzeit", () => {
+    expect(classifyUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")).toEqual({ dev: "mobile", os: "ios", cli: "apple_mail" });
+    expect(classifyUserAgent("Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0.17126; Pro)")).toEqual({ dev: "desktop", os: "windows", cli: "outlook" });
+    expect(classifyUserAgent("Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)").cli).toBe("gmail");
+    expect(classifyUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")).toEqual({ dev: "mobile", os: "android", cli: "webmail" });
+    expect(withUtm("https://www.mueller.example/a?utm_source=x", ["mueller.example"], "N", "newsletter")).toBe("https://www.mueller.example/a?utm_source=x");
+    expect(withUtm("https://mueller.example/a#top", ["mueller.example"], "Öl & Gas!", "automation")).toBe(
+      "https://mueller.example/a?utm_source=newsletter&utm_medium=automation&utm_campaign=oel-gas#top",
+    );
+    expect(berlinOffsetHours(new Date("2026-07-01T12:00:00Z"))).toBe(2);
+    expect(berlinOffsetHours(new Date("2026-12-01T12:00:00Z"))).toBe(1);
+    expect(berlinOffsetHours(new Date("2026-03-29T00:59:00Z"))).toBe(1);
+    expect(berlinOffsetHours(new Date("2026-03-29T01:00:00Z"))).toBe(2);
   });
 
   it("erkennt automatische Abrufe", () => {
@@ -163,6 +180,75 @@ describe("Öffnungs- und Klickmessung", () => {
     expect(saved.items).toEqual(["Wärmepumpe", "Balkonkraftwerk"]);
     expect(((await (await call("GET")).json()) as { items: string[] }).items).toEqual(["Wärmepumpe", "Balkonkraftwerk"]);
     await env.DB.prepare(`DELETE FROM settings WHERE key = 'interests'`).run();
+  });
+
+  it("wertet Geräte, Regionen, UTM und Wirkung (Anfragen, Projekte, Aufträge) aus", async () => {
+    const queue = new FakeQueue();
+    const testEnv = { ...env, SEND_QUEUE: queue as unknown as Queue<SendJob>, FORM_ALLOWED_ORIGINS: "https://www.shop.example" } as Env;
+    const publicEnv = { ...testEnv, WORKER_ROLE: "public" } as Env;
+    const app = createApp({ accessKeys: () => keys });
+    const call = async (path: string, method = "GET", body?: unknown) =>
+      app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, testEnv);
+    const city = `Wirkort-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    const cid = `wrk-${city}`.toLowerCase();
+    await env.DB.prepare(`INSERT INTO contacts (id, email, first_name, status, city, created_at, updated_at) VALUES (?, ?, 'X', 'subscribed', ?, ?, ?)`)
+      .bind(cid, `${cid}@gmail.com`, city, now, now)
+      .run();
+    const seg = (await (await call("/segments", "POST", { name: `Ort ${city}`, definition: { match: "all", rules: [{ field: "city", op: "any", values: [city] }] } })).json()) as { id: string };
+    const camp = (await (await call("/campaigns", "POST", { name: "Wärmepumpe Winter 2026" })).json()) as { id: string };
+    const html = `<html><body><a href="https://shop.example/wp?x=1">A</a><a href="https://other.example/">B</a><p>Musterstraße 1</p><a href="{{unsubscribe_url}}">Ab</a></body></html>`;
+    await call(`/campaigns/${camp.id}`, "PUT", { subject: "S", segment_id: seg.id, html, text: "{{unsubscribe_url}} Musterstraße 1", design: {} });
+    await call(`/campaigns/${camp.id}/send`, "POST", {});
+    const provider = new RecordingMailProvider();
+    for (const j of queue.jobs) await processSendJob(testEnv, j, provider);
+    const mail = provider.sent[0]!.html;
+    const links = [...mail.matchAll(/https:\/\/go\.example\.test(\/t\/c\/[^"]+)/g)].map((m) => m[1]!);
+    const ago = new Date(Date.now() - 3600_000).toISOString();
+    await env.DB.prepare(`UPDATE messages SET sent_at = ? WHERE campaign_id = ?`).bind(ago, camp.id).run();
+    await env.DB.prepare(`UPDATE campaigns SET started_at = ? WHERE id = ?`).bind(ago, camp.id).run();
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    const own = await app.request(links[0]!, { headers: { "user-agent": iphone } }, publicEnv);
+    expect(own.headers.get("location")).toBe("https://shop.example/wp?x=1&utm_source=newsletter&utm_medium=email&utm_campaign=waermepumpe-winter-2026");
+    // erster Klick liegt länger zurück → keine Scanner-Serie
+    await env.DB.prepare(`UPDATE events SET occurred_at = ? WHERE campaign_id = ?`).bind(new Date(Date.now() - 60_000).toISOString(), camp.id).run();
+    const other = await app.request(links[1]!, { headers: { "user-agent": iphone } }, publicEnv);
+    expect(other.headers.get("location")).toBe("https://other.example/"); // fremde Website: keine UTM
+
+    // Ergebnisse nach dem Klick: Anfrage, neues Projekt, Auftrag (Status als Auftrag markiert).
+    const later = new Date(Date.now() + 60_000).toISOString();
+    await env.DB.prepare(
+      `INSERT INTO leads (id, source, external_lead_id, raw_payload, contact_id, received_at, updated_at) VALUES (?, 'landingpage', ?, '{}', ?, ?, ?)`,
+    )
+      .bind(`L-${cid}`, `ext-${cid}`, cid, later, later)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO crm_deals (id, photovate_id, photovate_contact_id, contact_id, status_id, status_changed_at, amount, crm_created_at, created_at, updated_at)
+       VALUES (?, ?, 'pc', ?, 'st-order', ?, 24999.5, ?, ?, ?)`,
+    )
+      .bind(`D-${cid}`, `pv-${cid}`, cid, later, later, later, later)
+      .run();
+    expect((await call(`/campaigns/attribution`, "PUT", { orderStatusIds: ["st-order"], leadDays: 30, dealDays: 90 })).status).toBe(200);
+
+    const st = ((await (await call(`/campaigns/${camp.id}/stats`)).json()) as { stats: Record<string, unknown> }).stats as {
+      tracked: boolean;
+      devices: { key: string; clicks: number }[];
+      os: { key: string; clicks: number }[];
+      providers: { key: string; sent: number; clicked: number }[];
+      timeline: { clicks: number[] };
+      impact: { leads: number; projects: number; orders: number; orderAmount: number };
+    };
+    expect(st.tracked).toBe(true);
+    expect(st.devices).toEqual([{ key: "mobile", opens: 0, clicks: 1 }]);
+    expect(st.os[0]).toMatchObject({ key: "ios", clicks: 1 });
+    expect(st.providers).toEqual([{ key: "Gmail", sent: 1, opened: 1, clicked: 1 }]);
+    expect(st.timeline.clicks[1]! + st.timeline.clicks[0]!).toBe(2);
+    expect(st.impact).toEqual({ leads: 1, projects: 1, orders: 1, orderAmount: 24999.5 });
+
+    const ins = (await (await call(`/campaigns/insights`)).json()) as { campaigns: { id: string; impact: { leads: number } }[]; heat: { clicks: number[][] } };
+    expect(ins.campaigns.find((x) => x.id === camp.id)?.impact.leads).toBe(1);
+    expect(ins.heat.clicks.flat().reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'attribution'`).run();
   });
 
   it("liefert das Pixel auch bei ungültiger Kennung", async () => {

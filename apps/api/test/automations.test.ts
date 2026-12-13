@@ -187,6 +187,21 @@ describe("Automationen", () => {
 });
 
 describe("Geschäftszeiten", () => {
+  it("übernimmt den Inhalt eines vorhandenen Newsletters in die Schritt-Mail", async () => {
+    const { call } = setup();
+    const { id, mailId } = await build(call);
+    const nl = (await (await call("/campaigns", "POST", { name: "Vorlage Wärmepumpe" })).json()) as { id: string };
+    expect((await call(`/automations/${id}/emails/${mailId}/copy-from`, "POST", { sourceId: nl.id })).status).toBe(400); // noch leer
+    await call(`/campaigns/${nl.id}`, "PUT", { subject: "Ihre Wärmepumpe", html: "<p>Hallo {{unsubscribe_url}}</p>", text: "Hallo {{unsubscribe_url}}", design: { v: 2, blocks: [] } });
+    expect((await call(`/automations/${id}/emails/${mailId}/copy-from`, "POST", { sourceId: nl.id })).status).toBe(200);
+    const copy = (await (await call(`/campaigns/${mailId}`)).json()) as { campaign: { subject: string; automation_id: string }; html: string };
+    expect(copy.campaign.subject).toBe("Ihre Wärmepumpe");
+    expect(copy.campaign.automation_id).toBe(id);
+    expect(copy.html).toContain("Hallo");
+    // Fremde Mail (nicht von dieser Automation) wird nicht überschrieben
+    expect((await call(`/automations/${id}/emails/${nl.id}/copy-from`, "POST", { sourceId: mailId })).status).toBe(404);
+  });
+
   it("verschiebt auf Mo–Fr 9–17 Uhr deutscher Zeit", () => {
     // Fr 12.12.2025? → nutze festen Termin: Samstag 2026-12-12 10:00 UTC = 11:00 Berlin → Montag 9:00 Berlin = 08:00 UTC
     expect(nextBusinessTime(new Date("2026-12-12T10:00:00Z")).toISOString()).toBe("2026-12-14T08:00:00.000Z");

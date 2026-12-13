@@ -70,6 +70,8 @@ export const automationsApi = {
   save: (id: string, body: { name?: string; trigger_type?: AutomationTrigger; trigger_config?: TriggerConfig; definition?: AutomationDefinition }) =>
     request<{ ok: true }>(u(id), { method: "PUT", body: JSON.stringify(body) }),
   newEmail: (id: string, name: string) => request<{ id: string }>(`${u(id)}/emails`, { method: "POST", body: JSON.stringify({ name }) }),
+  copyEmailFrom: (id: string, campaignId: string, sourceId: string) =>
+    request<{ ok: true }>(`${u(id)}/emails/${encodeURIComponent(campaignId)}/copy-from`, { method: "POST", body: JSON.stringify({ sourceId }) }),
   activate: (id: string) => raw<{ ok?: true; error?: string; problems?: string[] }>(`${u(id)}/activate`, { method: "POST", body: "{}" }),
   pause: (id: string) => request<{ ok: true }>(`${u(id)}/pause`, { method: "POST", body: "{}" }),
   remove: (id: string) => request<{ ok: true; archived: boolean }>(u(id), { method: "DELETE" }),

@@ -1,3 +1,4 @@
+import { InsightsView } from "./newsletter/Insights";
 import { pct } from "./newsletter/Stats";
 import { fmtBerlin } from "./newsletter/Sending";
 import { useCallback, useEffect, useState } from "react";
@@ -21,12 +22,13 @@ export function NewsletterPage({ id }: { id: string | null }) {
   return id ? <NewsletterEditor id={id} /> : <NewsletterList />;
 }
 
-type ListTab = "draft" | "scheduled" | "sent";
+type ListTab = "draft" | "scheduled" | "sent" | "insights";
 const TAB_OF: Record<string, ListTab> = { draft: "draft", scheduled: "scheduled", sending: "sent", paused: "sent", sent: "sent", cancelled: "sent" };
 const TABS: { id: ListTab; label: string }[] = [
   { id: "draft", label: "Entwürfe" },
   { id: "scheduled", label: "Geplant" },
   { id: "sent", label: "Versendet" },
+  { id: "insights", label: "Auswertung" },
 ];
 const TAB_KEY = "pv.newsletterTab";
 
@@ -104,7 +106,7 @@ function NewsletterList() {
   const matches = (i: CampaignListItem) =>
     (!filter.length || (i.project_types ?? []).some((p) => filter.includes(p))) &&
     (!needle || i.name.toLowerCase().includes(needle) || (i.subject ?? "").toLowerCase().includes(needle));
-  const counts = { draft: 0, scheduled: 0, sent: 0 } as Record<ListTab, number>;
+  const counts = { draft: 0, scheduled: 0, sent: 0, insights: 0 } as Record<ListTab, number>;
   for (const i of items ?? []) if (matches(i)) counts[TAB_OF[i.status] ?? "sent"]++;
   const shown = items
     ? items
@@ -151,12 +153,14 @@ function NewsletterList() {
               }}
             >
               {t.label}
-              <span className="count">{counts[t.id]}</span>
+              {t.id !== "insights" && <span className="count">{counts[t.id]}</span>}
             </a>
           ))}
         </div>
         {error && <p className="msg error">{error}</p>}
-        {!items ? (
+        {tab === "insights" ? (
+          <InsightsView />
+        ) : !items ? (
           <p>Lade …</p>
         ) : items.length === 0 ? (
           <p className="hint">Noch keine Newsletter. Leg den ersten mit „Neuer Newsletter“ an.</p>
