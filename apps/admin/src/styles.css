@@ -339,3 +339,12 @@ fieldset.id-checklist legend { padding: 0 4px; }
 .ads-table th, .ads-table td { padding: 8px 6px; }
 .ads-table td.num, .ads-table th.num { white-space: nowrap; }
 .ads-table td:first-child { min-width: 200px; }
+.ads-control { width: min(560px, 100%); }
+.ads-control table.kv th { text-align: left; font-weight: normal; color: #6b7280; padding: 6px 12px 6px 0; width: 130px; vertical-align: top; }
+.ads-control table.kv td { padding: 6px 0; }
+.ads-control-actions { margin: 14px 0 8px; }
+.ads-control-budget { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
+.ads-control-budget label { display: flex; flex-direction: column; gap: 4px; }
+.ads-confirm h3 { margin: 8px 0; }
+.ads-confirm-change { font-size: 1.15rem; margin: 8px 0; }
+.ads-confirm ul.msg { margin: 10px 0; padding-left: 28px; }

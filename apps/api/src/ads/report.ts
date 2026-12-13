@@ -98,7 +98,7 @@ export async function adsReport(db: D1Database, from: string, to: string) {
 
   // Kampagnen-Zeilen
   const key = (p: string, id: string) => `${p}|${id}`;
-  const rows = new Map<string, Figures & { platform: AdPlatform; campaignId: string | null; name: string; status: string | null; currency: string | null }>();
+  const rows = new Map<string, Figures & { platform: AdPlatform; campaignId: string | null; name: string; status: string | null; currency: string | null; controllable: boolean }>();
   for (const c of camp.results) {
     rows.set(key(c.platform, c.campaign_id), {
       ...empty(),
@@ -107,6 +107,7 @@ export async function adsReport(db: D1Database, from: string, to: string) {
       name: c.name ?? c.campaign_id,
       status: c.status,
       currency: c.currency,
+      controllable: true,
       cost: (c.cost_micros ?? 0) / 1_000_000,
       impressions: c.impressions ?? 0,
       clicks: c.clicks ?? 0,
@@ -124,7 +125,7 @@ export async function adsReport(db: D1Database, from: string, to: string) {
     let r = rows.get(k);
     if (!r) {
       const name = campaignId ? (known.results.find((x) => x.platform === platform && x.campaign_id === campaignId)?.name ?? fallbackName ?? campaignId) : "(ohne Kampagnenzuordnung)";
-      r = { ...empty(), platform, campaignId, name, status: null, currency: null };
+      r = { ...empty(), platform, campaignId, name, status: null, currency: null, controllable: !!campaignId && byId.has(key(platform, campaignId)) };
       rows.set(k, r);
     }
     return r;

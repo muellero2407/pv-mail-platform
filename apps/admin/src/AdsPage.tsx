@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { request } from "./api";
+import { CampaignControl, ChangeLog } from "./AdsControl";
 import { pct } from "./newsletter/Stats";
 
 export type AdPlatform = "google_ads" | "meta";
@@ -39,7 +40,7 @@ interface Report {
   currency: string | null;
   totals: Figures;
   platforms: (Figures & { platform: AdPlatform })[];
-  campaigns: (Figures & { platform: AdPlatform; campaignId: string | null; name: string; status: string | null })[];
+  campaigns: (Figures & { platform: AdPlatform; campaignId: string | null; name: string; status: string | null; controllable: boolean })[];
   daily: { date: string; cost: number; clicks: number; leads: number }[];
   organicLeads: number;
   orderStatusConfigured: boolean;
@@ -89,6 +90,8 @@ export function AdsPage() {
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [platform, setPlatform] = useState<"all" | AdPlatform>("all");
+  const [control, setControl] = useState<{ platform: AdPlatform; campaignId: string; name: string } | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     sessionStorage.setItem("pv.adsRange", range);
@@ -98,7 +101,7 @@ export function AdsPage() {
       .report(from, to)
       .then(setData)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [range]);
+  }, [range, reload]);
 
   const money = useMemo(() => {
     const f = new Intl.NumberFormat("de-DE", { style: "currency", currency: data?.currency ?? "EUR", maximumFractionDigits: 2 });
@@ -230,6 +233,7 @@ export function AdsPage() {
                   <th className="num">€ / Anfrage</th>
                   <th className="num">Aufträge</th>
                   <th className="num">Auftragswert</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +253,13 @@ export function AdsPage() {
                     <td className="num">{c.leads && c.cost ? money(c.cost / c.leads) : "–"}</td>
                     <td className="num">{data.orderStatusConfigured ? c.orders || "–" : "–"}</td>
                     <td className="num">{data.orderStatusConfigured && c.revenue ? big(c.revenue) : "–"}</td>
+                    <td>
+                      {c.campaignId && c.controllable && (
+                        <button type="button" className="secondary small-button" onClick={() => setControl({ platform: c.platform, campaignId: c.campaignId!, name: c.name })}>
+                          Steuern
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -264,6 +275,9 @@ export function AdsPage() {
           {data.organicLeads}.
         </p>
       </section>
+
+      <ChangeLog refresh={reload} />
+      {control && <CampaignControl {...control} onClose={() => setControl(null)} onChanged={() => setReload((n) => n + 1)} />}
 
       <details className="card">
         <summary>Tageswerte als Tabelle</summary>

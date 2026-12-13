@@ -65,7 +65,7 @@ export async function googleAccessToken(fetchFn: FetchLike, sa: ServiceAccount, 
   return b.access_token;
 }
 
-async function search(
+export async function search(
   fetchFn: FetchLike,
   version: string,
   token: string,

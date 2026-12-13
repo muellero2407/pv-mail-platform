@@ -1,4 +1,17 @@
 import { Hono } from "hono";
+import {
+  CHANGES_PER_HOUR,
+  executeChange,
+  fetchLiveCampaign,
+  fmtMoney,
+  planChange,
+  signChangeToken,
+  stillMatches,
+  tokenHash,
+  validCampaignId,
+  verifyChangeToken,
+  type ChangeAction,
+} from "../ads/control.js";
 import { adsReport } from "../ads/report.js";
 import { addDays, berlinDate, fetchAccountInfo, platformConfigured, syncAdAccount, type AdAccountRow } from "../ads/sync.js";
 import { googleCustomerId } from "../ads/google.js";
@@ -7,7 +20,7 @@ import { AdsApiError, type AdPlatform, type FetchLike } from "../ads/types.js";
 import { newId } from "../lib/ids.js";
 import type { AppDeps, AppEnv } from "../types.js";
 
-/** Werbe-Cockpit (Phase 6a): Konten verwalten (nur lesender Zugriff auf Google/Meta), Abruf, Auswertung. */
+/** Werbe-Cockpit: Konten verwalten, Abruf, Auswertung (6a) und Kampagnen steuern nur nach Bestätigung (6b). */
 export function adsRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
   const fetchFn = (): FetchLike | undefined => deps.adsFetch;
@@ -84,6 +97,120 @@ export function adsRoutes(deps: AppDeps) {
     const from = isDate(c.req.query("from")) ? c.req.query("from")! : addDays(to, -29);
     if (from > to || addDays(from, 400) < to) return c.json({ error: "invalid_range" }, 400);
     return c.json(await adsReport(c.env.DB, from, to));
+  });
+
+  // -------------------------------------------------------------------------
+  // 6b Steuerung: live lesen → prüfen (Bestätigungs-Token) → ausführen
+  // -------------------------------------------------------------------------
+  const isAction = (a: unknown): a is ChangeAction => a === "pause" || a === "enable" || a === "budget";
+  const errorJson = (e: unknown) => {
+    if (e instanceof AdsApiError) return { body: { error: "platform_error", message: e.message }, status: (e.status === 400 || e.status === 404 || e.status === 409 || e.status === 503 ? e.status : 502) as 400 | 404 | 409 | 502 | 503 };
+    return { body: { error: "failed", message: e instanceof Error ? e.message.slice(0, 200) : "Fehler" }, status: 502 as const };
+  };
+  /** Konto zur Kampagne: das Konto, unter dem die Kampagne zuletzt Kennzahlen hatte. */
+  const accountFor = (db: D1Database, platform: AdPlatform, campaignId: string) =>
+    db
+      .prepare(
+        `SELECT a.* FROM ad_accounts a JOIN ad_campaign_stats s ON s.ad_account_id = a.id
+         WHERE s.platform = ? AND s.campaign_id = ? ORDER BY s.date DESC LIMIT 1`,
+      )
+      .bind(platform, campaignId)
+      .first<AdAccountRow>();
+  const amountLabel = (act: ChangeAction, v: string, currency: string) =>
+    act === "budget" ? fmtMoney(Number(v), currency) : v === "active" ? "aktiv" : v === "paused" ? "pausiert" : v;
+
+  app.get("/campaigns/:platform/:campaignId", async (c) => {
+    const platform = c.req.param("platform");
+    const campaignId = c.req.param("campaignId");
+    if (!isPlatform(platform) || !validCampaignId(platform, campaignId)) return c.json({ error: "invalid" }, 400);
+    const account = await accountFor(c.env.DB, platform, campaignId);
+    if (!account) return c.json({ error: "not_found", message: "Kampagne ist keinem verbundenen Werbekonto zugeordnet." }, 404);
+    try {
+      const live = await fetchLiveCampaign(c.env, account, campaignId, fetchFn());
+      return c.json({ live, account: { id: account.id, name: account.name, external_id: account.external_id } });
+    } catch (e) {
+      const r = errorJson(e);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  /** Änderung prüfen lassen (Plattform: validate_only) und Bestätigungs-Token ausstellen. Ändert nichts. */
+  app.post("/campaigns/:platform/:campaignId/preview", async (c) => {
+    const platform = c.req.param("platform");
+    const campaignId = c.req.param("campaignId");
+    if (!isPlatform(platform) || !validCampaignId(platform, campaignId)) return c.json({ error: "invalid" }, 400);
+    const body = await c.req.json<{ action?: unknown; dailyBudget?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    if (!isAction(body.action)) return c.json({ error: "invalid_action" }, 400);
+    const account = await accountFor(c.env.DB, platform, campaignId);
+    if (!account) return c.json({ error: "not_found", message: "Kampagne ist keinem verbundenen Werbekonto zugeordnet." }, 404);
+    try {
+      const live = await fetchLiveCampaign(c.env, account, campaignId, fetchFn());
+      const change = planChange(live, body.action, typeof body.dailyBudget === "number" ? body.dailyBudget : undefined);
+      await executeChange(c.env, account, live, change, true, fetchFn());
+      const token = await signChangeToken(c.env.UNSUBSCRIBE_SECRET, live, change);
+      return c.json({
+        token,
+        change: { action: change.action, from: amountLabel(change.action, change.from, live.currency), to: amountLabel(change.action, change.to, live.currency), warnings: change.warnings },
+        live,
+      });
+    } catch (e) {
+      const r = errorJson(e);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  /** Bestätigte Änderung ausführen: Token gültig, nicht verbraucht, Ausgangszustand unverändert. */
+  app.post("/changes/apply", async (c) => {
+    const body = await c.req.json<{ token?: unknown; confirm?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    if (body.confirm !== true || typeof body.token !== "string") return c.json({ error: "confirm_required" }, 400);
+    const p = await verifyChangeToken(c.env.UNSUBSCRIBE_SECRET, body.token);
+    if (!p) return c.json({ error: "token_invalid", message: "Die Bestätigung ist abgelaufen oder ungültig – bitte erneut prüfen." }, 400);
+    const db = c.env.DB;
+    const account = await db.prepare(`SELECT * FROM ad_accounts WHERE id = ?`).bind(p.acc).first<AdAccountRow>();
+    if (!account) return c.json({ error: "not_found" }, 404);
+    const now = new Date();
+    const hourAgo = new Date(now.getTime() - 3_600_000).toISOString();
+    const recent = await db.prepare(`SELECT count(*) AS n FROM ad_changes WHERE created_at >= ? AND status != 'failed'`).bind(hourAgo).first<{ n: number }>();
+    if ((recent?.n ?? 0) >= CHANGES_PER_HOUR) return c.json({ error: "rate_limited", message: `Höchstens ${CHANGES_PER_HOUR} Änderungen je Stunde.` }, 429);
+    const id = newId();
+    const currency = account.currency ?? "EUR";
+    const inserted = await db
+      .prepare(
+        `INSERT INTO ad_changes (id, ad_account_id, platform, campaign_id, campaign_name, action, old_value, new_value, status, token_hash, requested_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT (token_hash) DO NOTHING`,
+      )
+      .bind(id, account.id, account.platform, p.cid, p.name, p.act, amountLabel(p.act, p.from, currency), amountLabel(p.act, p.to, currency), await tokenHash(body.token), c.get("user").email, now.toISOString())
+      .run();
+    if (!inserted.meta.changes) return c.json({ error: "already_applied", message: "Diese Änderung wurde bereits ausgeführt." }, 409);
+    const finish = (status: "done" | "failed", error: string | null) =>
+      db.prepare(`UPDATE ad_changes SET status = ?, error = ?, finished_at = ? WHERE id = ?`).bind(status, error, new Date().toISOString(), id).run();
+    try {
+      const live = await fetchLiveCampaign(c.env, account, p.cid, fetchFn());
+      if (!stillMatches(live, p)) {
+        await finish("failed", "Zustand hat sich seit der Prüfung geändert");
+        return c.json({ error: "state_changed", message: "Die Kampagne wurde inzwischen anderweitig geändert – bitte neu laden und erneut prüfen." }, 409);
+      }
+      await executeChange(c.env, account, live, { action: p.act, from: p.from, to: p.to, newMicros: p.micros, warnings: [] }, false, fetchFn());
+      await finish("done", null);
+      if (p.act !== "budget") {
+        await db
+          .prepare(`UPDATE ad_campaign_stats SET campaign_status = ? WHERE platform = ? AND campaign_id = ? AND date = (SELECT max(date) FROM ad_campaign_stats WHERE platform = ? AND campaign_id = ?)`)
+          .bind(p.act === "pause" ? "pausiert" : "aktiv", account.platform, p.cid, account.platform, p.cid)
+          .run();
+      }
+      return c.json({ ok: true, id });
+    } catch (e) {
+      const r = errorJson(e);
+      await finish("failed", r.body.message);
+      return c.json(r.body, r.status);
+    }
+  });
+
+  app.get("/changes", async (c) => {
+    const rows = await c.env.DB.prepare(
+      `SELECT id, platform, campaign_id, campaign_name, action, old_value, new_value, status, error, requested_by, created_at FROM ad_changes ORDER BY created_at DESC LIMIT 50`,
+    ).all();
+    return c.json({ items: rows.results });
   });
 
   return app;

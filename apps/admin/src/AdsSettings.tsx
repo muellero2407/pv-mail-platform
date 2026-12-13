@@ -52,8 +52,9 @@ export function AdsSettings() {
     <>
       <h1>Werbekonten</h1>
       <p className="muted">
-        Verbindet Google Ads und Meta mit der Seite <a href="#/werbung">Werbung</a>. Das Marketing Cockpit liest nur Kennzahlen (Ausgaben, Klicks, Conversions) –
-        einmal täglich ab 6 Uhr und auf Knopfdruck. Kampagnen werden nicht verändert. Beide Schnittstellen sind kostenlos.
+        Verbindet Google Ads und Meta mit der Seite <a href="#/werbung">Werbung</a>. Das Marketing Cockpit liest Kennzahlen (Ausgaben, Klicks, Conversions) –
+        einmal täglich ab 6 Uhr und auf Knopfdruck. Kampagnen werden nur auf der Seite Werbung über „Steuern“ verändert (pausieren, aktivieren, Tagesbudget) –
+        immer erst nach Prüfung und Ihrer ausdrücklichen Bestätigung, mit Protokoll. Beide Schnittstellen sind kostenlos.
       </p>
       {msg && <p className={`msg ${msg.kind}`}>{msg.text}</p>}
       {(["google_ads", "meta"] as AdPlatform[]).map((p) => (
@@ -166,7 +167,8 @@ function PlatformCard(props: {
             </li>
             <li>
               In <strong>Google Ads</strong>: Verwaltung → Zugriff und Sicherheit → „+“ → die E-Mail-Adresse des Dienstkontos (…@….iam.gserviceaccount.com)
-              eintragen, Zugriffsstufe <strong>Nur Lesezugriff</strong>.
+              eintragen, Zugriffsstufe <strong>Standard</strong> (nötig für „Steuern“). Wer nur Zahlen sehen will, wählt <strong>Nur Lesezugriff</strong> –
+              dann schlägt „Steuern“ mit einem Berechtigungsfehler fehl.
             </li>
             <li>
               Im Cloudflare-Dashboard beim Worker <strong>pv-mail-platform</strong> → Einstellungen → Variablen und Geheimnisse → Typ <em>Geheimnis</em>:{" "}
@@ -177,11 +179,12 @@ function PlatformCard(props: {
         ) : (
           <ol className="ads-steps">
             <li>
-              In der <strong>Meta Business-Verwaltung</strong> → Nutzer → Systemnutzer → „pv-mail“: unter „Assets zuweisen“ das <strong>Werbekonto</strong> mit
-              Berechtigung „Leistung ansehen“ (bzw. „Werbekonto ansehen“) hinzufügen.
+              In der <strong>Meta Business-Verwaltung</strong> → Nutzer → Systemnutzer → „pv-mail“: unter „Assets zuweisen“ das <strong>Werbekonto</strong> hinzufügen – Berechtigung
+              „Kampagnen verwalten“ (für „Steuern“) bzw. nur „Leistung ansehen“, wenn nur Zahlen gelesen werden sollen.
             </li>
             <li>
-              Beim Systemnutzer „Token generieren“: App „pv-mail Leads“, Berechtigung <strong>ads_read</strong> (nur lesen), Ablauf „Nie“.
+              Beim Systemnutzer „Token generieren“: App „pv-mail Leads“, Berechtigungen <strong>ads_read</strong> und <strong>ads_management</strong> (für „Steuern“), Ablauf „Nie“.
+              Ein Token nur mit ads_read genügt für die Zahlen.
             </li>
             <li>
               Im Cloudflare-Dashboard beim Worker <strong>pv-mail-platform</strong> → Variablen und Geheimnisse → Typ <em>Geheimnis</em>:{" "}
