@@ -55,7 +55,8 @@ export interface Brand {
   palette: string[];
 }
 
-export const DEFAULT_BRAND: Brand = {
+/** Helle Fassung nach CI-Handbuch (bis 2026-12-13 Standard). */
+export const CLASSIC_BRAND: Brand = {
   primaryColor: "#6FC724",
   textColor: "#404040",
   headingColor: "#404040",
@@ -79,29 +80,73 @@ export const DEFAULT_BRAND: Brand = {
   palette: ["#6FC724", "#404040", "#000000", "#FFFFFF"],
 };
 
+/**
+ * Standard seit 2026-12-13 (Wunsch des Nutzers): Stil der bisherigen HubSpot-Newsletter –
+ * dunkelgraue Flächen mit weißer Schrift, grüne Überschriften, runde grüne Buttons,
+ * Hintergrund #ECECEC, Fußzeile #181818 mit Social-Media-Symbolen, Schrift Lato.
+ */
+export const DEFAULT_BRAND: Brand = {
+  primaryColor: "#6FC724",
+  textColor: "#FFFFFF",
+  headingColor: "#6FC724",
+  background: "#ECECEC",
+  contentBackground: "#404040",
+  buttonTextColor: "#FFFFFF",
+  font: "lato",
+  headingFont: "lato",
+  headingUppercase: false,
+  buttonRadius: 24,
+  logoUrl: null,
+  logoWidth: 230,
+  headerBackground: "#404040",
+  headerDivider: false,
+  footer: "Müller systems GmbH · Hoher Markstein 8 · 97631 Bad Königshofen\nTelefon 09761 77996-0 · info@mueller-systems.eu",
+  footerBackground: "#181818",
+  footerTextColor: "#FFFFFE",
+  footerLogoUrl: null,
+  footerLogoWidth: 100,
+  social: {
+    facebook: "https://www.facebook.com/muellersystems/",
+    instagram: "https://www.instagram.com/muellersystems/",
+    youtube: "https://www.youtube.com/@MuellersystemsGmbH",
+    tiktok: "https://www.tiktok.com/@muellersystems",
+  },
+  palette: ["#6FC724", "#404040", "#181818", "#FFFFFF", "#ECECEC", "#000000"],
+};
+
+/** Ausgangspunkte für neue Vorlagen bzw. „Zurücksetzen“. */
+export const BRAND_PRESETS = {
+  hubspot: { label: "HubSpot-Stil (dunkel)", brand: DEFAULT_BRAND },
+  classic: { label: "CI-Handbuch (hell)", brand: CLASSIC_BRAND },
+} as const;
+export type BrandPreset = keyof typeof BRAND_PRESETS;
+
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Prüft und ergänzt eine (Teil-)Markenvorlage. Unbekannte oder ungültige Werte fallen auf die Vorgabe zurück. */
 export function normalizeBrand(input: unknown, publicBaseUrl: string | undefined): Brand {
   const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const color = (k: keyof Brand) => (typeof v[k] === "string" && HEX.test(v[k] as string) ? (v[k] as string).toUpperCase() : (DEFAULT_BRAND[k] as string));
-  const font = (k: "font" | "headingFont"): FontChoice => (typeof v[k] === "string" && v[k] in FONT_CHOICES ? (v[k] as FontChoice) : DEFAULT_BRAND[k]);
+  // Vor 2026-12-13 gespeicherte Vorlagen (ohne Fußzeilenfarbe) behalten ihr helles Aussehen.
+  const legacy = "primaryColor" in v && !("footerTextColor" in v);
+  const D: Brand = legacy ? CLASSIC_BRAND : DEFAULT_BRAND;
+  const color = (k: keyof Brand) => (typeof v[k] === "string" && HEX.test(v[k] as string) ? (v[k] as string).toUpperCase() : (D[k] as string));
+  const font = (k: "font" | "headingFont"): FontChoice => (typeof v[k] === "string" && v[k] in FONT_CHOICES ? (v[k] as FontChoice) : D[k]);
   const num = (k: "buttonRadius" | "logoWidth" | "footerLogoWidth", min: number, max: number) => {
     const n = Number(v[k]);
-    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : (DEFAULT_BRAND[k] as number);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : (D[k] as number);
   };
   const base = (publicBaseUrl ?? "").replace(/\/+$/, "");
   const ownImage = (x: unknown): string | null => (typeof x === "string" && base && x.startsWith(`${base}/f/img/`) && /^[\w./:-]+$/.test(x) ? x : null);
   const logo = ownImage(v.logoUrl);
   const social: Partial<Record<SocialNetwork, string>> = {};
-  const rawSocial = (v.social && typeof v.social === "object" ? v.social : {}) as Record<string, unknown>;
+  const rawSocial = (v.social && typeof v.social === "object" ? v.social : "social" in v ? {} : D.social) as Record<string, unknown>;
   for (const n of SOCIAL_NETWORKS) {
     const u = rawSocial[n];
     if (typeof u === "string" && /^https:\/\/[^\s"'<>]{3,300}$/.test(u.trim())) social[n] = u.trim();
   }
   const palette = Array.isArray(v.palette)
     ? [...new Set(v.palette.filter((p): p is string => typeof p === "string" && HEX.test(p)).map((p) => p.toUpperCase()))].slice(0, 12)
-    : DEFAULT_BRAND.palette;
+    : D.palette;
   return {
     primaryColor: color("primaryColor"),
     textColor: color("textColor"),
@@ -111,19 +156,19 @@ export function normalizeBrand(input: unknown, publicBaseUrl: string | undefined
     buttonTextColor: color("buttonTextColor"),
     font: font("font"),
     headingFont: font("headingFont"),
-    headingUppercase: typeof v.headingUppercase === "boolean" ? v.headingUppercase : DEFAULT_BRAND.headingUppercase,
+    headingUppercase: typeof v.headingUppercase === "boolean" ? v.headingUppercase : D.headingUppercase,
     buttonRadius: num("buttonRadius", 0, 30),
     logoUrl: logo,
     logoWidth: num("logoWidth", 60, 560),
     // Fehlt der Wert (ältere Vorlage), bleibt das bisherige Aussehen: Kopf wie Inhaltsfläche, Fuß wie Hintergrund.
-    headerBackground: typeof v.headerBackground === "string" && HEX.test(v.headerBackground) ? v.headerBackground.toUpperCase() : color("contentBackground"),
-    headerDivider: typeof v.headerDivider === "boolean" ? v.headerDivider : DEFAULT_BRAND.headerDivider,
-    footer: typeof v.footer === "string" ? v.footer.slice(0, 1000) : DEFAULT_BRAND.footer,
-    footerBackground: typeof v.footerBackground === "string" && HEX.test(v.footerBackground) ? v.footerBackground.toUpperCase() : color("background"),
+    headerBackground: typeof v.headerBackground === "string" && HEX.test(v.headerBackground) ? v.headerBackground.toUpperCase() : legacy ? color("contentBackground") : D.headerBackground,
+    headerDivider: typeof v.headerDivider === "boolean" ? v.headerDivider : D.headerDivider,
+    footer: typeof v.footer === "string" ? v.footer.slice(0, 1000) : D.footer,
+    footerBackground: typeof v.footerBackground === "string" && HEX.test(v.footerBackground) ? v.footerBackground.toUpperCase() : legacy ? color("background") : D.footerBackground,
     footerTextColor: color("footerTextColor"),
     footerLogoUrl: ownImage(v.footerLogoUrl),
     footerLogoWidth: num("footerLogoWidth", 40, 300),
     social,
-    palette: palette.length ? palette : DEFAULT_BRAND.palette,
+    palette: palette.length ? palette : D.palette,
   };
 }

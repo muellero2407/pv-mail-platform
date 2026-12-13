@@ -18,11 +18,14 @@ export interface CampaignDetail {
   campaign: CampaignListItem & {
     created_at: string;
     segment_id: string | null;
+    brand_id?: string | null;
     recipients_total?: number | null;
     scheduled_by?: string | null;
     send_error?: string | null;
   };
   queueConfigured?: boolean;
+  brandTemplate?: { id: string; name: string };
+  brandTemplates?: { id: string; name: string; isDefault: boolean }[];
   design: unknown;
   html: string | null;
   brand: Brand;
@@ -50,6 +53,7 @@ export const newsletterApi = {
   list: () => request<{ items: CampaignListItem[] }>(base),
   create: (name: string) => request<{ id: string }>(base, { method: "POST", body: JSON.stringify({ name }) }),
   get: (id: string) => request<CampaignDetail>(`${base}/${encodeURIComponent(id)}`),
+  setBrand: (id: string, brand_id: string | null) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ brand_id }) }),
   save: (id: string, body: { name: string; subject: string; design: Design; mjml: string; html: string; text: string }) =>
     request<{ ok: true; updated_at: string }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   duplicate: (id: string) => request<{ id: string }>(`${base}/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: "{}" }),
@@ -58,12 +62,39 @@ export const newsletterApi = {
     request<TestResult>(`${base}/${encodeURIComponent(id)}/test`, { method: "POST", body: JSON.stringify({ to }) }),
 };
 
+export interface BrandTemplateItem {
+  id: string;
+  name: string;
+  brand: Brand;
+}
+export interface BrandOverview {
+  brand: Brand;
+  templates: { defaultId: string; items: BrandTemplateItem[] };
+  drafts: Record<string, number>;
+  presets: Record<string, { label: string; brand: Brand }>;
+  defaults: Brand;
+  builtinLogoUrl: string | null;
+  companyName: string;
+}
+
 export const brandApi = {
-  get: () => request<{ brand: Brand; defaults: Brand; builtinLogoUrl: string | null; companyName: string }>("/api/admin/brand"),
-  save: (brand: Brand) => request<{ brand: Brand }>("/api/admin/brand", { method: "PUT", body: JSON.stringify({ brand }) }),
+  get: () => request<BrandOverview>("/api/admin/brand"),
+  create: (body: { name: string; from?: string; preset?: string }) => request<{ id: string }>("/api/admin/brand/templates", { method: "POST", body: JSON.stringify(body) }),
+  update: (id: string, body: { name?: string; brand?: Brand }) =>
+    request<BrandTemplateItem>(`/api/admin/brand/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  setDefault: (id: string) => request<{ ok: true }>(`/api/admin/brand/templates/${encodeURIComponent(id)}/default`, { method: "POST", body: "{}" }),
+  remove: (id: string) => request<{ ok: true }>(`/api/admin/brand/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 export const assetsApi = {
+  /** Löschen; bei Nutzung kommt { error, drafts, sent, brand } zurück. */
+  async remove(id: string, force = false): Promise<{ ok: true } | { error: string; drafts?: number; sent?: number; brand?: boolean }> {
+    const res = await fetch(`/api/admin/assets/${encodeURIComponent(id)}${force ? "?force=1" : ""}`, { method: "DELETE", credentials: "same-origin" });
+    const body = (await res.json().catch(() => ({}))) as { ok?: true; error?: string; drafts?: number; sent?: number; brand?: boolean };
+    if (res.ok) return { ok: true };
+    if (res.status === 409 && body.error) return { error: body.error, drafts: body.drafts, sent: body.sent, brand: body.brand };
+    throw new ApiError(res.status, body.error ?? res.statusText);
+  },
   list: () => request<{ configured: boolean; items: AssetItem[] }>("/api/admin/assets"),
   async upload(blob: Blob, meta: { name: string; width: number; height: number; kind?: "image" | "logo" | "video_thumbnail" }) {
     const res = await fetch("/api/admin/assets", {

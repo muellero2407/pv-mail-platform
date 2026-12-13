@@ -1,6 +1,6 @@
 import { SOCIAL_LABEL, SOCIAL_NETWORKS, type Brand, type FontChoice } from "@pv/shared";
 import { useEffect, useMemo, useState } from "react";
-import { brandApi } from "./newsletter/api";
+import { brandApi, type BrandOverview } from "./newsletter/api";
 import { toMjml, previewPersonalize, newBlockId, isDark, normalizeLink, type Design } from "./newsletter/design";
 import { errorText, MediaLibrary } from "./newsletter/Editor";
 import { uploadImage } from "./newsletter/images";
@@ -28,36 +28,6 @@ const COLOR_FIELDS: [keyof Brand, string, string][] = [
   ["footerTextColor", "Fußzeile Schrift", "Anschrift, Abmeldelink"],
 ];
 
-/**
- * Stil der bisherigen HubSpot-Newsletter (Export „Benziner vs. E-Auto“, Dezember 2026):
- * dunkelgraue Flächen mit weißer Schrift, grüne Überschriften, runde grüne Buttons,
- * Hintergrund #ECECEC, Fußzeile #181818 mit Social-Media-Symbolen, Schrift Lato.
- */
-const HUBSPOT_STYLE: Partial<Brand> = {
-  primaryColor: "#6FC724",
-  textColor: "#FFFFFF",
-  headingColor: "#6FC724",
-  buttonTextColor: "#FFFFFF",
-  contentBackground: "#404040",
-  background: "#ECECEC",
-  headerBackground: "#404040",
-  headerDivider: false,
-  footerBackground: "#181818",
-  footerTextColor: "#FFFFFE",
-  font: "lato",
-  headingFont: "lato",
-  headingUppercase: false,
-  buttonRadius: 24,
-  logoWidth: 230,
-  footer: "Müller systems GmbH · Hoher Markstein 8 · 97631 Bad Königshofen\nTelefon 09761 77996-0 · info@mueller-systems.eu",
-  social: {
-    facebook: "https://www.facebook.com/muellersystems/",
-    youtube: "https://www.youtube.com/@MuellersystemsGmbH",
-    instagram: "https://www.instagram.com/muellersystems/",
-    tiktok: "https://www.tiktok.com/@muellersystems",
-  },
-  palette: ["#6FC724", "#404040", "#181818", "#FFFFFF", "#ECECEC", "#000000"],
-};
 
 const SAMPLE: Design = {
   version: 2,
@@ -78,7 +48,8 @@ const SAMPLE: Design = {
 
 export function BrandPage() {
   const [brand, setBrand] = useState<Brand | null>(null);
-  const [defaults, setDefaults] = useState<Brand | null>(null);
+  const [overview, setOverview] = useState<BrandOverview | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [builtinLogo, setBuiltinLogo] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -90,16 +61,24 @@ export function BrandPage() {
   const [newColor, setNewColor] = useState("#6FC724");
   const [footerLibrary, setFooterLibrary] = useState(false);
 
+  /** Lädt alle Vorlagen; select = anzuzeigende Vorlage (sonst die bisherige bzw. der Standard). */
+  const reload = async (select?: string) => {
+    try {
+      const r = await brandApi.get();
+      setOverview(r);
+      setBuiltinLogo(r.builtinLogoUrl);
+      setCompanyName(r.companyName);
+      const id = [select, currentId, r.templates.defaultId].find((x) => x && r.templates.items.some((i) => i.id === x))!;
+      setCurrentId(id);
+      setBrand(r.templates.items.find((i) => i.id === id)!.brand);
+      setDirty(false);
+    } catch (e) {
+      setMsg({ kind: "error", text: errorText(e) });
+    }
+  };
   useEffect(() => {
-    brandApi
-      .get()
-      .then((r) => {
-        setBrand(r.brand);
-        setDefaults(r.defaults);
-        setBuiltinLogo(r.builtinLogoUrl);
-        setCompanyName(r.companyName);
-      })
-      .catch((e: unknown) => setMsg({ kind: "error", text: errorText(e) }));
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const mjml = useMemo(() => (brand ? toMjml(SAMPLE, "Vorschau", { brand, builtinLogoUrl: builtinLogo, companyName }) : ""), [brand, builtinLogo, companyName]);
@@ -117,28 +96,56 @@ export function BrandPage() {
     };
   }, [mjml]);
 
-  if (!brand || !defaults) return msg ? <p className={`msg ${msg.kind}`}>{msg.text}</p> : <p>Lade …</p>;
+  if (!brand || !overview || !currentId) return msg ? <p className={`msg ${msg.kind}`}>{msg.text}</p> : <p>Lade …</p>;
 
   const set = <K extends keyof Brand>(k: K, v: Brand[K]) => {
     setBrand({ ...brand, [k]: v });
     setDirty(true);
   };
 
-  async function save() {
-    if (!brand) return;
+  const templates = overview.templates;
+  const current = templates.items.find((i) => i.id === currentId)!;
+  const isDefault = currentId === templates.defaultId;
+  const draftsUsing = overview.drafts[currentId] ?? 0;
+
+  async function save(): Promise<boolean> {
+    if (!brand || !currentId) return false;
     setSaving(true);
     setMsg(null);
     try {
-      const r = await brandApi.save(brand);
+      const r = await brandApi.update(currentId, { brand });
       setBrand(r.brand);
       setDirty(false);
-      setMsg({ kind: "ok", text: "Gespeichert. Gilt ab sofort für alle Newsletter-Entwürfe (beim nächsten Öffnen und Speichern)." });
+      await reload(currentId);
+      setMsg({ kind: "ok", text: `„${r.name}“ gespeichert. Gilt für Entwürfe mit dieser Vorlage beim nächsten Öffnen und Speichern; versendete Newsletter bleiben unverändert.` });
+      return true;
     } catch (e) {
       setMsg({ kind: "error", text: errorText(e) });
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const leaveOk = () => !dirty || window.confirm("Ungespeicherte Änderungen an dieser Vorlage verwerfen?");
+
+  async function act(fn: () => Promise<unknown>, okText?: string, select?: string) {
+    setMsg(null);
+    try {
+      await fn();
+      await reload(select);
+      if (okText) setMsg({ kind: "ok", text: okText });
+    } catch (e) {
+      setMsg({ kind: "error", text: errorText(e) });
+    }
+  }
+
+  const resetTo = (preset: string) => {
+    const p = overview.presets[preset];
+    if (!p || !window.confirm(`Farben und Schriften auf „${p.label}“ setzen? Logos, Fußzeile und Social-Media-Links bleiben. Erst mit „Speichern“ wirksam.`)) return;
+    setBrand({ ...p.brand, logoUrl: brand.logoUrl, logoWidth: brand.logoWidth, footer: brand.footer, footerLogoUrl: brand.footerLogoUrl, footerLogoWidth: brand.footerLogoWidth, social: brand.social });
+    setDirty(true);
+  };
 
   return (
     <>
@@ -146,38 +153,103 @@ export function BrandPage() {
         <a href="#/newsletter">← Newsletter</a>
       </p>
       <div className="row wrap actionbar">
-        <h1 style={{ margin: 0, flex: 1 }}>Markenvorlage (CI)</h1>
+        <h1 style={{ margin: 0, flex: 1 }}>Markenvorlagen (CI)</h1>
         <span className={`badge ${dirty ? "warn" : "ok"}`}>{dirty ? "nicht gespeichert" : "gespeichert"}</span>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            if (window.confirm("Aussehen der bisherigen HubSpot-Newsletter übernehmen (dunkle Flächen, grüne Überschriften, Lato, Social-Media-Symbole, Anschrift)? Erst mit „Speichern“ wirksam.")) {
-              setBrand({ ...brand, ...HUBSPOT_STYLE });
-              setDirty(true);
-            }
-          }}
-        >
-          Stil wie HubSpot-Newsletter
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            if (window.confirm("Farben und Schriften auf die Vorgaben des CI-Handbuchs zurücksetzen? Logos, Fußzeile und Social-Media-Links bleiben.")) {
-              setBrand({ ...defaults, logoUrl: brand.logoUrl, logoWidth: brand.logoWidth, footer: brand.footer, footerLogoUrl: brand.footerLogoUrl, footerLogoWidth: brand.footerLogoWidth, social: brand.social });
-              setDirty(true);
-            }
-          }}
-        >
-          CI-Vorgaben wiederherstellen
-        </button>
         <button type="button" onClick={() => void save()} disabled={saving || !dirty}>
           {saving ? "Speichere …" : "Speichern"}
         </button>
       </div>
+      <div className="card brand-switch">
+        <label className="row wrap" style={{ alignItems: "center", gap: 8 }}>
+          <strong>Vorlage:</strong>
+          <select
+            value={currentId}
+            onChange={(e) => {
+              if (!leaveOk()) return;
+              const id = e.target.value;
+              setCurrentId(id);
+              setBrand(templates.items.find((i) => i.id === id)!.brand);
+              setDirty(false);
+              setMsg(null);
+            }}
+            style={{ minWidth: 240, flex: "0 1 auto" }}
+          >
+            {templates.items.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+                {t.id === templates.defaultId && t.name !== "Standard" ? " (Standard)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="row wrap" style={{ gap: 6 }}>
+          <button
+            type="button"
+            className="secondary small-button"
+            onClick={() => {
+              if (!leaveOk()) return;
+              const name = window.prompt("Name der neuen Vorlage (Kopie von „" + current.name + "“):", `${current.name} – Kopie`);
+              if (!name?.trim()) return;
+              void (async () => {
+                try {
+                  const { id } = await brandApi.create({ name: name.trim(), from: currentId });
+                  await reload(id);
+                  setMsg({ kind: "ok", text: `Vorlage „${name.trim()}“ angelegt.` });
+                } catch (e) {
+                  setMsg({ kind: "error", text: errorText(e) });
+                }
+              })();
+            }}
+          >
+            + Neue Vorlage
+          </button>
+          <button
+            type="button"
+            className="secondary small-button"
+            onClick={() => {
+              const name = window.prompt("Neuer Name:", current.name);
+              if (name?.trim() && name.trim() !== current.name) void act(() => brandApi.update(currentId, { name: name.trim() }), "Umbenannt.", currentId);
+            }}
+          >
+            Umbenennen
+          </button>
+          {!isDefault && (
+            <button
+              type="button"
+              className="secondary small-button"
+              onClick={() => void act(() => brandApi.setDefault(currentId), `„${current.name}“ ist jetzt der Standard für neue und nicht zugeordnete Newsletter.`, currentId)}
+            >
+              Als Standard festlegen
+            </button>
+          )}
+          {!isDefault && (
+            <button
+              type="button"
+              className="secondary small-button danger"
+              onClick={() => {
+                if (!window.confirm(`Vorlage „${current.name}“ löschen?${draftsUsing ? ` ${draftsUsing} Entwurf/Entwürfe wechseln auf den Standard.` : ""} Versendete Newsletter bleiben unverändert.`)) return;
+                void act(() => brandApi.remove(currentId), "Vorlage gelöscht.", templates.defaultId);
+              }}
+            >
+              Löschen
+            </button>
+          )}
+          <span className="small muted" style={{ alignSelf: "center" }}>
+            {isDefault ? "Standard-Vorlage · " : ""}
+            {draftsUsing} Entwurf/Entwürfe nutzen diese Vorlage
+          </span>
+        </div>
+        <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+          <span className="small muted" style={{ alignSelf: "center" }}>Farben &amp; Schriften zurücksetzen auf:</span>
+          {Object.entries(overview.presets).map(([k, p]) => (
+            <button key={k} type="button" className="secondary small-button" onClick={() => resetTo(k)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
       {msg && <p className={`msg ${msg.kind}`}>{msg.text}</p>}
-      <p className="hint">Diese Einstellungen gelten für jeden Newsletter. Vorgaben aus dem CI-Handbuch: Energiegrün #6FC724, Dunkelgrau #404040, Überschriften fett, schmal und in Großbuchstaben. „Stil wie HubSpot-Newsletter“ übernimmt das Aussehen der bisherigen Newsletter.</p>
+      <p className="hint">Jeder Newsletter nutzt eine Vorlage (Auswahl im Editor rechts); ohne Auswahl gilt die Standard-Vorlage. Neue Vorlagen entstehen als Kopie der gerade gewählten.</p>
 
       <div className="brand-grid">
         <div>

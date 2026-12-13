@@ -29,7 +29,7 @@ describe("Markenvorlage", () => {
     const app = createApp({ accessKeys: () => keys });
     const h = { "cf-access-jwt-assertion": await token(), "content-type": "application/json" };
     const first = (await (await app.request("/api/admin/brand", { headers: h }, env)).json()) as { brand: { primaryColor: string; textColor: string } };
-    expect(first.brand).toMatchObject({ primaryColor: "#6FC724", textColor: "#404040" });
+    expect(first.brand).toMatchObject({ primaryColor: "#6FC724", textColor: "#FFFFFF", font: "lato" });
 
     const put = await app.request(
       "/api/admin/brand",
@@ -123,5 +123,76 @@ describe("HubSpot-Bildimport", () => {
     expect((await post("http://info.mueller-systems.eu/hubfs/x.png")).status).toBe(400);
     expect((await post("https://info.mueller-systems.eu/evil")).status).toBe(400);
     expect((await post("https://info.mueller-systems.eu/hubfs/text.png")).status).toBe(502);
+  });
+});
+
+describe("Markenvorlagen (mehrere)", () => {
+  it("legt an, benennt um, setzt Standard, ordnet Newsletter zu und löscht", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const h = { "cf-access-jwt-assertion": await token(), "content-type": "application/json" };
+    const call = (path: string, method = "GET", body?: unknown) => app.request(`/api/admin${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }, env);
+    const name = `Hell ${crypto.randomUUID().slice(0, 6)}`;
+
+    const created = await call("/brand/templates", "POST", { name, preset: "classic" });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    expect((await call("/brand/templates", "POST", { name })).status).toBe(409);
+
+    type Overview = { templates: { defaultId: string; items: { id: string; name: string; brand: { contentBackground: string } }[] } };
+    let ov = (await (await call("/brand")).json()) as Overview;
+    expect(ov.templates.items.find((i) => i.id === id)?.brand.contentBackground).toBe("#FFFFFF");
+    const oldDefault = ov.templates.defaultId;
+
+    // Newsletter auf die neue Vorlage stellen → Editor bekommt deren Farben
+    const camp = (await (await call("/campaigns", "POST", { name: "Vorlagen-Test" })).json()) as { id: string };
+    expect((await call(`/campaigns/${camp.id}`, "PUT", { brand_id: "gibt-es-nicht" })).status).toBe(400);
+    expect((await call(`/campaigns/${camp.id}`, "PUT", { brand_id: id })).status).toBe(200);
+    let detail = (await (await call(`/campaigns/${camp.id}`)).json()) as { brand: { contentBackground: string }; brandTemplate: { id: string } };
+    expect(detail.brandTemplate.id).toBe(id);
+    expect(detail.brand.contentBackground).toBe("#FFFFFF");
+
+    // Standard kann nicht gelöscht werden; andere schon – Entwurf fällt auf den Standard zurück
+    expect((await call(`/brand/templates/${id}/default`, "POST", {})).status).toBe(200);
+    expect((await call(`/brand/templates/${id}`, "DELETE")).status).toBe(409);
+    expect((await call(`/brand/templates/${oldDefault}/default`, "POST", {})).status).toBe(200);
+    expect((await call(`/brand/templates/${id}`, "PUT", { name: `${name} neu` })).status).toBe(200);
+    expect((await call(`/brand/templates/${id}`, "DELETE")).status).toBe(200);
+    detail = (await (await call(`/campaigns/${camp.id}`)).json()) as typeof detail;
+    expect(detail.brandTemplate.id).toBe(oldDefault);
+    ov = (await (await call("/brand")).json()) as Overview;
+    expect(ov.templates.items.some((i) => i.id === id)).toBe(false);
+  });
+});
+
+describe("Mediathek löschen", () => {
+  it("löscht freie Bilder, fragt bei Entwürfen nach und schützt versendete", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const auth = { "cf-access-jwt-assertion": await token() };
+    const h = { ...auth, "content-type": "application/json" };
+    const upload = async () => {
+      const r = await app.request("/api/admin/assets", { method: "POST", headers: { ...auth, "content-type": "image/png", "x-pv-upload": "1" }, body: PNG }, env);
+      return (await r.json()) as { id: string; url: string };
+    };
+    const del = (id: string, force = false) => app.request(`/api/admin/assets/${id}${force ? "?force=1" : ""}`, { method: "DELETE", headers: auth }, env);
+
+    const free = await upload();
+    expect((await del(free.id)).status).toBe(200);
+    expect((await del(free.id)).status).toBe(404);
+
+    const inDraft = await upload();
+    const camp = (await (await app.request("/api/admin/campaigns", { method: "POST", headers: h, body: JSON.stringify({ name: "Bild-Test" }) }, env)).json()) as { id: string };
+    const design = { version: 2, preheader: "", header: true, blocks: [{ id: "i", type: "image", src: inDraft.url, alt: "", href: "", width: 100, align: "center" }] };
+    await app.request(`/api/admin/campaigns/${camp.id}`, { method: "PUT", headers: h, body: JSON.stringify({ design }) }, env);
+    const r1 = await del(inDraft.id);
+    expect(r1.status).toBe(409);
+    expect(await r1.json()).toMatchObject({ error: "in_use_drafts", drafts: 1 });
+
+    await env.DB.prepare(`UPDATE campaigns SET status = 'sent' WHERE id = ?`).bind(camp.id).run();
+    const r2 = await del(inDraft.id, true);
+    expect(r2.status).toBe(409);
+    expect(await r2.json()).toMatchObject({ error: "in_use_locked", sent: 1 });
+
+    await env.DB.prepare(`UPDATE campaigns SET status = 'draft' WHERE id = ?`).bind(camp.id).run();
+    expect((await del(inDraft.id, true)).status).toBe(200);
   });
 });

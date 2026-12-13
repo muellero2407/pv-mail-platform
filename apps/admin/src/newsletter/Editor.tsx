@@ -474,6 +474,39 @@ export function NewsletterEditor({ id }: { id: string }) {
               dirty={dirty}
               save={save}
               setMessage={setMessage}
+              brandPicker={
+                data.brandTemplates && data.brandTemplates.length > 1 ? (
+                  <div className="nle-recipients">
+                    <div className="sfield-label">Markenvorlage</div>
+                    <select
+                      value={data.brandTemplate?.id ?? ""}
+                      disabled={!editable || saving}
+                      onChange={async (e) => {
+                        const chosen = data.brandTemplates!.find((t) => t.id === e.target.value);
+                        try {
+                          await newsletterApi.setBrand(id, chosen?.isDefault ? null : e.target.value);
+                          const d = await newsletterApi.get(id);
+                          // Nur Vorlage übernehmen – ungespeicherte Änderungen am Inhalt bleiben erhalten.
+                          setData(d);
+                          setDirty(true);
+                        } catch (err) {
+                          setMessage({ kind: "error", text: errorText(err) });
+                        }
+                      }}
+                    >
+                      {data.brandTemplates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {t.isDefault && t.name !== "Standard" ? " (Standard)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="hint">
+                      Farben, Schriften, Logo und Fußzeile. <a href="#/marke">Vorlagen verwalten</a>
+                    </div>
+                  </div>
+                ) : null
+              }
             />
           )}
         </aside>
@@ -951,6 +984,7 @@ function NewsletterSettings({
   dirty,
   save,
   setMessage,
+  brandPicker,
 }: {
   id: string;
   subject: string;
@@ -963,6 +997,7 @@ function NewsletterSettings({
   dirty: boolean;
   save: () => Promise<boolean>;
   setMessage: (m: Msg) => void;
+  brandPicker?: ReactNode;
 }) {
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
@@ -991,6 +1026,7 @@ function NewsletterSettings({
     <>
       <h3>Newsletter</h3>
       <Recipients campaignId={id} editable={editable} />
+      {brandPicker}
       <Field label="Betreff">
         <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
       </Field>
@@ -1003,7 +1039,7 @@ function NewsletterSettings({
       </label>
       <PlaceholderHint />
       <p className="hint">
-        Farben, Schriften, Logo und Fußzeile kommen aus der <a href="#/marke">Markenvorlage</a> und gelten für alle Newsletter.
+        Farben, Schriften, Logo und Fußzeile kommen aus der gewählten <a href="#/marke">Markenvorlage</a>.
       </p>
 
       {(hints.length > 0 || compileErrors.length > 0) && (
@@ -1161,10 +1197,43 @@ export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick:
         ) : (
           <div className="media-grid">
             {items.map((i) => (
-              <button key={i.id} type="button" className="media-item" onClick={() => onPick(i.url)} title={i.name ?? ""}>
-                <img src={i.url} alt={i.name ?? ""} loading="lazy" />
-                <span>{i.name}</span>
-              </button>
+              <div key={i.id} className="media-item">
+                <button type="button" className="media-pick" onClick={() => onPick(i.url)} title={i.name ?? ""}>
+                  <img src={i.url} alt={i.name ?? ""} loading="lazy" />
+                  <span>{i.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="media-delete"
+                  title="Bild löschen"
+                  aria-label={`Bild ${i.name ?? ""} löschen`}
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      let r = await assetsApi.remove(i.id);
+                      if ("error" in r && r.error === "in_use_drafts") {
+                        if (!window.confirm(`Das Bild steckt in ${r.drafts} Newsletter-Entwurf/Entwürfen. Trotzdem löschen? Dort fehlt es dann.`)) return;
+                        r = await assetsApi.remove(i.id, true);
+                      }
+                      if ("error" in r) {
+                        setError(
+                          r.error === "in_use_locked"
+                            ? r.brand
+                              ? "Dieses Bild wird in einer Markenvorlage verwendet (z. B. als Logo) und kann nicht gelöscht werden."
+                              : `Dieses Bild steckt in ${r.sent} geplanten oder versendeten Newsletter(n) – es bleibt erhalten, damit es in verschickten Mails weiter angezeigt wird.`
+                            : r.error,
+                        );
+                        return;
+                      }
+                      setItems((list) => (list ?? []).filter((x) => x.id !== i.id));
+                    } catch (err) {
+                      setError(errorText(err));
+                    }
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
             ))}
           </div>
         )}

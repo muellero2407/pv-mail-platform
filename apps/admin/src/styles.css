@@ -157,7 +157,10 @@ input.invalid { border-color: #b91c1c; }
 .modal-box.wide { width: min(1000px, 100%); }
 .modal-box .row > button { flex: none; }
 .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.media-item { background: #fafbfc; border: 1px solid #e3e6eb; color: #374151; padding: 6px; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; font-size: .75rem; text-align: left; }
+.media-item { position: relative; background: #fafbfc; border: 1px solid #e3e6eb; border-radius: 8px; }
+.media-pick { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; color: #374151; padding: 6px; display: flex; flex-direction: column; gap: 4px; font-size: .75rem; text-align: left; }
+.media-delete { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: rgba(255,255,255,.92); color: #b91c1c; border: 1px solid #f1c4c4; font-size: 13px; line-height: 1; opacity: .75; }
+.media-delete:hover { opacity: 1; background: #b91c1c; color: #fff; }
 .media-item img { width: 100%; height: 110px; object-fit: contain; background: #fff; }
 .media-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-item:hover { border-color: #6FC724; }
@@ -190,3 +193,4 @@ label.field.color > input { width: 60px; height: 36px; padding: 2px; }
 @media (max-width: 900px) { .seg-grid { grid-template-columns: 1fr; } .seg-preview { position: static; } }
 .send-button { background: #6FC724; color: #fff; font-weight: 600; }
 .send-button:hover:not(:disabled) { background: #5fae1d; }
+.brand-switch { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
