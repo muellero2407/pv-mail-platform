@@ -96,3 +96,32 @@ describe("Bilder", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe("HubSpot-Bildimport", () => {
+  it("übernimmt Bilder nur von erlaubten Hosts, folgt Weiterleitungen nur dorthin", async () => {
+    const calls: string[] = [];
+    const app = createApp({
+      accessKeys: () => keys,
+      videoFetch: async (url) => {
+        calls.push(url);
+        if (url.startsWith("https://info.mueller-systems.eu/hs-fs/")) return new Response(null, { status: 301, headers: { location: "https://243.fs1.hubspotusercontent-eu1.net/hubfs/243/bild.png" } });
+        if (url.startsWith("https://info.mueller-systems.eu/evil")) return new Response(null, { status: 302, headers: { location: "https://evil.example/x.png" } });
+        if (url.includes("text")) return new Response("<html>", { headers: { "content-type": "text/html" } });
+        return new Response(PNG, { headers: { "content-type": "image/png" } });
+      },
+    });
+    const h = { "cf-access-jwt-assertion": await token(), "content-type": "application/json" };
+    const post = (url: string) => app.request("/api/admin/assets/import-url", { method: "POST", headers: h, body: JSON.stringify({ url }) }, env);
+
+    const ok = await post("https://info.mueller-systems.eu/hs-fs/hubfs/bild.png?width=1200");
+    expect(ok.status).toBe(201);
+    const body = (await ok.json()) as { url: string };
+    expect(body.url).toMatch(/\/f\/img\/[0-9A-Z]{26}\.png$/);
+    expect(calls).toEqual(["https://info.mueller-systems.eu/hs-fs/hubfs/bild.png?width=1200", "https://243.fs1.hubspotusercontent-eu1.net/hubfs/243/bild.png"]);
+
+    expect((await post("https://evil.example/x.png")).status).toBe(400);
+    expect((await post("http://info.mueller-systems.eu/hubfs/x.png")).status).toBe(400);
+    expect((await post("https://info.mueller-systems.eu/evil")).status).toBe(400);
+    expect((await post("https://info.mueller-systems.eu/hubfs/text.png")).status).toBe(502);
+  });
+});

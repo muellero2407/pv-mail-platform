@@ -9,6 +9,44 @@ const KINDS = new Set(["image", "video_thumbnail", "logo"]);
 
 export const imageUrl = (base: string | undefined, key: string) => `${(base ?? "").replace(/\/+$/, "")}/f/${key}`;
 
+/**
+ * Einmaliger HubSpot-Import (Dezember 2026): Bilder dürfen nur von diesen Hosts übernommen werden.
+ * Nach Abschluss des Imports mitsamt Route `/import-url` und Admin-Knopf entfernen.
+ */
+export function isImportableImageHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "info.mueller-systems.eu" || /(^|\.)hubspotusercontent(-[a-z0-9]+)?\.net$/.test(h) || /(^|\.)hubspot\.net$/.test(h) || /(^|\.)hubspot\.com$/.test(h);
+}
+
+/** Holt ein Bild von einem erlaubten Host (https, höchstens 3 Weiterleitungen zu erlaubten Hosts, ≤ 5 MB). */
+export async function fetchImportImage(fetchFn: (input: string, init?: RequestInit) => Promise<Response>, raw: string): Promise<{ bytes: ArrayBuffer; type: string; name: string }> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("invalid_url");
+  }
+  for (let hop = 0; hop < 4; hop++) {
+    if (url.protocol !== "https:" || !isImportableImageHost(url.hostname)) throw new Error("host_not_allowed");
+    const res = await fetchFn(url.toString(), { redirect: "manual", headers: { accept: "image/*" } });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) throw new Error("bad_redirect");
+      url = new URL(loc, url);
+      continue;
+    }
+    if (!res.ok) throw new Error(`http_${res.status}`);
+    const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (!TYPES[type]) throw new Error("unsupported_type");
+    const bytes = await res.arrayBuffer();
+    if (!bytes.byteLength) throw new Error("empty");
+    if (bytes.byteLength > MAX_UPLOAD) throw new Error("too_large");
+    const name = decodeURIComponent(url.pathname.split("/").pop() ?? "").slice(0, 200) || "hubspot-bild";
+    return { bytes, type, name };
+  }
+  throw new Error("too_many_redirects");
+}
+
 /** Video-Adresse → Vorschaubild-Quelle. Nur YouTube und Vimeo (feste Hosts). */
 export function videoSource(raw: string): { provider: "youtube" | "vimeo"; id: string; url: string } | null {
   let u: URL;
@@ -129,6 +167,29 @@ export function assetRoutes(deps: AppDeps) {
       .bind(id, key, type, bytes.byteLength, dim("x-image-width"), dim("x-image-height"), name, kind, now, c.get("user").email)
       .run();
     return c.json({ id, url: imageUrl(c.env.PUBLIC_BASE_URL, key), width: dim("x-image-width"), height: dim("x-image-height") }, 201);
+  });
+
+  /** Einmaliger HubSpot-Import: Bild von erlaubtem Host übernehmen. Body: { url }. */
+  app.post("/import-url", async (c) => {
+    if (!c.env.IMAGES) return c.json({ error: "storage_not_configured" }, 503);
+    const body = await c.req.json<{ url?: unknown }>().catch(() => ({}) as { url?: unknown });
+    if (typeof body.url !== "string" || body.url.length > 2000) return c.json({ error: "invalid_url" }, 400);
+    let img: Awaited<ReturnType<typeof fetchImportImage>>;
+    try {
+      img = await fetchImportImage(deps.videoFetch ?? ((i, init) => fetch(i, init)), body.url);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "fetch_failed";
+      return c.json({ error: code }, code === "host_not_allowed" || code === "invalid_url" ? 400 : 502);
+    }
+    const id = newId();
+    const key = `img/${id}.${TYPES[img.type]}`;
+    await c.env.IMAGES.put(key, img.bytes, { httpMetadata: { contentType: img.type, cacheControl: "public, max-age=31536000, immutable" } });
+    await c.env.DB.prepare(
+      `INSERT INTO assets (id, object_key, content_type, size, width, height, name, kind, created_at, created_by) VALUES (?, ?, ?, ?, NULL, NULL, ?, 'image', ?, ?)`,
+    )
+      .bind(id, key, img.type, img.bytes.byteLength, img.name, new Date().toISOString(), c.get("user").email)
+      .run();
+    return c.json({ id, url: imageUrl(c.env.PUBLIC_BASE_URL, key) }, 201);
   });
 
   /** Vorschaubild eines YouTube-/Vimeo-Videos (Rohbild; das Play-Symbol setzt der Browser darauf, dann normaler Upload). */

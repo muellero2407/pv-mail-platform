@@ -2,6 +2,7 @@ import { fmtBerlin } from "./newsletter/Sending";
 import { useCallback, useEffect, useState } from "react";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { errorText, NewsletterEditor } from "./newsletter/Editor";
+import { BundleImport } from "./newsletter/BundleImport";
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "Entwurf",
@@ -23,6 +24,7 @@ function NewsletterList() {
   const [items, setItems] = useState<CampaignListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   const load = useCallback(() => {
     newsletterApi
@@ -77,7 +79,11 @@ function NewsletterList() {
             Neuer Newsletter
           </button>
           <a href="#/marke" className="button secondary-link">Markenvorlage (CI)</a>
+          <button type="button" className="secondary" onClick={() => setShowImport((v) => !v)}>
+            Entwürfe aus Datei anlegen
+          </button>
         </div>
+        {showImport && <BundleImport existingNames={(items ?? []).map((i) => i.name)} onDone={load} />}
         {error && <p className="msg error">{error}</p>}
         {!items ? (
           <p>Lade …</p>
