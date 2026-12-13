@@ -95,7 +95,7 @@ function NewsletterList() {
           <button type="button" onClick={() => void create()} disabled={busy}>
             Neuer Newsletter
           </button>
-          <a href="#/marke" className="button secondary-link">Markenvorlage (CI)</a>
+          <a href="#/einstellungen/marke" className="button secondary-link">Markenvorlage (CI)</a>
           {projectTypes.length > 0 && (
             <div className="row" style={{ alignItems: "center", gap: 6, marginLeft: "auto" }}>
               <span className="small muted">Filter:</span>

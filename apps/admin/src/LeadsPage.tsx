@@ -42,7 +42,8 @@ function embedSnippet(formUrl: string): string {
 </script>`;
 }
 
-export function LeadsPage() {
+/** `list`: eingegangene Leads (Hauptmenü). `setup`: Formulare und Lead-Quellen einrichten (Einstellungen). */
+export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
   const [q, setQ] = useState("");
   const [tests, setTests] = useState(false);
   const [data, setData] = useState<LeadList | null>(null);
@@ -89,7 +90,15 @@ export function LeadsPage() {
 
   return (
     <>
-      <h1>Leads</h1>
+      <h1>{mode === "setup" ? "Formulare & Lead-Quellen" : "Leads"}</h1>
+      {mode === "list" && (
+        <p className="muted">
+          Anfragen von der Website, aus Google- und Meta-Anzeigen. Einbau-Code und Anbindungen:{" "}
+          <a href="#/einstellungen/formulare">Einstellungen → Formulare &amp; Lead-Quellen</a>.
+        </p>
+      )}
+      {mode === "setup" && (
+        <>
       <section className="card">
         <h2>Anfrageformular für die Website</h2>
         <p className="small">
@@ -213,6 +222,10 @@ export function LeadsPage() {
         </div>
       </section>
 
+        </>
+      )}
+
+      {mode === "list" && (
       <section className="card">
         <h2>Eingegangene Leads</h2>
         <div className="row filters wrap">
@@ -280,6 +293,7 @@ export function LeadsPage() {
           </button>
         )}
       </section>
+      )}
     </>
   );
 }

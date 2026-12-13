@@ -1,48 +1,59 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type Me, type TestMailResult } from "./api";
-import { BrandPage } from "./BrandPage";
-import { SegmentsPage } from "./SegmentsPage";
-import { ImportPage } from "./ImportPage";
+import { useEffect, useState } from "react";
+import { api, ApiError, type Me } from "./api";
+import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
 import { NewsletterPage } from "./NewsletterPage";
-import { PhotovatePage } from "./PhotovatePage";
-import { SuppressionsPage } from "./SuppressionsPage";
+import { SegmentsPage } from "./SegmentsPage";
+import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
 
-type Page = "start" | "sperrliste" | "photovate" | "import" | "leads" | "newsletter" | "marke" | "zielgruppen";
+type Page = "start" | "newsletter" | "zielgruppen" | "kontakte" | "leads" | "einstellungen";
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
-const pageFromHash = (): Page => {
-  if (window.location.hash.startsWith("#/newsletter")) return "newsletter";
-  if (window.location.hash.startsWith("#/zielgruppen")) return "zielgruppen";
-  switch (window.location.hash) {
-    case "#/sperrliste":
-      return "sperrliste";
-    case "#/photovate":
-      return "photovate";
-    case "#/import":
-      return "import";
-    case "#/leads":
-      return "leads";
-    case "#/marke":
-      return "marke";
-    default:
-      return "start";
-  }
+
+// Alte Adressen (Lesezeichen) auf die neue Ordnung umlenken.
+const LEGACY: Record<string, string> = {
+  "#/marke": "#/einstellungen/marke",
+  "#/photovate": "#/einstellungen/photovate",
+  "#/import": "#/einstellungen/import",
+  "#/sperrliste": "#/kontakte/sperrliste",
 };
+function normalizeHash() {
+  const target = LEGACY[window.location.hash];
+  if (target) window.history.replaceState(null, "", target);
+}
+const pageFromHash = (): Page => {
+  normalizeHash();
+  const h = window.location.hash;
+  if (h.startsWith("#/newsletter")) return "newsletter";
+  if (h.startsWith("#/zielgruppen")) return "zielgruppen";
+  if (h.startsWith("#/kontakte")) return "kontakte";
+  if (h.startsWith("#/leads")) return "leads";
+  if (h.startsWith("#/einstellungen")) return "einstellungen";
+  return "start";
+};
+const settingsSectionFromHash = (): SettingsSection => {
+  const id = /^#\/einstellungen\/([\w-]+)/.exec(window.location.hash)?.[1];
+  return SETTINGS_SECTIONS.find((s) => s.id === id)?.id ?? "marke";
+};
+const contactsTabFromHash = (): ContactsTab => (window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle");
 
 export function App() {
   const [me, setMe] = useState<Me["user"] | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [health, setHealth] = useState<string>("…");
   const [page, setPage] = useState<Page>(pageFromHash);
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
   const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
+  const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
+  const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
 
   useEffect(() => {
     const onHash = () => {
       setPage(pageFromHash());
       setNewsletterId(newsletterIdFromHash());
       setSegmentId(segmentIdFromHash());
+      setSection(settingsSectionFromHash());
+      setContactsTab(contactsTabFromHash());
+      window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -53,10 +64,6 @@ export function App() {
       .me()
       .then((r) => setMe(r.user))
       .catch((e: unknown) => setAuthError(e instanceof ApiError && e.status === 401 ? "Nicht angemeldet." : String(e)));
-    api
-      .health()
-      .then((h) => setHealth(h.status === "ok" ? "OK" : "Eingeschränkt"))
-      .catch(() => setHealth("Nicht erreichbar"));
   }, []);
 
   if (authError) {
@@ -77,96 +84,64 @@ export function App() {
       <header className="topbar">
         <strong>Mail-Plattform</strong>
         <nav className="nav">
-          <a href="#/" className={page === "start" ? "active" : ""}>Start</a>
-          <a href="#/newsletter" className={page === "newsletter" || page === "marke" ? "active" : ""}>Newsletter</a>
+          <a href="#/" className={page === "start" ? "active" : ""}>Übersicht</a>
+          <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
           <a href="#/zielgruppen" className={page === "zielgruppen" ? "active" : ""}>Zielgruppen</a>
+          <a href="#/kontakte" className={page === "kontakte" ? "active" : ""}>Kontakte</a>
           <a href="#/leads" className={page === "leads" ? "active" : ""}>Leads</a>
-          <a href="#/photovate" className={page === "photovate" ? "active" : ""}>Photovate</a>
-          <a href="#/import" className={page === "import" ? "active" : ""}>HubSpot-Import</a>
-          <a href="#/sperrliste" className={page === "sperrliste" ? "active" : ""}>Sperrliste</a>
         </nav>
         <span className="spacer" />
+        <a href="#/einstellungen" className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
+          ⚙ Einstellungen
+        </a>
         <span className="muted">{me.email}</span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className={`page ${page === "newsletter" && newsletterId ? "page-wide" : ""} ${page === "marke" ? "page-brand" : ""}`}>
-        {page === "marke" ? (
-          <BrandPage />
+      <main className={`page ${page === "newsletter" && newsletterId ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""}`}>
+        {page === "einstellungen" ? (
+          <SettingsPage section={section} email={me.email} />
         ) : page === "zielgruppen" ? (
           <SegmentsPage id={segmentId} />
-        ) : page === "sperrliste" ? (
-          <SuppressionsPage />
-        ) : page === "photovate" ? (
-          <PhotovatePage />
-        ) : page === "import" ? (
-          <ImportPage />
+        ) : page === "kontakte" ? (
+          <ContactsPage tab={contactsTab} />
         ) : page === "leads" ? (
           <LeadsPage />
         ) : page === "newsletter" ? (
           <NewsletterPage id={newsletterId} />
         ) : (
-          <>
-            <h1>Start</h1>
-            <div className="grid">
-              <section className="card">
-                <h2>Systemstatus</h2>
-                <p>API &amp; Datenbank: <strong>{health}</strong></p>
-              </section>
-              <TestMailCard defaultTo={me.email} />
-            </div>
-          </>
+          <Overview />
         )}
       </main>
     </>
   );
 }
 
-function TestMailCard({ defaultTo }: { defaultTo: string }) {
-  const [to, setTo] = useState(defaultTo);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<TestMailResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    setResult(null);
-    try {
-      setResult(await api.sendTestMail(to));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** Übersicht (Schritt 1: Einstieg mit den wichtigsten Wegen; Kennzahlen folgen in Schritt 2). */
+function Overview() {
   return (
-    <section className="card">
-      <h2>Testmail</h2>
-      <form onSubmit={submit} className="row">
-        <input type="email" required value={to} onChange={(e) => setTo(e.target.value)} aria-label="Empfänger" />
-        <button type="submit" disabled={busy}>{busy ? "Sende …" : "Testmail senden"}</button>
-      </form>
-      <p className="hint">
-        Für den Bounce-Test: <code>bounce@simulator.amazonses.com</code>, für Beschwerden:{" "}
-        <code>complaint@simulator.amazonses.com</code>
+    <>
+      <h1>Übersicht</h1>
+      <div className="grid">
+        <a className="card tile" href="#/newsletter">
+          <h2>✉ Newsletter</h2>
+          <p className="muted">Entwürfe bearbeiten, testen, planen und versenden.</p>
+        </a>
+        <a className="card tile" href="#/zielgruppen">
+          <h2>◎ Zielgruppen</h2>
+          <p className="muted">Wer bekommt was – z. B. nach PLZ, Projektart oder Photovate-Tag.</p>
+        </a>
+        <a className="card tile" href="#/kontakte">
+          <h2>👤 Kontakte</h2>
+          <p className="muted">Alle Kontakte mit Newsletter-Status, dazu die Sperrliste.</p>
+        </a>
+        <a className="card tile" href="#/leads">
+          <h2>📥 Leads</h2>
+          <p className="muted">Anfragen von der Website und aus Anzeigen.</p>
+        </a>
+      </div>
+      <p className="hint" style={{ marginTop: 16 }}>
+        Einrichtung (Markenvorlagen, Mediathek, Formulare, Photovate, Importe, System) unter <a href="#/einstellungen">⚙ Einstellungen</a>.
       </p>
-      {result && <ResultBox result={result} />}
-      {error && <p className="msg error">Fehler: {error}</p>}
-    </section>
+    </>
   );
-}
-
-function ResultBox({ result }: { result: TestMailResult }) {
-  switch (result.status) {
-    case "sent":
-      return <p className="msg ok">Versendet. SES-Message-ID: <code>{result.providerMessageId}</code></p>;
-    case "suppressed":
-      return <p className="msg warn">Nicht versendet: Adresse steht auf der Sperrliste ({result.reason}).</p>;
-    case "not_subscribed":
-      return <p className="msg warn">Nicht versendet: Kontakt nicht angemeldet ({result.contactStatus}).</p>;
-    case "failed":
-      return <p className="msg error">Versand fehlgeschlagen: {result.error}</p>;
-  }
 }

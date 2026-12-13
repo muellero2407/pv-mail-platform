@@ -436,7 +436,7 @@ export function NewsletterEditor({ id }: { id: string }) {
               <div style={{ marginTop: 8 }}>
                 <u>Vom Newsletter abmelden</u>
               </div>
-              <a href="#/marke" className="nle-footer-edit" onClick={(e) => e.stopPropagation()}>
+              <a href="#/einstellungen/marke" className="nle-footer-edit" onClick={(e) => e.stopPropagation()}>
                 Fußzeile in der Markenvorlage ändern
               </a>
             </div>
@@ -509,7 +509,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                       ))}
                     </select>
                     <div className="hint">
-                      Farben, Schriften, Logo und Fußzeile. <a href="#/marke">Vorlagen verwalten</a>
+                      Farben, Schriften, Logo und Fußzeile. <a href="#/einstellungen/marke">Vorlagen verwalten</a>
                     </div>
                   </div>
                 ) : null
@@ -1049,7 +1049,7 @@ function NewsletterSettings({
       </label>
       <PlaceholderHint />
       <p className="hint">
-        Farben, Schriften, Logo und Fußzeile kommen aus der gewählten <a href="#/marke">Markenvorlage</a>.
+        Farben, Schriften, Logo und Fußzeile kommen aus der gewählten <a href="#/einstellungen/marke">Markenvorlage</a>.
       </p>
 
       {(hints.length > 0 || compileErrors.length > 0) && (
@@ -1181,7 +1181,8 @@ function PreviewModal({ html, subject, preheader, onClose }: { html: string; sub
   );
 }
 
-export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick: (url: string) => void }) {
+/** Mediathek: als Fenster im Editor (Bild auswählen) oder `inline` als eigene Seite unter Einstellungen (ansehen, hochladen, löschen). */
+export function MediaLibrary({ onClose, onPick, inline }: { onClose?: () => void; onPick?: (url: string) => void; inline?: boolean }) {
   const [items, setItems] = useState<AssetItem[] | null>(null);
   const [configured, setConfigured] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1196,15 +1197,19 @@ export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick:
       })
       .catch((e: unknown) => setError(errorText(e)));
   }, []);
-  return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+  const pick = (url: string) => (onPick ? onPick(url) : window.open(url, "_blank", "noopener"));
+  const content = (
+    <>
         <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
-          <h2 style={{ margin: 0, flex: 1 }}>Mediathek</h2>
+          <h2 style={{ margin: 0, flex: 1 }}>{inline ? "Bilder" : "Mediathek"}</h2>
           <button type="button" onClick={() => file.current?.click()} disabled={uploading || !configured}>
             {uploading ? "Lade hoch …" : "Neues Bild hochladen"}
           </button>
-          <button type="button" className="secondary" onClick={onClose}>Schließen</button>
+          {onClose && (
+            <button type="button" className="secondary" onClick={onClose}>
+              Schließen
+            </button>
+          )}
           <input
             ref={file}
             type="file"
@@ -1217,7 +1222,8 @@ export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick:
               setUploading(true);
               try {
                 const { url } = await uploadImage(f);
-                onPick(url);
+                if (onPick) onPick(url);
+                else setItems(await assetsApi.list().then((r) => r.items));
               } catch (err) {
                 setError(errorText(err));
               } finally {
@@ -1236,7 +1242,7 @@ export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick:
           <div className="media-grid">
             {items.map((i) => (
               <div key={i.id} className="media-item">
-                <button type="button" className="media-pick" onClick={() => onPick(i.url)} title={i.name ?? ""}>
+                <button type="button" className="media-pick" onClick={() => pick(i.url)} title={i.name ?? ""}>
                   <img src={i.url} alt={i.name ?? ""} loading="lazy" />
                   <span>{i.name}</span>
                 </button>
@@ -1275,6 +1281,13 @@ export function MediaLibrary({ onClose, onPick }: { onClose: () => void; onPick:
             ))}
           </div>
         )}
+    </>
+  );
+  if (inline) return <section className="card">{content}</section>;
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        {content}
       </div>
     </div>
   );

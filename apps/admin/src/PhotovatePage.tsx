@@ -236,7 +236,9 @@ export function PhotovatePage() {
 
       <WritebackCard refreshKey={last?.finished_at ?? ""} />
       <LookupsCard lookups={status.lookups} />
-      <ContactsCard refreshKey={last?.finished_at ?? ""} />
+      <p className="hint">
+        Die Kontaktliste steht jetzt im Hauptmenü unter <a href="#/kontakte">Kontakte</a>.
+      </p>
     </>
   );
 }
@@ -319,7 +321,7 @@ function deleteQuestion(items: { photovate_id: string | null }[]): string {
   return `${items.length} Kontakt(e) löschen?\n\n${parts.join("\n\n")}`;
 }
 
-function ContactsCard({ refreshKey }: { refreshKey: string }) {
+export function ContactsCard({ refreshKey }: { refreshKey: string }) {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -374,7 +376,6 @@ function ContactsCard({ refreshKey }: { refreshKey: string }) {
 
   return (
     <section className="card">
-      <h2>Kontakte</h2>
       <div className="row filters">
         <input type="search" placeholder="Name, Firma, E-Mail oder Ort suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kontakte suchen" />
       </div>

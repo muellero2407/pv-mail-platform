@@ -205,3 +205,26 @@ label.field.color > input { width: 60px; height: 36px; padding: 2px; }
 .ptp-item:hover { background: #f3f6f0; }
 .ptp-item input, .row.wrap .ptp-item input { margin: 0; width: auto; min-width: 0; flex: none; }
 .ptp-clear { display: block; width: 100%; margin-top: 4px; background: none; color: #b91c1c; border: 0; border-top: 1px solid #eee; padding: 6px 8px; font-size: .85rem; text-align: left; cursor: pointer; }
+/* Navigation: Einstellungen, Unterseiten, Reiter */
+.nav-settings { color: #1d2433; text-decoration: none; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+.nav-settings:hover, .nav a:hover { background: #f1f3f6; }
+.nav-settings.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+.page.page-settings { max-width: 1340px; }
+.settings { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; }
+.settings-nav { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; background: #fff; border-radius: 12px; padding: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.settings-title { font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #5b6475; padding: 4px 10px 8px; }
+.settings-nav a { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 8px; color: #1d2433; text-decoration: none; }
+.settings-nav a small { color: #5b6475; font-size: .75rem; }
+.settings-nav a:hover { background: #f5f6f8; }
+.settings-nav a.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+.settings-nav a.active small { font-weight: 400; }
+.settings-body { min-width: 0; }
+.settings-body > h1:first-child, .settings-body h1 { margin-top: 0; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #e3e6eb; margin-bottom: 16px; }
+.tabs a { padding: 8px 14px; color: #5b6475; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.active { color: #1d4ed8; border-bottom-color: #1d4ed8; font-weight: 600; }
+a.card.tile { display: block; color: inherit; text-decoration: none; border: 2px solid transparent; }
+a.card.tile:hover { border-color: #6FC724; }
+a.card.tile p { margin-bottom: 0; }
+@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .settings-nav { position: static; } }
+label.check-inline input, .row.wrap label.check-inline input { flex: none; min-width: 0; width: auto; }
