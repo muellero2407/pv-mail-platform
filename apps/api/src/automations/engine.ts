@@ -402,7 +402,7 @@ ${message ? `<p style="white-space:pre-wrap;font-size:15px">${esc(message)}</p>`
 <table cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px">
 ${filled.map(([k, v]) => `<tr><td style="color:#5b6475;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join("\n")}
 </table>
-<p style="font-size:12px;color:#5b6475">Automatische Benachrichtigung der Mail-Plattform.</p>
+<p style="font-size:12px;color:#5b6475">Automatische Benachrichtigung aus dem Marketing Cockpit (MC).</p>
 </body></html>`;
   const service = new SendService(env, provider);
   let sent = 0;

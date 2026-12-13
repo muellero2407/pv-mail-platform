@@ -312,3 +312,5 @@ a.kpi:hover { border-color: #6FC724; }
 @media (max-width: 1000px) { .insights-grid { grid-template-columns: 1fr; } }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .check-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.app-name { display: inline-flex; align-items: center; gap: 8px; color: #1d2433; text-decoration: none; font-weight: 700; white-space: nowrap; }
+.app-mark { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: #404040; color: #6FC724; font-size: .85rem; letter-spacing: .02em; }

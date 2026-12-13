@@ -57,14 +57,14 @@ export function adminRoutes(deps: AppDeps) {
       text: [
         "Hallo,",
         "",
-        "dies ist eine Testmail der E-Mail-Plattform.",
+        "dies ist eine Testmail aus dem Marketing Cockpit.",
         `Ausgelöst von ${c.get("user").email} um ${sentAt} (UTC).`,
         "",
         "Abmelden: {{unsubscribe_url}}",
       ].join("\n"),
       html: `<!doctype html><html lang="de"><body style="font-family:Arial,sans-serif">
 <p>Hallo,</p>
-<p>dies ist eine <strong>Testmail</strong> der E-Mail-Plattform.</p>
+<p>dies ist eine <strong>Testmail</strong> aus dem Marketing Cockpit.</p>
 <p style="color:#666;font-size:13px">Ausgelöst um ${sentAt} (UTC).</p>
 <p style="font-size:12px"><a href="{{unsubscribe_url}}">Abmelden</a></p>
 </body></html>`,

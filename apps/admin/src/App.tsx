@@ -114,7 +114,10 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <strong>Mail-Plattform</strong>
+        <a href="#/" className="app-name" title="Marketing Cockpit · Müller systems">
+          <span className="app-mark">MC</span>
+          <span>Marketing Cockpit</span>
+        </a>
         <nav className="nav">
           <a href="#/" className={page === "start" ? "active" : ""}>Übersicht</a>
           <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
