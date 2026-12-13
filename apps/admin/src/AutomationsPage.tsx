@@ -22,6 +22,7 @@ import { pct } from "./newsletter/Stats";
 import { request } from "./api";
 import { segmentsApi, type SegmentOptions } from "./newsletter/api";
 import { RuleRow } from "./SegmentsPage";
+import { tagsApi, type TagItem } from "./TagsSettings";
 
 const STATUS: Record<string, [string, string]> = {
   draft: ["Entwurf", "neutral"],
@@ -190,6 +191,7 @@ function AutomationEditor({ id }: { id: string }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [segOptions, setSegOptions] = useState<SegmentOptions | null>(null);
   const [interests, setInterests] = useState<string[]>([]);
+  const [tags, setTags] = useState<TagItem[]>([]);
   const [runsKey, setRunsKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -207,6 +209,10 @@ function AutomationEditor({ id }: { id: string }) {
 
   useEffect(() => {
     segmentsApi.options().then(setSegOptions).catch(() => setSegOptions(null));
+    tagsApi
+      .list()
+      .then((r) => setTags(r.items))
+      .catch(() => setTags([]));
     request<{ items: string[] }>("/api/admin/interests")
       .then((r) => setInterests(r.items))
       .catch(() => setInterests([]));
@@ -255,15 +261,22 @@ function AutomationEditor({ id }: { id: string }) {
   const flow = buildFlow(steps);
   const updateIn = (path: BranchPath, i: number, patch: Partial<AutomationStep>) =>
     change((s) => mapList(s, path, (l) => l.map((x, j) => (j === i ? ({ ...x, ...patch } as AutomationStep) : x))));
-  // Auswahl für „Hat E-Mail geöffnet/geklickt“: Mails dieser Automation und versendete Newsletter.
-  const mailOptions = [
-    ...flattenSteps(steps).flatMap((st) =>
-      st.type === "email" ? [{ id: st.campaignId, name: `Schritt ${flow.get(st.id)?.label}: ${emailById.get(st.campaignId)?.subject ?? "E-Mail (noch ohne Betreff)"}` }] : [],
-    ),
-    ...newsletters.filter((n) => n.status !== "draft" && n.status !== "scheduled").map((n) => ({ id: n.id, name: `Newsletter: ${n.name}` })),
-  ];
-  const conditionOptions = (f: ConditionField) =>
-    f === "email_clicked" || f === "email_opened" ? mailOptions : f === "interest" ? interests.map((x) => ({ id: x, name: x })) : undefined;
+  // Auswahl für „Hat E-Mail geöffnet/geklickt“: Mails dieser Automation, die VOR der Bedingung kommen, und versendete Newsletter.
+  const order = flattenSteps(steps);
+  const sentNewsletters = newsletters
+    .filter((n) => n.status !== "draft" && n.status !== "scheduled")
+    .map((n) => ({ id: n.id, name: `Newsletter: ${n.name}` }));
+  const mailOptionsBefore = (conditionId: string) => {
+    const at = order.findIndex((x) => x.id === conditionId);
+    return [
+      ...order.slice(0, Math.max(0, at)).flatMap((st) =>
+        st.type === "email" ? [{ id: st.campaignId, name: `Diese Automation, Schritt ${flow.get(st.id)?.label}: ${emailById.get(st.campaignId)?.subject ?? "E-Mail (noch ohne Betreff)"}` }] : [],
+      ),
+      ...sentNewsletters,
+    ];
+  };
+  const conditionOptions = (conditionId: string) => (f: ConditionField) =>
+    f === "email_clicked" || f === "email_opened" ? mailOptionsBefore(conditionId) : f === "interest" ? interests.map((x) => ({ id: x, name: x })) : undefined;
 
   async function save(quiet = false): Promise<boolean> {
     setBusy(true);
@@ -416,7 +429,7 @@ function AutomationEditor({ id }: { id: string }) {
               )}
             </div>
             {s.type === "condition" ? (
-              <ConditionBody step={s} editable={editable} onChange={(p) => updateIn(path, i, p)} segOptions={segOptions} optionsFor={conditionOptions} />
+              <ConditionBody step={s} editable={editable} onChange={(p) => updateIn(path, i, p)} segOptions={segOptions} optionsFor={conditionOptions(s.id)} />
             ) : s.type === "end" ? (
               <p className="hint">Hier endet die Automation für diesen Kontakt. Weitere Schritte danach werden nicht ausgeführt.</p>
             ) : (
@@ -430,6 +443,8 @@ function AutomationEditor({ id }: { id: string }) {
                 newsletters={newsletters}
                 onCopyFrom={(cid, src, has) => void copyFrom(cid, src, has)}
                 defaultNotify={data.defaultNotify}
+                tags={tags}
+                interests={interests}
               />
             )}
           </div>
@@ -676,6 +691,8 @@ function StepBody({
   newsletters,
   onCopyFrom,
   defaultNotify,
+  tags,
+  interests,
 }: {
   step: AutomationStep;
   trigger: AutomationTrigger;
@@ -686,6 +703,8 @@ function StepBody({
   newsletters: CampaignListItem[];
   onCopyFrom: (campaignId: string, sourceId: string, hasContent: boolean) => void;
   defaultNotify: string[];
+  tags: TagItem[];
+  interests: string[];
 }) {
   switch (s.type) {
     case "wait":
@@ -804,7 +823,33 @@ function StepBody({
             <option value="add">setzen</option>
             <option value="remove">entfernen</option>
           </select>
-          <input value={s.tag} onChange={(e) => onChange({ tag: e.target.value })} disabled={!editable} maxLength={60} placeholder="Merkmal, z. B. Anfrage Website" />
+          <select value={s.tag} onChange={(e) => onChange({ tag: e.target.value })} disabled={!editable} style={{ maxWidth: 360 }}>
+            <option value="">– Merkmal auswählen –</option>
+            {s.tag && !tags.some((t) => t.name === s.tag) && !interests.some((i) => `Interesse: ${i}` === s.tag) && (
+              <option value={s.tag}>{s.tag} (nicht in der Liste)</option>
+            )}
+            {tags.length > 0 && (
+              <optgroup label="Merkmale">
+                {tags.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {interests.length > 0 && (
+              <optgroup label="Interessen">
+                {interests.map((i) => (
+                  <option key={i} value={`Interesse: ${i}`}>
+                    Interesse: {i}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <a href="#/einstellungen/merkmale" className="small" target="_blank" rel="noreferrer">
+            Merkmale verwalten
+          </a>
         </div>
       );
   }

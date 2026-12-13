@@ -3,6 +3,8 @@ import { AUTOMATION_TRIGGERS, buildFlow, flattenSteps, isValidEmail, normalizeDe
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
+import { loadInterests } from "../tracking/interests.js";
+import { INTEREST_PREFIX } from "../tracking/links.js";
 import { notifyRecipients } from "../leads/notify.js";
 import { UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -310,7 +312,11 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
   const { definition } = parse(a);
   const db = env.DB;
   const flow = buildFlow(definition.steps);
+  const tagNames = new Set((await db.prepare(`SELECT name FROM tags`).all<{ name: string }>()).results.map((r) => r.name));
+  for (const i of await loadInterests(db)) tagNames.add(`${INTEREST_PREFIX}${i}`);
   for (const s of flattenSteps(definition.steps)) {
+    if (s.type === "tag" && s.tag && !tagNames.has(s.tag))
+      problems.push(`Schritt ${flow.get(s.id)?.label ?? "?"}: Merkmal „${s.tag}“ steht nicht in der Merkmal-Liste (Einstellungen → Merkmale).`);
     if (s.type !== "email" || !s.campaignId) continue;
     const c = await db
       .prepare(`SELECT c.subject, t.html, t.text FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.automation_id = ?`)

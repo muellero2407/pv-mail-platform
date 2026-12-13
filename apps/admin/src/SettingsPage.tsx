@@ -4,16 +4,18 @@ import { AttributionSettings } from "./AttributionSettings";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
+import { TagsSettings } from "./TagsSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "auswertung" | "formulare" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "auswertung" | "formulare" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
+  { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
@@ -44,6 +46,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           </>
         ) : section === "interessen" ? (
           <InterestsSettings />
+        ) : section === "merkmale" ? (
+          <TagsSettings />
         ) : section === "auswertung" ? (
           <AttributionSettings />
         ) : section === "formulare" ? (

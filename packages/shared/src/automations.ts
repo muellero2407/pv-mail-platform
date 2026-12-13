@@ -44,7 +44,7 @@ export interface ConditionRule {
 
 export const CONDITION_FIELDS: Record<ConditionField, { label: string; kind: FieldKind; hint?: string }> = {
   subscribed: { label: "Ist Newsletter-Abonnent", kind: "boolean" },
-  email_clicked: { label: "Hat in E-Mail geklickt", kind: "options", hint: "echter Klick (ohne Virenscanner) in einer der gewählten E-Mails" },
+  email_clicked: { label: "Hat in E-Mail geklickt", kind: "options", hint: "Zur Auswahl: Mails dieser Automation, die vor der Bedingung verschickt werden, und bereits versendete Newsletter. Gezählt wird nur ein echter Klick (ohne Virenscanner)." },
   email_opened: { label: "Hat E-Mail geöffnet", kind: "options", hint: "Öffnungen sind nur ein Richtwert (Bildersperren, Apple Mail) – Klicks sind verlässlicher" },
   interest: { label: "Hat Interesse", kind: "options", hint: "aus Klicks auf Buttons/Bilder mit Interesse" },
   ...SEGMENT_FIELDS,

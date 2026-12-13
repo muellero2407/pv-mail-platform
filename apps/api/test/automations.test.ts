@@ -59,6 +59,7 @@ async function leadEvent(contactId: string, at: Date, source = "landingpage", ex
 }
 
 async function build(call: ReturnType<typeof setup>["call"], trigger = "lead.received") {
+  await call("/tags", "POST", { name: "Strecke Anfrage durchlaufen" });
   const { id } = (await (await call("/automations", "POST", { name: "Anfrage-Strecke", trigger_type: trigger })).json()) as { id: string };
   const mail = (await (await call(`/automations/${id}/emails`, "POST", {})).json()) as { id: string };
   const steps = [
@@ -192,6 +193,7 @@ describe("Geschäftszeiten", () => {
     const { id } = (await (await call("/automations", "POST", { name: "Verzweigung", trigger_type: "lead.received" })).json()) as { id: string };
     const nl = (await (await call("/campaigns", "POST", { name: "NL für Bedingung" })).json()) as { id: string };
     const tag = (t: string) => ({ id: `t-${t}`, type: "tag", action: "add", tag: t });
+    for (const t of ["Heiß", "Lauwarm", "Kein Abo", "Danach"]) await call("/tags", "POST", { name: t });
     const steps = [
       {
         id: "c1",
@@ -258,6 +260,47 @@ describe("Geschäftszeiten", () => {
     const flow = buildFlow(empty.steps);
     expect(flow.get("c")).toMatchObject({ yes: "t-a", no: null, next: null, label: "1" });
     expect(flow.get("t-a")).toMatchObject({ label: "1 Ja › 1", next: null });
+  });
+
+  it("pflegt Merkmale als feste Liste: anlegen, doppelt, umbenennen, zusammenführen, löschen", async () => {
+    const { call } = setup();
+    const u = crypto.randomUUID().slice(0, 6);
+    const a = (await (await call("/tags", "POST", { name: `  Rückruf   gewünscht ${u} ` })).json()) as { id: string; name: string };
+    expect(a.name).toBe(`Rückruf gewünscht ${u}`);
+    expect((await call("/tags", "POST", { name: `rückruf gewünscht ${u}` })).status).toBe(409);
+    expect((await call("/tags", "POST", { name: "Interesse: Wallbox" })).status).toBe(400);
+    const b = (await (await call("/tags", "POST", { name: `Rueckruf ${u}` })).json()) as { id: string };
+    const c1 = await contact("subscribed");
+    const now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO contact_tags (contact_id, tag_id, created_at) VALUES (?, ?, ?)`).bind(c1, b.id, now).run();
+
+    // Automation nutzt das falsch geschriebene Merkmal (Schritt + Bedingung)
+    const { id } = (await (await call("/automations", "POST", { name: `Tags ${u}`, trigger_type: "lead.received" })).json()) as { id: string };
+    const steps = [
+      { id: "c", type: "condition", match: "all", rules: [{ field: "tag", op: "any", values: [b.id] }], yes: [{ id: "t", type: "tag", action: "add", tag: `Rueckruf ${u}` }], no: [] },
+    ];
+    await call(`/automations/${id}`, "PUT", { definition: { steps } });
+    expect((await call(`/tags/${b.id}`, "DELETE")).status).toBe(409); // in Benutzung
+
+    expect((await call(`/tags/${b.id}`, "PUT", { name: `Rückruf gewünscht ${u}` })).status).toBe(409); // gibt es schon
+    const m = (await (await call(`/tags/${b.id}`, "PUT", { name: `Rückruf gewünscht ${u}`, merge: true })).json()) as { merged: boolean; id: string };
+    expect(m).toMatchObject({ merged: true, id: a.id });
+    const ct = await env.DB.prepare(`SELECT tag_id FROM contact_tags WHERE contact_id = ?`).bind(c1).all<{ tag_id: string }>();
+    expect(ct.results.map((r) => r.tag_id)).toEqual([a.id]);
+    const def = (await (await call(`/automations/${id}`)).json()) as { definition: { steps: { rules: { values: string[] }[]; yes: { tag: string }[] }[] } };
+    expect(def.definition.steps[0]!.rules[0]!.values).toEqual([a.id]);
+    expect(def.definition.steps[0]!.yes[0]!.tag).toBe(`Rückruf gewünscht ${u}`);
+
+    // Unbekanntes Merkmal → Aktivieren nicht möglich
+    await call(`/automations/${id}`, "PUT", { definition: { steps: [{ id: "t", type: "tag", action: "add", tag: "Wild geschrieben" }] } });
+    const act = await call(`/automations/${id}/activate`, "POST", {});
+    expect(((await act.json()) as { problems: string[] }).problems.join(" ")).toMatch(/nicht in der Merkmal-Liste/);
+
+    const list = (await (await call("/tags")).json()) as { items: { name: string; contacts: number }[] };
+    expect(list.items.find((x) => x.name === `Rückruf gewünscht ${u}`)?.contacts).toBe(1);
+    expect(list.items.some((x) => x.name.startsWith("Interesse: "))).toBe(false);
+    await call(`/automations/${id}`, "DELETE");
+    expect((await call(`/tags/${a.id}`, "DELETE")).status).toBe(200);
   });
 
   it("übernimmt den Inhalt eines vorhandenen Newsletters in die Schritt-Mail", async () => {
