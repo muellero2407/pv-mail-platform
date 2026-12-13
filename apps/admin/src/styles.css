@@ -327,3 +327,7 @@ fieldset.seg-rule { min-width: 0; margin: 0 0 8px; }
 .flow-branch .row { flex-wrap: wrap; }
 button.stat-click { border: 0; font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; display: block; }
 button.stat-click:hover, button.stat-click:focus-visible { outline: 2px solid #6FC724; outline-offset: -2px; }
+fieldset.id-checklist { border: 1px solid var(--border, #e3e6ec); border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; }
+fieldset.id-checklist legend { padding: 0 4px; }
+.id-checklist-items { display: flex; flex-wrap: wrap; gap: 6px 16px; max-height: 220px; overflow: auto; }
+.warn-text { color: #9a5b00; }

@@ -262,6 +262,64 @@ describe("Geschäftszeiten", () => {
     expect(flow.get("t-a")).toMatchObject({ label: "1 Ja › 1", next: null });
   });
 
+  it("startet bei Photovate-Projektstatus (Filter Status/Projektart, je Projekt einmal) und nennt das Projekt", async () => {
+    const { call, provider } = setup();
+    const now = new Date().toISOString();
+    const u = crypto.randomUUID().slice(0, 8);
+    const [stOffer, stOrder, ptPv, ptHp] = [`st-o-${u}`, `st-a-${u}`, `pt-pv-${u}`, `pt-wp-${u}`];
+    for (const [kind, id, name] of [
+      ["deal_status", stOffer, "Angebot verschickt"],
+      ["deal_status", stOrder, "Auftrag"],
+      ["project_type", ptPv, "Photovoltaik"],
+      ["project_type", ptHp, "Wärmepumpe"],
+    ] as const) {
+      await env.DB.prepare(`INSERT INTO crm_lookups (system, kind, external_id, name, updated_at) VALUES ('photovate', ?, ?, ?, ?)`).bind(kind, id, name, now).run();
+    }
+    const kunde = await contact("none");
+    const deal = async (pt: string, status: string) => {
+      const id = `deal-${crypto.randomUUID().slice(0, 12)}`;
+      await env.DB.prepare(
+        `INSERT INTO crm_deals (id, photovate_id, photovate_contact_id, contact_id, deal_number, status_id, previous_status_id, project_type_id, amount, created_at, updated_at)
+         VALUES (?, ?, 'pv-c', ?, ?, ?, ?, ?, 12345.5, ?, ?)`,
+      )
+        .bind(id, `pv-${id}`, kunde, `P-${id.slice(-4)}`, status, stOffer, pt, now, now)
+        .run();
+      return id;
+    };
+    const dPv = await deal(ptPv, stOrder);
+    const dHp = await deal(ptHp, stOrder);
+    const dPv2 = await deal(ptPv, stOrder);
+
+    const { id } = (await (await call("/automations", "POST", { name: "Auftrag PV", trigger_type: "crm.deal.status_changed" })).json()) as { id: string };
+    const steps = [{ id: "n1", type: "notify", to: "vertrieb@example.test", subject: "Auftrag: {{vorname}}", message: "Montage planen." }];
+    expect((await call(`/automations/${id}`, "PUT", { definition: { steps } })).status).toBe(200);
+    const missing = await call(`/automations/${id}/activate`, "POST", {});
+    expect(((await missing.json()) as { problems: string[] }).problems.join(" ")).toMatch(/Projektstatus/);
+    expect((await call(`/automations/${id}`, "PUT", { trigger_config: { statuses: [stOrder], projectTypes: [ptPv] } })).status).toBe(200);
+    expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+
+    const t0 = new Date(Date.now() + 1000);
+    const ev = async (dealId: string, from: string, to: string) => {
+      const evId = `01EV${crypto.randomUUID().replace(/-/g, "").slice(0, 22).toUpperCase()}`;
+      await env.DB.prepare(`INSERT INTO events (id, type, contact_id, data, occurred_at, created_at) VALUES (?, 'crm.deal.status_changed', ?, ?, ?, ?)`)
+        .bind(evId, kunde, JSON.stringify({ dealId, photovateDealId: `pv-${dealId}`, from, to }), t0.toISOString(), t0.toISOString())
+        .run();
+    };
+    await ev(dPv, stOffer, stOrder); // passt
+    await ev(dHp, stOffer, stOrder); // falsche Projektart
+    await ev(dPv, stOrder, stOffer); // falscher Zielstatus
+    await ev(dPv, stOffer, stOrder); // dasselbe Projekt erneut → kein zweiter Durchlauf
+    await ev(dPv2, stOffer, stOrder); // zweites Projekt desselben Kunden → eigener Durchlauf
+    expect(await intakeEvents(env as Env, new Date(t0.getTime() + 5000))).toBe(2);
+
+    await processDueRuns(env as Env, provider, () => new Date(t0.getTime() + 10_000), 20);
+    const notes = provider.sent.filter((m) => m.to === "vertrieb@example.test" && m.subject === "Auftrag: Anna");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]!.text).toMatch(/Projektstatus: Angebot verschickt → Auftrag/);
+    expect(notes[0]!.text).toMatch(/Photovoltaik/);
+    expect(notes[0]!.text).toMatch(/12\.345,50 €/);
+  });
+
   it("pflegt Merkmale als feste Liste: anlegen, doppelt, umbenennen, zusammenführen, löschen", async () => {
     const { call } = setup();
     const u = crypto.randomUUID().slice(0, 6);

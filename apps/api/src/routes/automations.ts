@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AUTOMATION_TRIGGERS, buildFlow, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
+import { AUTOMATION_TRIGGERS, buildFlow, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
@@ -279,9 +279,17 @@ export function automationRoutes(deps: AppDeps = {}) {
       a.trigger_type === "lead.received"
         ? await db.prepare(`SELECT id, source FROM leads WHERE contact_id = ? ORDER BY received_at DESC LIMIT 1`).bind(contact.id).first<{ id: string; source: string }>()
         : null;
+    const deal = isDealTrigger(a.trigger_type)
+      ? await db
+          .prepare(`SELECT id, status_id, previous_status_id FROM crm_deals WHERE contact_id = ? AND crm_deleted_at IS NULL ORDER BY coalesce(status_changed_at, crm_updated_at, created_at) DESC LIMIT 1`)
+          .bind(contact.id)
+          .first<{ id: string; status_id: string | null; previous_status_id: string | null }>()
+      : null;
     const runId = await startRun(db, a, definition, contact.id, {
       eventId: `test-${newId()}`,
-      context: { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
+      context: deal
+        ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
+        : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
       allowReentry: true,
       now: new Date(),
       test: true,

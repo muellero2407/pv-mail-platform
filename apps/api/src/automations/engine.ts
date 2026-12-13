@@ -1,8 +1,9 @@
 /**
  * Automationen (Phase 5) – Ablauf ohne Cloudflare Workflows (Entscheidung des Nutzers 2026-12-13).
  *
- * 1. Aufnahme: Der Minuten-Takt liest neue Ereignisse (lead.received, contact.subscribed aus dem Formular) und legt
- *    für jede passende aktive Automation einen Durchlauf (automation_runs) an – je Kontakt standardmäßig nur einmal.
+ * 1. Aufnahme: Der Minuten-Takt liest neue Ereignisse (lead.received, contact.subscribed aus dem Formular,
+ *    crm.deal.status_changed/created aus dem Photovate-Abgleich) und legt für jede passende aktive Automation einen
+ *    Durchlauf (automation_runs) an – je Kontakt (Photovate: je Projekt) standardmäßig nur einmal.
  * 2. Abarbeitung: fällige Durchläufe (next_run_at <= jetzt) werden reserviert und Schritt für Schritt ausgeführt.
  *    „Warten“ setzt next_run_at in die Zukunft. Gestoppt wird bei Abmeldung, Bounce, Beschwerde oder Sperrliste.
  * Free-Tarif (10 ms CPU): wenige Schritte je Takt, Rest im nächsten Takt.
@@ -10,6 +11,7 @@
 import {
   activationProblems,
   buildFlow,
+  isDealTrigger,
   normalizeDefinition,
   normalizeTriggerConfig,
   nextBusinessTime,
@@ -70,8 +72,8 @@ export function stepsPerTick(env: Env): number {
 }
 
 export function problemsFor(env: Env, a: AutomationRow): string[] {
-  const { definition } = parseAutomation(a);
-  return activationProblems(a.trigger_type, definition, { defaultNotifyRecipients: notifyRecipients(env).length > 0 });
+  const { definition, trigger } = parseAutomation(a);
+  return activationProblems(a.trigger_type, definition, { defaultNotifyRecipients: notifyRecipients(env).length > 0, trigger });
 }
 
 // ---------------------------------------------------------------------------
@@ -106,20 +108,37 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
         `SELECT id, type, contact_id, data, occurred_at, created_at FROM events
          WHERE created_at >= ? AND contact_id IS NOT NULL
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
-             OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form'))
+             OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
+             OR type IN ('crm.deal.status_changed', 'crm.deal.created'))
          ORDER BY created_at, id LIMIT ?`,
       )
       .bind(from, INTAKE_LIMIT)
       .all<TriggerEvent>();
     for (const e of events.results) {
       if (e.created_at > newest) newest = e.created_at;
-      const data = safeJson(e.data) as { source?: string; leadId?: string };
-      for (const a of automations.results) {
-        if (a.trigger_type !== e.type || !a.activated_at || e.occurred_at < a.activated_at) continue;
+      const data = safeJson(e.data) as { source?: string; leadId?: string; dealId?: string; from?: string | null; to?: string | null; status?: string | null };
+      const candidates = automations.results.filter((a) => a.trigger_type === e.type && a.activated_at && e.occurred_at >= a.activated_at);
+      if (!candidates.length) continue;
+      // Photovate-Projekt: aktuelle Projektart nachschlagen (steht nicht im Ereignis).
+      let deal: { project_type_id: string | null } | null = null;
+      if (isDealTrigger(e.type)) {
+        if (!data.dealId) continue;
+        deal = await db.prepare(`SELECT project_type_id FROM crm_deals WHERE id = ? AND crm_deleted_at IS NULL`).bind(data.dealId).first<{ project_type_id: string | null }>();
+        if (!deal) continue;
+      }
+      const newStatus = e.type === "crm.deal.status_changed" ? (data.to ?? null) : (data.status ?? null);
+      for (const a of candidates) {
         const { trigger, definition } = parseAutomation(a);
         if (!definition.steps.length) continue;
         if (e.type === "lead.received" && trigger.sources?.length && !trigger.sources.includes(data.source ?? "")) continue;
-        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context: { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null }, allowReentry: !!trigger.allowReentry, now })) created++;
+        if (deal) {
+          if (trigger.statuses?.length && !trigger.statuses.includes(String(newStatus ?? ""))) continue;
+          if (trigger.projectTypes?.length && !trigger.projectTypes.includes(String(deal.project_type_id ?? ""))) continue;
+        }
+        const context = deal
+          ? { trigger: e.type, dealId: data.dealId, fromStatus: data.from ?? null, toStatus: newStatus }
+          : { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
+        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: !!trigger.allowReentry, dealId: deal ? data.dealId : undefined, now })) created++;
       }
     }
     if (events.results.length === INTAKE_LIMIT) newest = events.results[events.results.length - 1]!.created_at;
@@ -144,14 +163,20 @@ export async function startRun(
   a: Pick<AutomationRow, "id">,
   definition: AutomationDefinition,
   contactId: string,
-  opts: { eventId: string; context: Record<string, unknown>; allowReentry: boolean; now: Date; test?: boolean },
+  opts: { eventId: string; context: Record<string, unknown>; allowReentry: boolean; now: Date; test?: boolean; dealId?: string },
 ): Promise<string | null> {
   const iso = opts.now.toISOString();
   if (!opts.allowReentry && !opts.test) {
-    const prev = await db
-      .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND contact_id = ? AND is_test = 0 LIMIT 1`)
-      .bind(a.id, contactId)
-      .first();
+    // Photovate-Auslöser: einmal je Projekt (ein Kunde kann mehrere Projekte haben), sonst einmal je Kontakt.
+    const prev = opts.dealId
+      ? await db
+          .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND is_test = 0 AND json_extract(context, '$.dealId') = ? LIMIT 1`)
+          .bind(a.id, opts.dealId)
+          .first()
+      : await db
+          .prepare(`SELECT 1 FROM automation_runs WHERE automation_id = ? AND contact_id = ? AND is_test = 0 LIMIT 1`)
+          .bind(a.id, contactId)
+          .first();
     if (prev) return null;
   }
   const id = newId();
@@ -411,6 +436,22 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
       rows.push(["Anfrage über", `${SOURCE_LABEL[lead.source] ?? lead.source}${lead.form_name ? ` – ${lead.form_name}` : ""}`]);
       if (typeof raw.message === "string") rows.push(["Nachricht", raw.message.slice(0, 2000)]);
       if (Array.isArray(raw.interests)) rows.push(["Interesse", raw.interests.filter((x) => typeof x === "string").join(", ")]);
+    }
+  }
+  if (typeof context.dealId === "string") {
+    const d = await env.DB.prepare(
+      `SELECT d.deal_number, d.amount,
+         (SELECT name FROM crm_lookups WHERE system = 'photovate' AND kind = 'project_type' AND external_id = d.project_type_id) AS project_type,
+         (SELECT name FROM crm_lookups WHERE system = 'photovate' AND kind = 'deal_status' AND external_id = d.status_id) AS status,
+         (SELECT name FROM crm_lookups WHERE system = 'photovate' AND kind = 'deal_status' AND external_id = ?) AS from_status
+       FROM crm_deals d WHERE d.id = ?`,
+    )
+      .bind(typeof context.fromStatus === "string" ? context.fromStatus : "", context.dealId)
+      .first<{ deal_number: string | null; amount: number | null; project_type: string | null; status: string | null; from_status: string | null }>();
+    if (d) {
+      rows.push(["Projekt", [d.deal_number ? `Nr. ${d.deal_number}` : null, d.project_type].filter(Boolean).join(" – ") || null]);
+      rows.push(["Projektstatus", d.from_status && d.status ? `${d.from_status} → ${d.status}` : d.status]);
+      if (d.amount) rows.push(["Summe", `${d.amount.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`]);
     }
   }
   const filled = rows.filter(([, v]) => v) as [string, string][];

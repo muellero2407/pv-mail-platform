@@ -4,6 +4,7 @@ import {
   CONDITION_FIELDS,
   CONDITION_LIMITS,
   flattenSteps,
+  isDealTrigger,
   type ConditionField,
   type ConditionRule,
   AUTOMATION_TRIGGERS,
@@ -177,6 +178,37 @@ function AutomationList() {
 // ---------------------------------------------------------------------------
 // Editor
 // ---------------------------------------------------------------------------
+
+/** Mehrfachauswahl mit Häkchen (Photovate-Status/-Projektarten). */
+function IdChecklist(props: { label: string; items: { id: string; name: string }[]; value: string[]; disabled: boolean; onChange: (v: string[]) => void }) {
+  const known = new Set(props.items.map((i) => i.id));
+  const missing = props.value.filter((v) => !known.has(v));
+  return (
+    <fieldset className="id-checklist">
+      <legend className="small muted">{props.label}</legend>
+      {!props.items.length && <span className="small muted">Noch keine Werte aus Photovate geladen.</span>}
+      <div className="id-checklist-items">
+        {props.items.map((i) => (
+          <label key={i.id} className="check-inline">
+            <input
+              type="checkbox"
+              disabled={props.disabled}
+              checked={props.value.includes(i.id)}
+              onChange={(e) => props.onChange(e.target.checked ? [...props.value, i.id] : props.value.filter((x) => x !== i.id))}
+            />
+            {i.name}
+          </label>
+        ))}
+        {missing.map((m) => (
+          <label key={m} className="check-inline warn-text">
+            <input type="checkbox" disabled={props.disabled} checked onChange={() => props.onChange(props.value.filter((x) => x !== m))} />
+            (in Photovate nicht mehr vorhanden: {m})
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 function AutomationEditor({ id }: { id: string }) {
   const [data, setData] = useState<AutomationDetail | null>(null);
@@ -544,14 +576,36 @@ function AutomationEditor({ id }: { id: string }) {
                 ))}
               </div>
             )}
+            {isDealTrigger(trigger) && (
+              <>
+                <IdChecklist
+                  label={trigger === "crm.deal.status_changed" ? "Startet, wenn der Projektstatus wechselt auf:" : "Nur Projekte mit Status (leer = jeder):"}
+                  items={segOptions?.deal_status ?? []}
+                  value={cfg.statuses ?? []}
+                  disabled={!editable}
+                  onChange={(v) => (setCfg({ ...cfg, statuses: v }), setDirty(true))}
+                />
+                <IdChecklist
+                  label="Nur diese Projektarten (leer = alle):"
+                  items={segOptions?.project_type ?? []}
+                  value={cfg.projectTypes ?? []}
+                  disabled={!editable}
+                  onChange={(v) => (setCfg({ ...cfg, projectTypes: v }), setDirty(true))}
+                />
+              </>
+            )}
             <p className="hint">
               {trigger === "lead.received"
                 ? "Startet bei jeder neuen (echten) Anfrage. Test-Leads lösen nichts aus. Eine Anfrage ist keine Newsletter-Einwilligung."
-                : "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."}
+                : trigger === "contact.subscribed"
+                  ? "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."
+                  : trigger === "crm.deal.status_changed"
+                    ? "Der Photovate-Abgleich läuft alle 15 Minuten – so lange kann es dauern, bis die Automation startet. Nur Projekte, deren Kunde hier als Kontakt vorhanden ist. Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."
+                    : "Startet, wenn in Photovate ein neues Projekt angelegt wird (Abgleich alle 15 Minuten; nicht beim Erstimport). Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."}
             </p>
             <label className="check-inline">
               <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
-              Kontakte dürfen mehrfach durchlaufen
+              {isDealTrigger(trigger) ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)" : "Kontakte dürfen mehrfach durchlaufen"}
             </label>
           </div>
 

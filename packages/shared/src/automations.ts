@@ -5,13 +5,19 @@
  */
 import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
 
-export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed"] as const;
+export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created"] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
 export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "lead.received": "Neue Anfrage (Lead)",
   "contact.subscribed": "Newsletter-Anmeldung bestätigt",
+  "crm.deal.status_changed": "Photovate: Projektstatus geändert",
+  "crm.deal.created": "Photovate: neues Projekt",
 };
+
+/** Auslöser, die sich auf ein Photovate-Projekt beziehen (Durchlauf je Projekt statt je Kontakt). */
+export const DEAL_TRIGGERS: readonly AutomationTrigger[] = ["crm.deal.status_changed", "crm.deal.created"];
+export const isDealTrigger = (t: string): boolean => (DEAL_TRIGGERS as readonly string[]).includes(t);
 
 export const LEAD_SOURCES = ["landingpage", "google_ads", "meta_ads"] as const;
 export const LEAD_SOURCE_LABEL: Record<string, string> = { landingpage: "Website", google_ads: "Google Ads", meta_ads: "Meta (Facebook/Instagram)" };
@@ -19,6 +25,10 @@ export const LEAD_SOURCE_LABEL: Record<string, string> = { landingpage: "Website
 export interface TriggerConfig {
   /** Nur bei lead.received: diese Quellen (leer = alle). */
   sources?: string[];
+  /** Nur bei Photovate-Auslösern: neuer Projektstatus (Photovate-IDs; leer = jeder). */
+  statuses?: string[];
+  /** Nur bei Photovate-Auslösern: Projektarten (Photovate-IDs; leer = alle). */
+  projectTypes?: string[];
   /** Darf ein Kontakt die Automation mehrfach durchlaufen? Standard: nein. */
   allowReentry?: boolean;
 }
@@ -91,6 +101,12 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
   const out: TriggerConfig = { allowReentry: r.allowReentry === true };
   if (type === "lead.received" && Array.isArray(r.sources)) {
     out.sources = r.sources.filter((s): s is string => typeof s === "string" && (LEAD_SOURCES as readonly string[]).includes(s));
+  }
+  if (isDealTrigger(type)) {
+    const ids = (v: unknown) =>
+      Array.isArray(v) ? [...new Set(v.filter((x): x is string | number => typeof x === "string" || typeof x === "number").map((x) => String(x).slice(0, 64)).filter(Boolean))].slice(0, 40) : [];
+    out.statuses = ids(r.statuses);
+    out.projectTypes = ids(r.projectTypes);
   }
   return out;
 }
@@ -213,8 +229,13 @@ export function buildFlow(steps: AutomationStep[]): Map<string, FlowNode> {
 }
 
 /** Prüfung vor dem Aktivieren. Liefert Fehlertexte (deutsch); leer = in Ordnung. */
-export function activationProblems(type: AutomationTrigger, def: AutomationDefinition, opts: { defaultNotifyRecipients: boolean }): string[] {
+export function activationProblems(
+  type: AutomationTrigger,
+  def: AutomationDefinition,
+  opts: { defaultNotifyRecipients: boolean; trigger?: TriggerConfig },
+): string[] {
   const out: string[] = [];
+  if (type === "crm.deal.status_changed" && !opts.trigger?.statuses?.length) out.push("Auslöser: Bitte mindestens einen Projektstatus wählen, bei dem die Automation startet.");
   const all = flattenSteps(def.steps);
   const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");
