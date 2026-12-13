@@ -1,4 +1,4 @@
-import { ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
+import { DISTANCE_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
 import { Hono } from "hono";
 import { normalizeSegment, SEGMENT_LIMITS, type SegmentDefinition } from "@pv/shared";
 import { newId } from "../lib/ids.js";
@@ -46,7 +46,7 @@ export function segmentRoutes() {
   /** Auswahllisten für den Regel-Baukasten. */
   app.get("/options", async (c) => {
     const db = c.env.DB;
-    const [lookups, tags, sources, leadSources] = await Promise.all([
+    const [lookups, tags, sources, leadSources, districts] = await Promise.all([
       db.prepare(`SELECT kind, external_id AS id, name FROM crm_lookups WHERE system = 'photovate' ORDER BY name COLLATE NOCASE`).all<{
         kind: string;
         id: string;
@@ -55,6 +55,12 @@ export function segmentRoutes() {
       db.prepare(`SELECT id, name FROM tags ORDER BY name COLLATE NOCASE`).all<{ id: string; name: string }>(),
       db.prepare(`SELECT DISTINCT source FROM contacts WHERE source IS NOT NULL AND source <> '' ORDER BY source`).all<{ source: string }>(),
       db.prepare(`SELECT DISTINCT source FROM leads WHERE is_test = 0 ORDER BY source`).all<{ source: string }>(),
+      db
+        .prepare(
+          `SELECT geo_district_code AS id, geo_district AS name, COUNT(*) AS n FROM contacts
+           WHERE geo_district_code IS NOT NULL GROUP BY geo_district_code ORDER BY n DESC, name LIMIT 200`,
+        )
+        .all<{ id: string; name: string; n: number }>(),
     ]);
     const of = (kind: string) => lookups.results.filter((l) => l.kind === kind).map(({ id, name }) => ({ id, name }));
     const label = (s: string) => ({ id: s, name: SOURCE_LABEL[s] ?? s });
@@ -76,6 +82,8 @@ export function segmentRoutes() {
       first_channel: FIRST_CHANNELS.map((id) => ({ id, name: FIRST_CHANNEL_LABEL[id] })),
       active_within: ACTIVE_WITHIN.map((id) => ({ id, name: `${id} Tagen` })),
       email_type: EMAIL_TYPES.map((id) => ({ id, name: EMAIL_TYPE_LABEL[id] })),
+      distance: DISTANCE_OPTIONS.map((id) => ({ id, name: `${id} km` })),
+      district: districts.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
     });
   });

@@ -362,3 +362,5 @@ table.scoring-rules input { width: 90px; }
 .scoring-grid input { width: 120px; }
 label.scoring-check { white-space: normal; }
 .contact-modal .msg ul.plain { font-size: inherit; margin: 4px 0 0; }
+.geo-plz { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+.geo-plz input { width: 110px; }

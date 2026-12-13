@@ -208,7 +208,7 @@ export interface SegmentOption {
   id: string;
   name: string;
 }
-export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type", SegmentOption[]>;
+export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "district", SegmentOption[]>;
 export interface SegmentListItem {
   id: string;
   name: string;

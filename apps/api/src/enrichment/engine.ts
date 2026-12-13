@@ -142,6 +142,7 @@ interface ContactRow {
   source: string | null;
   created_at: string;
   updated_at: string;
+  country: string | null;
 }
 
 interface LeadRow {
@@ -162,13 +163,14 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
   if (!ids.length) return 0;
   const iso = now.toISOString();
   const orders = (await loadAttributionSettings(db)).orderStatusIds;
+  const origin = await loadOrigin(db);
   let done = 0;
   for (let i = 0; i < ids.length; i += CHUNK) {
     const part = ids.slice(i, i + CHUNK);
     const ph = part.map(() => "?").join(", ");
     const [contacts, leads, deals, activity] = await db.batch([
       db
-        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at FROM contacts WHERE id IN (${ph})`)
+        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at, country FROM contacts WHERE id IN (${ph})`)
         .bind(...part),
       db
         .prepare(
@@ -198,8 +200,20 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
     const dealsBy = new Map((deals!.results as { contact_id: string; n: number; orders: number }[]).map((d) => [d.contact_id, d]));
     const actBy = new Map((activity!.results as { contact_id: string; last: string | null }[]).map((a) => [a.contact_id, a.last]));
 
+    const plzs = [...new Set((contacts!.results as ContactRow[]).map((c) => germanPostalCode(c.postal_code, c.country)).filter((x): x is string => !!x))];
+    const geo = new Map<string, PostalCode>();
+    if (plzs.length) {
+      const r = await db
+        .prepare(`SELECT plz, place, district_code, district, state, lat, lon FROM postal_codes WHERE plz IN (${plzs.map(() => "?").join(", ")})`)
+        .bind(...plzs)
+        .all<PostalCode>();
+      for (const g of r.results) geo.set(g.plz, g);
+    }
+
     const stmts: D1PreparedStatement[] = [];
     for (const c of contacts!.results as ContactRow[]) {
+      const g = geo.get(germanPostalCode(c.postal_code, c.country) ?? "");
+      const km = g && origin ? Math.round(distanceKm(origin.lat, origin.lon, g.lat, g.lon) * 10) / 10 : null;
       const ls = leadsBy.get(c.id) ?? [];
       const d = dealsBy.get(c.id);
       const stage = lifecycleStage({ status: c.status, hasLead: ls.length > 0, hasDeal: !!d?.n, hasOrder: !!d?.orders });
@@ -249,15 +263,74 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
         db
           .prepare(
             `UPDATE contacts SET lifecycle_stage = ?, first_channel = ?, first_seen_at = ?, last_activity_at = ?, email_type = ?, phone_type = ?,
-               enrichment = ?, enriched_at = ? WHERE id = ?`,
+               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ? WHERE id = ?`,
           )
-          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, c.id),
+          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, c.id),
       );
     }
     if (stmts.length) await db.batch(stmts);
     done += stmts.length;
   }
   return done;
+}
+
+// ---------------------------------------------------------------------------
+// Umkreis: PLZ → Landkreis, Bundesland, Entfernung zum Firmensitz (GeoNames, CC BY 4.0, Tabelle postal_codes)
+// ---------------------------------------------------------------------------
+
+export interface PostalCode {
+  plz: string;
+  place: string;
+  district_code: string;
+  district: string;
+  state: string;
+  lat: number;
+  lon: number;
+}
+
+export const DEFAULT_ORIGIN_PLZ = "97631";
+const GEO_KEY = "geo";
+
+/** Nur deutsche, fünfstellige PLZ (Land leer oder Deutschland). */
+export function germanPostalCode(plz: string | null, country: string | null): string | null {
+  const c = (country ?? "").trim().toLowerCase();
+  if (c && !["de", "deu", "deutschland", "germany"].includes(c)) return null;
+  const m = /^\s*(?:d-?\s*)?(\d{5})\s*$/i.exec(plz ?? "");
+  return m ? m[1]! : null;
+}
+
+/** Luftlinie in km (Haversine). */
+export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+export async function loadOriginPlz(db: D1Database): Promise<string> {
+  const row = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(GEO_KEY).first<{ value: string }>();
+  try {
+    const v = row ? (JSON.parse(row.value) as { originPostalCode?: unknown }) : {};
+    return typeof v.originPostalCode === "string" && /^\d{5}$/.test(v.originPostalCode) ? v.originPostalCode : DEFAULT_ORIGIN_PLZ;
+  } catch {
+    return DEFAULT_ORIGIN_PLZ;
+  }
+}
+
+export async function loadOrigin(db: D1Database): Promise<PostalCode | null> {
+  const plz = await loadOriginPlz(db);
+  return db.prepare(`SELECT plz, place, district_code, district, state, lat, lon FROM postal_codes WHERE plz = ?`).bind(plz).first<PostalCode>();
+}
+
+/** Firmensitz speichern; alle Kontakte mit PLZ werden neu berechnet. false = PLZ unbekannt. */
+export async function saveOriginPlz(db: D1Database, plz: string, by: string, now = new Date()): Promise<boolean> {
+  const known = await db.prepare(`SELECT 1 FROM postal_codes WHERE plz = ?`).bind(plz).first();
+  if (!known) return false;
+  const iso = now.toISOString();
+  await db.batch([
+    db.prepare(upsert.replace("'system'", "?")).bind(GEO_KEY, JSON.stringify({ originPostalCode: plz }), iso, by),
+    db.prepare(`UPDATE contacts SET enriched_at = NULL WHERE postal_code IS NOT NULL`),
+  ]);
+  return true;
 }
 
 async function staleContacts(db: D1Database, limit: number): Promise<string[]> {

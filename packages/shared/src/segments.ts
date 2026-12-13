@@ -20,7 +20,9 @@ export type SegmentField =
   | "first_channel"
   | "active_within"
   | "email_type"
-  | "phone_type";
+  | "phone_type"
+  | "distance"
+  | "district";
 
 /** any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder. */
 export type SegmentOp = "any" | "none" | "yes" | "no";
@@ -56,8 +58,13 @@ export const SEGMENT_FIELDS: Record<SegmentField, { label: string; kind: FieldKi
   first_channel: { label: "Erstkontakt über", kind: "options", hint: "wie der Kontakt zum ersten Mal zu uns kam" },
   active_within: { label: "Aktiv in den letzten", kind: "options", hint: "echte Klicks/Öffnungen, Anfragen, Anmeldungen" },
   email_type: { label: "E-Mail-Art", kind: "options" },
+  distance: { label: "Im Umkreis von", kind: "options", hint: "Luftlinie von der PLZ des Kontakts zum Firmensitz (Einstellungen → Umkreis & Regionen)" },
+  district: { label: "Landkreis / kreisfreie Stadt", kind: "options", hint: "aus der PLZ" },
   phone_type: { label: "Telefon-Art", kind: "options", hint: "Mobil = deutsche Handynummer (wichtig für WhatsApp)" },
 };
+
+/** Umkreis-Auswahl in km. */
+export const DISTANCE_OPTIONS = ["10", "25", "50", "75", "100", "150", "200"];
 
 export const SEGMENT_LIMITS = { rules: 15, values: 40, nameLength: 120 } as const;
 
@@ -76,6 +83,8 @@ export function normalizeSegment(input: unknown): SegmentDefinition {
     if (!okOp) continue;
     let vals = Array.isArray(values) ? values.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean) : [];
     if (field === "postal_code") vals = vals.filter((x) => /^[0-9A-Za-z]{1,10}$/.test(x));
+    if (field === "distance") vals = vals.filter((x) => DISTANCE_OPTIONS.includes(x));
+    if (field === "district") vals = vals.filter((x) => /^\d{1,8}$/.test(x));
     if (field === "active_within") vals = vals.filter((x) => ["30", "90", "180", "365"].includes(x));
     if (field === "score_level") vals = vals.filter((x) => x === "hot" || x === "warm" || x === "cold");
     vals = [...new Set(vals.map((x) => x.slice(0, 100)))].slice(0, SEGMENT_LIMITS.values);

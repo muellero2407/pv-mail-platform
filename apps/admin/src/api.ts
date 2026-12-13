@@ -159,6 +159,9 @@ export interface ContactDetail {
     email_type?: string | null;
     phone_type?: string | null;
     enriched_at?: string | null;
+    geo_district?: string | null;
+    geo_state?: string | null;
+    distance_km?: number | null;
   };
   enrichment?: { emailTypo?: string; leadCount?: number; suggestions?: { field: string; value: string; at: string }[] };
   scoring?: { enabled: boolean; windowDays: number; warm: number; hot: number; breakdown: { rule: string; count: number; points: number; last: string }[] };

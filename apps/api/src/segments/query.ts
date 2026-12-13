@@ -72,6 +72,14 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
       const within = `coalesce(c.last_activity_at, '') >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)`;
       return { sql: neg ? `NOT (${within})` : within, params: [`-${days} days`] };
     }
+    case "distance": {
+      // „eins von“ = innerhalb des größten gewählten Umkreises; ohne bekannte PLZ nie „im Umkreis“.
+      const km = Math.max(...v.map(Number).filter((n) => n > 0), 0);
+      const within = `(c.distance_km IS NOT NULL AND c.distance_km <= ?)`;
+      return { sql: neg ? `NOT ${within}` : within, params: [km] };
+    }
+    case "district":
+      return { sql: `coalesce(c.geo_district_code, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "score_level":
       return { sql: `coalesce(c.score_level, 'cold') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
   }

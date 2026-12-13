@@ -159,6 +159,11 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
                     </dd>
                     <dt>Letzte Aktivität</dt>
                     <dd>{c.last_activity_at ? fmt(c.last_activity_at) : "–"}</dd>
+                    <dt>Region</dt>
+                    <dd>
+                      {c.geo_district ? `${c.geo_district}, ${c.geo_state ?? ""}` : "–"}
+                      {c.distance_km != null && <span className="small muted"> · ca. {Math.round(c.distance_km)} km entfernt</span>}
+                    </dd>
                   </dl>
                   <dl>
                     <dt>E-Mail-Art</dt>

@@ -86,3 +86,37 @@ describe("Anreicherung: Kontakte", () => {
     ).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("Anreicherung: Umkreis", () => {
+  it("ermittelt Landkreis und Entfernung zum Firmensitz aus der PLZ", async () => {
+    const { distanceKm, germanPostalCode } = await import("../src/enrichment/engine.js");
+    expect(germanPostalCode("97421", null)).toBe("97421");
+    expect(germanPostalCode("D-97421", "Deutschland")).toBe("97421");
+    expect(germanPostalCode("1010", "AT")).toBeNull();
+    expect(germanPostalCode("97421", "Österreich")).toBeNull();
+    expect(Math.round(distanceKm(50.3008, 10.4689, 50.3008, 10.4689))).toBe(0);
+
+    const u = crypto.randomUUID().slice(0, 8);
+    const iso = new Date().toISOString();
+    const near = `near-${u}`;
+    const unknown = `unk-${u}`;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO contacts (id, email, postal_code, status, created_at, updated_at) VALUES (?, ?, '97421', 'subscribed', ?, ?)`).bind(near, `${near}@example.test`, iso, iso),
+      env.DB.prepare(`INSERT INTO contacts (id, email, postal_code, country, status, created_at, updated_at) VALUES (?, ?, '1010', 'AT', 'subscribed', ?, ?)`).bind(unknown, `${unknown}@example.test`, iso, iso),
+    ]);
+    await enrichContacts(env.DB, [near, unknown]);
+    const n = await env.DB.prepare(`SELECT geo_district, geo_state, distance_km FROM contacts WHERE id = ?`).bind(near).first<{ geo_district: string; geo_state: string; distance_km: number }>();
+    expect(n).toMatchObject({ geo_district: "Kreisfreie Stadt Schweinfurt", geo_state: "Bayern" });
+    expect(n!.distance_km).toBeGreaterThan(25);
+    expect(n!.distance_km).toBeLessThan(40);
+    const x = await env.DB.prepare(`SELECT geo_district, distance_km FROM contacts WHERE id = ?`).bind(unknown).first();
+    expect(x).toMatchObject({ geo_district: null, distance_km: null });
+
+    const within = (km: string, op: "any" | "none" = "any") =>
+      countRecipients(env.DB, { version: 1, match: "all", rules: [{ field: "distance", op, values: [km] }, { field: "postal_code", op: "any", values: ["97421", "1010"] }] });
+    expect(await within("50")).toBeGreaterThanOrEqual(1);
+    const in25 = await within("25");
+    const notIn25 = await within("25", "none");
+    expect(notIn25 - in25).toBeGreaterThanOrEqual(2); // Schweinfurt und Wien liegen außerhalb von 25 km
+  });
+});
