@@ -19,7 +19,8 @@ export const RECIPIENT_BASE = `c.status = 'subscribed' AND c.email IS NOT NULL A
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 const DEAL = `SELECT 1 FROM crm_deals d WHERE d.contact_id = c.id AND d.crm_deleted_at IS NULL`;
 
-function ruleSql(r: SegmentRule): { sql: string; params: unknown[] } {
+/** SQL einer einzelnen Regel (für `FROM contacts c`), auch für Bedingungen in Automationen. */
+export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[] } {
   const v = r.values;
   const neg = r.op === "none" || r.op === "no";
   const wrap = (exists: string) => (neg ? `NOT EXISTS (${exists})` : `EXISTS (${exists})`);
@@ -62,7 +63,7 @@ function ruleSql(r: SegmentRule): { sql: string; params: unknown[] } {
 
 /** WHERE-Bedingung (für `FROM contacts c`) samt Parametern. */
 export function segmentWhere(def: SegmentDefinition | null): { sql: string; params: unknown[] } {
-  const parts = (def?.rules ?? []).map(ruleSql);
+  const parts = (def?.rules ?? []).map(segmentRuleSql);
   const params = parts.flatMap((p) => p.params);
   if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
   if (!parts.length) return { sql: RECIPIENT_BASE, params: [] };

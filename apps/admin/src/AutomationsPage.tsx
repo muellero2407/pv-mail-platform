@@ -1,5 +1,11 @@
 import {
   AUTOMATION_TRIGGER_LABEL,
+  buildFlow,
+  CONDITION_FIELDS,
+  CONDITION_LIMITS,
+  flattenSteps,
+  type ConditionField,
+  type ConditionRule,
   AUTOMATION_TRIGGERS,
   LEAD_SOURCE_LABEL,
   LEAD_SOURCES,
@@ -13,6 +19,9 @@ import { useCallback, useEffect, useState } from "react";
 import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
+import { request } from "./api";
+import { segmentsApi, type SegmentOptions } from "./newsletter/api";
+import { RuleRow } from "./SegmentsPage";
 
 const STATUS: Record<string, [string, string]> = {
   draft: ["Entwurf", "neutral"],
@@ -27,7 +36,17 @@ const RUN_STATUS: Record<string, [string, string]> = {
   cancelled: ["gestoppt", "neutral"],
   failed: ["Fehler", "error"],
 };
-const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷" };
+const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", condition: "⑂", end: "⏹" };
+const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag"];
+
+/** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
+type BranchPath = { id: string; branch: "yes" | "no" }[];
+const pathKey = (p: BranchPath) => p.map((x) => `${x.id}.${x.branch}`).join("/");
+function mapList(steps: AutomationStep[], path: BranchPath, fn: (l: AutomationStep[]) => AutomationStep[]): AutomationStep[] {
+  if (!path.length) return fn(steps);
+  const [h, ...rest] = path;
+  return steps.map((s) => (s.id === h!.id && s.type === "condition" ? { ...s, [h!.branch]: mapList(s[h!.branch], rest, fn) } : s));
+}
 const ERR: Record<string, string> = {
   pause_first: "Bitte die Automation zuerst pausieren.",
   trigger_locked: "Der Auslöser kann nicht mehr geändert werden, weil schon Kontakte durchgelaufen sind.",
@@ -168,7 +187,9 @@ function AutomationEditor({ id }: { id: string }) {
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string; list?: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [newsletters, setNewsletters] = useState<CampaignListItem[]>([]);
-  const [adding, setAdding] = useState<number | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [segOptions, setSegOptions] = useState<SegmentOptions | null>(null);
+  const [interests, setInterests] = useState<string[]>([]);
   const [runsKey, setRunsKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -183,6 +204,13 @@ function AutomationEditor({ id }: { id: string }) {
   useEffect(() => {
     load().catch((e: unknown) => setMsg({ kind: "error", text: errText(e) }));
   }, [load]);
+
+  useEffect(() => {
+    segmentsApi.options().then(setSegOptions).catch(() => setSegOptions(null));
+    request<{ items: string[] }>("/api/admin/interests")
+      .then((r) => setInterests(r.items))
+      .catch(() => setInterests([]));
+  }, []);
 
   useEffect(() => {
     newsletterApi
@@ -224,7 +252,18 @@ function AutomationEditor({ id }: { id: string }) {
     setSteps(fn);
     setDirty(true);
   };
-  const updateStep = (i: number, patch: Partial<AutomationStep>) => change((s) => s.map((x, j) => (j === i ? ({ ...x, ...patch } as AutomationStep) : x)));
+  const flow = buildFlow(steps);
+  const updateIn = (path: BranchPath, i: number, patch: Partial<AutomationStep>) =>
+    change((s) => mapList(s, path, (l) => l.map((x, j) => (j === i ? ({ ...x, ...patch } as AutomationStep) : x))));
+  // Auswahl für „Hat E-Mail geöffnet/geklickt“: Mails dieser Automation und versendete Newsletter.
+  const mailOptions = [
+    ...flattenSteps(steps).flatMap((st) =>
+      st.type === "email" ? [{ id: st.campaignId, name: `Schritt ${flow.get(st.id)?.label}: ${emailById.get(st.campaignId)?.subject ?? "E-Mail (noch ohne Betreff)"}` }] : [],
+    ),
+    ...newsletters.filter((n) => n.status !== "draft" && n.status !== "scheduled").map((n) => ({ id: n.id, name: `Newsletter: ${n.name}` })),
+  ];
+  const conditionOptions = (f: ConditionField) =>
+    f === "email_clicked" || f === "email_opened" ? mailOptions : f === "interest" ? interests.map((x) => ({ id: x, name: x })) : undefined;
 
   async function save(quiet = false): Promise<boolean> {
     setBusy(true);
@@ -241,23 +280,25 @@ function AutomationEditor({ id }: { id: string }) {
     }
   }
 
-  async function addStep(at: number, type: AutomationStepType) {
+  async function addStep(path: BranchPath, at: number, type: AutomationStepType) {
     setAdding(null);
     let step: AutomationStep;
-    if (type === "wait") step = { id: newStepId(), type, amount: 1, unit: "days", businessHours: true };
+    if (type === "condition") step = { id: newStepId(), type, match: "all", rules: [], yes: [], no: [] };
+    else if (type === "end") step = { id: newStepId(), type };
+    else if (type === "wait") step = { id: newStepId(), type, amount: 1, unit: "days", businessHours: true };
     else if (type === "notify")
       step = { id: newStepId(), type, to: "", subject: "Neue Anfrage: {{vorname}} {{nachname}}", message: "Bitte innerhalb eines Werktags melden." };
     else if (type === "tag") step = { id: newStepId(), type, action: "add", tag: "" };
     else {
       try {
-        const r = await automationsApi.newEmail(id, `${name} – E-Mail ${steps.filter((s) => s.type === "email").length + 1}`);
+        const r = await automationsApi.newEmail(id, `${name} – E-Mail ${flattenSteps(steps).filter((s) => s.type === "email").length + 1}`);
         step = { id: newStepId(), type, campaignId: r.id, mode: trigger === "lead.received" ? "lead_reply" : "marketing" };
       } catch (e) {
         setMsg({ kind: "error", text: errText(e) });
         return;
       }
     }
-    const next = [...steps.slice(0, at), step, ...steps.slice(at)];
+    const next = mapList(steps, path, (l) => [...l.slice(0, at), step, ...l.slice(at)]);
     setSteps(next);
     setDirty(true);
     if (type === "email") {
@@ -311,13 +352,18 @@ function AutomationEditor({ id }: { id: string }) {
     }
   }
 
-  const insertButton = (at: number) =>
-    editable && (
+  const insertButton = (path: BranchPath, at: number) => {
+    if (!editable) return null;
+    const key = `${pathKey(path)}:${at}`;
+    const types = (Object.keys(STEP_LABEL) as AutomationStepType[]).filter(
+      (t) => (t !== "condition" || path.length < CONDITION_LIMITS.depth) && (t !== "end" || path.length > 0),
+    );
+    return (
       <div className="flow-insert">
-        {adding === at ? (
+        {adding === key ? (
           <div className="flow-menu">
-            {(Object.keys(STEP_LABEL) as AutomationStepType[]).map((t) => (
-              <button key={t} type="button" className="secondary small-button" onClick={() => void addStep(at, t)}>
+            {types.map((t) => (
+              <button key={t} type="button" className="secondary small-button" onClick={() => void addStep(path, at, t)}>
                 {STEP_ICON[t]} {STEP_LABEL[t]}
               </button>
             ))}
@@ -326,12 +372,83 @@ function AutomationEditor({ id }: { id: string }) {
             </button>
           </div>
         ) : (
-          <button type="button" className="flow-plus" onClick={() => setAdding(at)} title="Schritt einfügen">
+          <button type="button" className="flow-plus" onClick={() => setAdding(key)} title="Schritt einfügen">
             +
           </button>
         )}
       </div>
     );
+  };
+
+  const renderList = (list: AutomationStep[], path: BranchPath): React.ReactNode => (
+    <>
+      {insertButton(path, 0)}
+      {list.map((s, i) => (
+        <div key={s.id}>
+          <div className={`flow-card${s.type === "condition" ? " flow-condition" : ""}${s.type === "end" ? " flow-stop" : ""}`}>
+            <div className="flow-head">
+              <span className="flow-icon">{STEP_ICON[s.type]}</span>
+              <strong>
+                {flow.get(s.id)?.label}. {STEP_LABEL[s.type]}
+              </strong>
+              {data.waitingAt[s.id] ? <span className="badge warn" title="Kontakte, für die dieser Schritt als Nächstes ansteht">{data.waitingAt[s.id]} warten auf diesen Schritt</span> : null}
+              <span className="spacer" />
+              {editable && (
+                <>
+                  <button type="button" className="secondary small-button" disabled={i === 0} onClick={() => change((x) => mapList(x, path, (l) => swap(l, i, i - 1)))} title="nach oben">
+                    ↑
+                  </button>
+                  <button type="button" className="secondary small-button" disabled={i === list.length - 1} onClick={() => change((x) => mapList(x, path, (l) => swap(l, i, i + 1)))} title="nach unten">
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary small-button danger"
+                    onClick={() => {
+                      if (s.type === "condition" && (s.yes.length || s.no.length) && !window.confirm("Bedingung samt aller Schritte in den Zweigen entfernen?")) return;
+                      change((x) => mapList(x, path, (l) => l.filter((_, j) => j !== i)));
+                    }}
+                    title="Schritt entfernen"
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+            </div>
+            {s.type === "condition" ? (
+              <ConditionBody step={s} editable={editable} onChange={(p) => updateIn(path, i, p)} segOptions={segOptions} optionsFor={conditionOptions} />
+            ) : s.type === "end" ? (
+              <p className="hint">Hier endet die Automation für diesen Kontakt. Weitere Schritte danach werden nicht ausgeführt.</p>
+            ) : (
+              <StepBody
+                step={s}
+                trigger={trigger}
+                editable={editable}
+                onChange={(p) => updateIn(path, i, p)}
+                email={s.type === "email" ? emailById.get(s.campaignId) : undefined}
+                onOpenEmail={(cid) => void openEmail(cid)}
+                newsletters={newsletters}
+                onCopyFrom={(cid, src, has) => void copyFrom(cid, src, has)}
+                defaultNotify={data.defaultNotify}
+              />
+            )}
+          </div>
+          {s.type === "condition" && (
+            <div className="flow-branches">
+              {(["yes", "no"] as const).map((b) => (
+                <div key={b} className={`flow-branch flow-branch-${b}`}>
+                  <div className="flow-branch-head">{b === "yes" ? "✓ Ja" : "✗ Nein"}</div>
+                  {renderList(s[b], [...path, { id: s.id, branch: b }])}
+                  {!s[b].some((x) => x.type === "end") && <div className="flow-join">↓ weiter unten</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          {s.type !== "end" && insertButton(path, i + 1)}
+        </div>
+      ))}
+    </>
+  );
 
   return (
     <div className="automation">
@@ -423,46 +540,7 @@ function AutomationEditor({ id }: { id: string }) {
             </label>
           </div>
 
-          {insertButton(0)}
-          {steps.map((s, i) => (
-            <div key={s.id}>
-              <div className="flow-card">
-                <div className="flow-head">
-                  <span className="flow-icon">{STEP_ICON[s.type]}</span>
-                  <strong>
-                    {i + 1}. {STEP_LABEL[s.type]}
-                  </strong>
-                  {data.waitingAt[s.id] ? <span className="badge warn" title="Kontakte, für die dieser Schritt als Nächstes ansteht">{data.waitingAt[s.id]} warten auf diesen Schritt</span> : null}
-                  <span className="spacer" />
-                  {editable && (
-                    <>
-                      <button type="button" className="secondary small-button" disabled={i === 0} onClick={() => change((x) => swap(x, i, i - 1))} title="nach oben">
-                        ↑
-                      </button>
-                      <button type="button" className="secondary small-button" disabled={i === steps.length - 1} onClick={() => change((x) => swap(x, i, i + 1))} title="nach unten">
-                        ↓
-                      </button>
-                      <button type="button" className="secondary small-button danger" onClick={() => change((x) => x.filter((_, j) => j !== i))} title="Schritt entfernen">
-                        ✕
-                      </button>
-                    </>
-                  )}
-                </div>
-                <StepBody
-                  step={s}
-                  trigger={trigger}
-                  editable={editable}
-                  onChange={(p) => updateStep(i, p)}
-                  email={s.type === "email" ? emailById.get(s.campaignId) : undefined}
-                  onOpenEmail={(cid) => void openEmail(cid)}
-                  newsletters={newsletters}
-                  onCopyFrom={(cid, src, has) => void copyFrom(cid, src, has)}
-                  defaultNotify={data.defaultNotify}
-                />
-              </div>
-              {insertButton(i + 1)}
-            </div>
-          ))}
+          {renderList(steps, [])}
           <div className="flow-end">Ende</div>
         </div>
 
@@ -511,6 +589,81 @@ function swap<T>(arr: T[], i: number, j: number): T[] {
   const next = [...arr];
   [next[i], next[j]] = [next[j]!, next[i]!];
   return next;
+}
+
+function ConditionBody({
+  step: s,
+  editable,
+  onChange,
+  segOptions,
+  optionsFor,
+}: {
+  step: Extract<AutomationStep, { type: "condition" }>;
+  editable: boolean;
+  onChange: (p: Partial<AutomationStep>) => void;
+  segOptions: SegmentOptions | null;
+  optionsFor: (f: ConditionField) => { id: string; name: string }[] | undefined;
+}) {
+  const setRules = (rules: ConditionRule[]) => onChange({ rules } as Partial<AutomationStep>);
+  const add = (field: ConditionField) => {
+    const kind = CONDITION_FIELDS[field].kind;
+    setRules([...s.rules, { field, op: kind === "boolean" ? "yes" : "any", values: [] }]);
+  };
+  return (
+    <>
+      <div className="row" style={{ alignItems: "center", gap: 8 }}>
+        <span className="small">Ja, wenn</span>
+        <div className="seg">
+          <button type="button" disabled={!editable} className={s.match === "all" ? "on" : ""} onClick={() => onChange({ match: "all" } as Partial<AutomationStep>)}>
+            alle
+          </button>
+          <button type="button" disabled={!editable} className={s.match === "any" ? "on" : ""} onClick={() => onChange({ match: "any" } as Partial<AutomationStep>)}>
+            mindestens eine
+          </button>
+        </div>
+        <span className="small">Regeln zutreffen:</span>
+      </div>
+      {s.rules.length === 0 && <p className="hint">Noch keine Regel – unten eine auswählen.</p>}
+      {s.rules.map((r, i) => (
+        <RuleRow
+          key={`${i}-${r.field}`}
+          rule={r}
+          options={segOptions}
+          fieldMeta={CONDITION_FIELDS[r.field]}
+          optionList={optionsFor(r.field)}
+          disabled={!editable}
+          joiner={i > 0 ? (s.match === "any" ? "oder" : "und") : null}
+          onChange={(nr) => setRules(s.rules.map((x, j) => (j === i ? nr : x)))}
+          onRemove={() => setRules(s.rules.filter((_, j) => j !== i))}
+        />
+      ))}
+      {editable && s.rules.length < CONDITION_LIMITS.rules && (
+        <select
+          value=""
+          onChange={(e) => e.target.value && add(e.target.value as ConditionField)}
+          style={{ maxWidth: 320 }}
+          aria-label="Regel hinzufügen"
+        >
+          <option value="">+ Regel hinzufügen …</option>
+          <optgroup label="Verhalten">
+            {CONDITION_ORDER.slice(0, 4).map((f) => (
+              <option key={f} value={f}>
+                {CONDITION_FIELDS[f].label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Photovate & Kontaktdaten">
+            {CONDITION_ORDER.slice(4).map((f) => (
+              <option key={f} value={f}>
+                {CONDITION_FIELDS[f].label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      )}
+      <p className="hint">Wird geprüft, wenn der Kontakt diesen Schritt erreicht. Tipp: vorher „Warten“ einfügen, damit z. B. Zeit für einen Klick bleibt.</p>
+    </>
+  );
 }
 
 function StepBody({

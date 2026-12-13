@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
-import { nextBusinessTime } from "@pv/shared";
+import { buildFlow, nextBusinessTime, normalizeDefinition } from "@pv/shared";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { intakeEvents, processDueRuns } from "../src/automations/engine.js";
@@ -187,6 +187,79 @@ describe("Automationen", () => {
 });
 
 describe("Geschäftszeiten", () => {
+  it("verzweigt nach Bedingungen (Ja/Nein), läuft danach gemeinsam weiter und kann beenden", async () => {
+    const { call } = setup();
+    const { id } = (await (await call("/automations", "POST", { name: "Verzweigung", trigger_type: "lead.received" })).json()) as { id: string };
+    const nl = (await (await call("/campaigns", "POST", { name: "NL für Bedingung" })).json()) as { id: string };
+    const tag = (t: string) => ({ id: `t-${t}`, type: "tag", action: "add", tag: t });
+    const steps = [
+      {
+        id: "c1",
+        type: "condition",
+        match: "all",
+        rules: [{ field: "subscribed", op: "yes", values: [] }],
+        yes: [
+          {
+            id: "c2",
+            type: "condition",
+            match: "any",
+            rules: [{ field: "email_clicked", op: "any", values: [nl.id] }, { field: "postal_code", op: "any", values: ["976"] }],
+            yes: [tag("Heiß")],
+            no: [tag("Lauwarm")],
+          },
+        ],
+        no: [tag("Kein Abo"), { id: "x", type: "end" }, tag("nie")],
+      },
+      tag("Danach"),
+    ];
+    expect((await call(`/automations/${id}`, "PUT", { definition: { steps } })).status).toBe(200);
+    const saved = (await (await call(`/automations/${id}`)).json()) as { definition: { steps: { no?: unknown[] }[] } };
+    expect(saved.definition.steps[0]!.no).toHaveLength(2); // nach „beenden“ fällt der Rest des Zweigs weg
+
+    const tagsOf = async (cid: string) =>
+      (
+        await env.DB.prepare(`SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = ? ORDER BY t.name`)
+          .bind(cid)
+          .all<{ name: string }>()
+      ).results.map((r) => r.name);
+    const run = async (cid: string) => {
+      const r = await call(`/automations/${id}/test`, "POST", { email: `${cid}@example.test` });
+      expect(r.status).toBe(200);
+      return (await r.json()) as { status: string; log: { data: { note?: string } }[] };
+    };
+
+    const hot = await contact("subscribed");
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, address, status, clicked_at, created_at, updated_at) VALUES (?, 'email', 'campaign', ?, ?, ?, 'sent', ?, ?, ?)`,
+    )
+      .bind(`m-${hot}`, hot, nl.id, `${hot}@example.test`, now, now, now)
+      .run();
+    expect((await run(hot)).status).toBe("completed");
+    expect(await tagsOf(hot)).toEqual(["Danach", "Heiß"]);
+
+    const warm = await contact("subscribed");
+    await run(warm);
+    expect(await tagsOf(warm)).toEqual(["Danach", "Lauwarm"]);
+    await env.DB.prepare(`UPDATE contacts SET postal_code = '97631' WHERE id = ?`).bind(warm).run();
+    await env.DB.prepare(`DELETE FROM contact_tags WHERE contact_id = ?`).bind(warm).run();
+    await run(warm);
+    expect(await tagsOf(warm)).toEqual(["Danach", "Heiß"]); // PLZ passt → „mindestens eine“ erfüllt
+
+    const cold = await contact("none");
+    const res = await run(cold);
+    expect(res.status).toBe("completed");
+    expect(await tagsOf(cold)).toEqual(["Kein Abo"]); // beendet: kein „Danach“
+    expect(res.log.some((l) => /Nein-Zweig/.test(l.data.note ?? ""))).toBe(true);
+
+    // Ohne Regel lässt sich nicht aktivieren
+    const empty = normalizeDefinition({ steps: [{ id: "c", type: "condition", rules: [{ field: "email_clicked", op: "any", values: [] }], yes: [tag("a")], no: [] }] });
+    expect((empty.steps[0] as { rules: unknown[] }).rules).toHaveLength(0);
+    const flow = buildFlow(empty.steps);
+    expect(flow.get("c")).toMatchObject({ yes: "t-a", no: null, next: null, label: "1" });
+    expect(flow.get("t-a")).toMatchObject({ label: "1 Ja › 1", next: null });
+  });
+
   it("übernimmt den Inhalt eines vorhandenen Newsletters in die Schritt-Mail", async () => {
     const { call } = setup();
     const { id, mailId } = await build(call);

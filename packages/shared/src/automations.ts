@@ -1,7 +1,9 @@
 /**
  * Automationen (Phase 5): ein Auslöser, darunter Schritte von oben nach unten.
+ * Bedingungen verzweigen in einen Ja- und einen Nein-Zweig; danach geht es gemeinsam weiter.
  * Gemeinsame Typen und Prüfung für API und Admin.
  */
+import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
 
 export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed"] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
@@ -27,7 +29,28 @@ export type AutomationStep =
   | { id: string; type: "wait"; amount: number; unit: WaitUnit; businessHours?: boolean }
   | { id: string; type: "email"; campaignId: string; mode: "marketing" | "lead_reply" }
   | { id: string; type: "notify"; to: string; subject: string; message: string }
-  | { id: string; type: "tag"; action: "add" | "remove"; tag: string };
+  | { id: string; type: "tag"; action: "add" | "remove"; tag: string }
+  | { id: string; type: "condition"; match: "all" | "any"; rules: ConditionRule[]; yes: AutomationStep[]; no: AutomationStep[] }
+  | { id: string; type: "end" };
+
+/** Bedingungen: alle Zielgruppen-Felder plus Automations-eigene. */
+export type ConditionField = SegmentField | "subscribed" | "email_opened" | "email_clicked" | "interest";
+
+export interface ConditionRule {
+  field: ConditionField;
+  op: SegmentOp;
+  values: string[];
+}
+
+export const CONDITION_FIELDS: Record<ConditionField, { label: string; kind: FieldKind; hint?: string }> = {
+  subscribed: { label: "Ist Newsletter-Abonnent", kind: "boolean" },
+  email_clicked: { label: "Hat in E-Mail geklickt", kind: "options", hint: "echter Klick (ohne Virenscanner) in einer der gewählten E-Mails" },
+  email_opened: { label: "Hat E-Mail geöffnet", kind: "options", hint: "Öffnungen sind nur ein Richtwert (Bildersperren, Apple Mail) – Klicks sind verlässlicher" },
+  interest: { label: "Hat Interesse", kind: "options", hint: "aus Klicks auf Buttons/Bilder mit Interesse" },
+  ...SEGMENT_FIELDS,
+};
+
+export const CONDITION_LIMITS = { rules: 10, depth: 3 } as const;
 
 export type AutomationStepType = AutomationStep["type"];
 
@@ -36,13 +59,15 @@ export const STEP_LABEL: Record<AutomationStepType, string> = {
   email: "E-Mail senden",
   notify: "Team benachrichtigen",
   tag: "Merkmal setzen/entfernen",
+  condition: "Bedingung (Ja/Nein)",
+  end: "Automation beenden",
 };
 
 export interface AutomationDefinition {
   steps: AutomationStep[];
 }
 
-export const MAX_STEPS = 30;
+export const MAX_STEPS = 50;
 const MAX_WAIT_MINUTES = 365 * 24 * 60;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -70,47 +95,132 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
   return out;
 }
 
-/** Bereinigt die Schritte (unbekannte Felder/Typen fallen weg, Werte werden begrenzt). */
+const EXTRA_FIELDS = new Set<string>(["subscribed", "email_opened", "email_clicked", "interest"]);
+
+/** Bedingungen bereinigen (Zielgruppen-Felder wie bei Zielgruppen, eigene Felder hier). */
+export function normalizeConditionRules(raw: unknown): ConditionRule[] {
+  const out: ConditionRule[] = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as { field?: unknown; op?: unknown; values?: unknown };
+    if (typeof o.field !== "string") continue;
+    if (o.field in SEGMENT_FIELDS) {
+      const n = normalizeSegment({ rules: [o] }).rules[0];
+      if (n) out.push(n);
+    } else if (EXTRA_FIELDS.has(o.field)) {
+      const field = o.field as ConditionField;
+      const kind = CONDITION_FIELDS[field].kind;
+      if (kind === "boolean") {
+        if (o.op === "yes" || o.op === "no") out.push({ field, op: o.op, values: [] });
+      } else if (o.op === "any" || o.op === "none") {
+        const vals = Array.isArray(o.values) ? [...new Set(o.values.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 100)))].slice(0, 20) : [];
+        if (vals.length) out.push({ field, op: o.op, values: vals });
+      }
+    }
+    if (out.length >= CONDITION_LIMITS.rules) break;
+  }
+  return out;
+}
+
+/** Bereinigt die Schritte (unbekannte Felder/Typen fallen weg, Werte werden begrenzt). Bedingungen bis 3 Ebenen tief. */
 export function normalizeDefinition(raw: unknown): AutomationDefinition {
   const r = (raw && typeof raw === "object" ? raw : {}) as { steps?: unknown };
-  const steps: AutomationStep[] = [];
   const ids = new Set<string>();
-  for (const s of Array.isArray(r.steps) ? r.steps.slice(0, MAX_STEPS) : []) {
-    if (!s || typeof s !== "object") continue;
-    const o = s as Record<string, unknown>;
-    let id = str(o.id, 24).replace(/[^\w-]/g, "");
-    if (!id || ids.has(id)) id = Math.random().toString(36).slice(2, 10);
-    ids.add(id);
-    switch (o.type) {
-      case "wait": {
-        const unit: WaitUnit = o.unit === "minutes" || o.unit === "hours" ? o.unit : "days";
-        let amount = Math.round(Number(o.amount));
-        if (!Number.isFinite(amount) || amount < 1) amount = 1;
-        const max = unit === "days" ? 365 : unit === "hours" ? 365 * 24 : MAX_WAIT_MINUTES;
-        steps.push({ id, type: "wait", amount: Math.min(amount, max), unit, businessHours: o.businessHours === true });
-        break;
+  let count = 0;
+  const list = (input: unknown, depth: number): AutomationStep[] => {
+    const steps: AutomationStep[] = [];
+    for (const s of Array.isArray(input) ? input : []) {
+      if (count >= MAX_STEPS) break;
+      if (!s || typeof s !== "object") continue;
+      const o = s as Record<string, unknown>;
+      let id = str(o.id, 24).replace(/[^\w-]/g, "");
+      if (!id || ids.has(id)) id = Math.random().toString(36).slice(2, 10);
+      const before = steps.length;
+      switch (o.type) {
+        case "wait": {
+          const unit: WaitUnit = o.unit === "minutes" || o.unit === "hours" ? o.unit : "days";
+          let amount = Math.round(Number(o.amount));
+          if (!Number.isFinite(amount) || amount < 1) amount = 1;
+          const max = unit === "days" ? 365 : unit === "hours" ? 365 * 24 : MAX_WAIT_MINUTES;
+          steps.push({ id, type: "wait", amount: Math.min(amount, max), unit, businessHours: o.businessHours === true });
+          break;
+        }
+        case "email":
+          steps.push({ id, type: "email", campaignId: str(o.campaignId, 40), mode: o.mode === "lead_reply" ? "lead_reply" : "marketing" });
+          break;
+        case "notify":
+          steps.push({ id, type: "notify", to: str(o.to, 400), subject: str(o.subject, 150), message: str(o.message, 2000) });
+          break;
+        case "tag":
+          steps.push({ id, type: "tag", action: o.action === "remove" ? "remove" : "add", tag: str(o.tag, 60).replace(/\s+/g, " ").trim() });
+          break;
+        case "end":
+          steps.push({ id, type: "end" });
+          break;
+        case "condition": {
+          if (depth >= CONDITION_LIMITS.depth) break;
+          ids.add(id);
+          count++;
+          const yes = list(o.yes, depth + 1);
+          const no = list(o.no, depth + 1);
+          steps.push({ id, type: "condition", match: o.match === "any" ? "any" : "all", rules: normalizeConditionRules(o.rules), yes, no });
+          continue;
+        }
       }
-      case "email":
-        steps.push({ id, type: "email", campaignId: str(o.campaignId, 40), mode: o.mode === "lead_reply" ? "lead_reply" : "marketing" });
-        break;
-      case "notify":
-        steps.push({ id, type: "notify", to: str(o.to, 400), subject: str(o.subject, 150), message: str(o.message, 2000) });
-        break;
-      case "tag":
-        steps.push({ id, type: "tag", action: o.action === "remove" ? "remove" : "add", tag: str(o.tag, 60).replace(/\s+/g, " ").trim() });
-        break;
+      if (steps.length > before) {
+        ids.add(id);
+        count++;
+        // Nach „beenden“ wird in diesem Zweig nichts mehr ausgeführt.
+        if (o.type === "end") break;
+      }
     }
-  }
-  return { steps };
+    return steps;
+  };
+  return { steps: list(r.steps, 0) };
+}
+
+/** Alle Schritte (auch in Zweigen) in Lesereihenfolge. */
+export function flattenSteps(steps: AutomationStep[]): AutomationStep[] {
+  return steps.flatMap((s) => (s.type === "condition" ? [s, ...flattenSteps(s.yes), ...flattenSteps(s.no)] : [s]));
+}
+
+export interface FlowNode {
+  step: AutomationStep;
+  /** Nächster Schritt (bei Bedingungen: nach beiden Zweigen); null = Ende. */
+  next: string | null;
+  yes?: string | null;
+  no?: string | null;
+  /** Anzeige-Nummer, z. B. „3“ oder „3 Ja 1“. */
+  label: string;
+}
+
+/** Ablauf als Verweise: welcher Schritt folgt worauf. Zweige laufen nach ihrem Ende hinter der Bedingung weiter. */
+export function buildFlow(steps: AutomationStep[]): Map<string, FlowNode> {
+  const map = new Map<string, FlowNode>();
+  const walk = (list: AutomationStep[], after: string | null, prefix: string) => {
+    list.forEach((s, i) => {
+      const next = s.type === "end" ? null : (list[i + 1]?.id ?? after);
+      const label = `${prefix}${i + 1}`;
+      if (s.type === "condition") {
+        map.set(s.id, { step: s, next, yes: s.yes[0]?.id ?? next, no: s.no[0]?.id ?? next, label });
+        walk(s.yes, next, `${label} Ja › `);
+        walk(s.no, next, `${label} Nein › `);
+      } else map.set(s.id, { step: s, next, label });
+    });
+  };
+  walk(steps, null, "");
+  return map;
 }
 
 /** Prüfung vor dem Aktivieren. Liefert Fehlertexte (deutsch); leer = in Ordnung. */
 export function activationProblems(type: AutomationTrigger, def: AutomationDefinition, opts: { defaultNotifyRecipients: boolean }): string[] {
   const out: string[] = [];
+  const all = flattenSteps(def.steps);
+  const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");
-  if (!def.steps.some((s) => s.type !== "wait")) out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung oder Merkmal).");
-  def.steps.forEach((s, i) => {
-    const n = `Schritt ${i + 1}`;
+  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag")) out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung oder Merkmal).");
+  for (const s of all) {
+    const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
     if (s.type === "email") {
       if (!s.campaignId) out.push(`${n}: Die E-Mail ist noch nicht angelegt.`);
       if (s.mode === "lead_reply" && type !== "lead.received") out.push(`${n}: „Antwort auf Anfrage“ ist nur beim Auslöser „Neue Anfrage“ erlaubt.`);
@@ -120,7 +230,8 @@ export function activationProblems(type: AutomationTrigger, def: AutomationDefin
       if (!parseRecipientList(s.to).length && !opts.defaultNotifyRecipients) out.push(`${n}: Empfänger der Benachrichtigung fehlt.`);
     }
     if (s.type === "tag" && !s.tag) out.push(`${n}: Name des Merkmals fehlt.`);
-  });
+    if (s.type === "condition" && !s.rules.length) out.push(`${n}: Die Bedingung hat noch keine Regel (oder es fehlt eine Auswahl).`);
+  }
   return out;
 }
 

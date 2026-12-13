@@ -252,26 +252,39 @@ function SegmentEditor({ id }: { id: string | null }) {
   );
 }
 
-function RuleRow({
+export interface RuleLike {
+  field: string;
+  op: SegmentRule["op"];
+  values: string[];
+}
+
+/** Eine Bedingungszeile (Zielgruppen und Automationen). */
+export function RuleRow<R extends RuleLike>({
   rule: r,
   options,
   onChange,
   onRemove,
   joiner,
+  fieldMeta,
+  optionList,
+  disabled,
 }: {
-  rule: SegmentRule;
+  rule: R;
   options: SegmentOptions | null;
-  onChange: (r: SegmentRule) => void;
+  onChange: (r: R) => void;
   onRemove: () => void;
   joiner: string | null;
+  fieldMeta?: { label: string; kind: "options" | "text" | "boolean"; hint?: string };
+  optionList?: { id: string; name: string }[];
+  disabled?: boolean;
 }) {
-  const meta = SEGMENT_FIELDS[r.field];
-  const opts = meta.kind === "options" ? options?.[r.field as keyof SegmentOptions] ?? [] : [];
+  const meta = fieldMeta ?? SEGMENT_FIELDS[r.field as SegmentField];
+  const opts = meta.kind === "options" ? (optionList ?? options?.[r.field as keyof SegmentOptions] ?? []) : [];
   const [text, setText] = useState(r.values.join(", "));
   const toggle = (v: string) => onChange({ ...r, values: r.values.includes(v) ? r.values.filter((x) => x !== v) : [...r.values, v] });
 
   return (
-    <div className="seg-rule">
+    <fieldset className="seg-rule" disabled={disabled}>
       {joiner && <div className="seg-joiner">{joiner}</div>}
       <div className="row" style={{ alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <strong style={{ flex: "0 0 auto" }}>{meta.label}</strong>
@@ -317,6 +330,6 @@ function RuleRow({
         />
       )}
       {meta.hint && meta.kind !== "text" && <div className="hint">{meta.hint}</div>}
-    </div>
+    </fieldset>
   );
 }

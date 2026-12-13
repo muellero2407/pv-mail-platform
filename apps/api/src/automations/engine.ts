@@ -9,6 +9,7 @@
  */
 import {
   activationProblems,
+  buildFlow,
   normalizeDefinition,
   normalizeTriggerConfig,
   nextBusinessTime,
@@ -17,7 +18,9 @@ import {
   type AutomationDefinition,
   type AutomationStep,
   type AutomationTrigger,
+  type ConditionRule,
 } from "@pv/shared";
+import { segmentRuleSql } from "../segments/query.js";
 import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campaigns/sending.js";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -27,7 +30,7 @@ import { createMailProvider } from "../mail/factory.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 import { notifyRecipients } from "../leads/notify.js";
-import { forMessage, prepareTrackedHtml, trackingToken } from "../tracking/links.js";
+import { forMessage, INTEREST_PREFIX, prepareTrackedHtml, trackingToken } from "../tracking/links.js";
 
 const CURSOR_KEY = "automation_cursor";
 /** Ereignisse werden mit etwas Überlappung gelesen (verschiedene Worker schreiben nahezu gleichzeitig); Doppeltes verhindert der Unique-Index. */
@@ -178,6 +181,7 @@ interface RunRow {
   next_run_at: string;
   is_test: number;
   attempts: number;
+  started_at: string;
 }
 
 interface ContactRow {
@@ -198,14 +202,16 @@ type StepResult =
   | { kind: "wait"; until: Date; note: string } // nächster Schritt erst später
   | { kind: "retry"; note: string } // vorübergehender Fehler, denselben Schritt später erneut
   | { kind: "stop"; note: string } // Durchlauf abbrechen (z. B. abgemeldet)
-  | { kind: "fail"; note: string }; // Fehler, Durchlauf als fehlgeschlagen beenden
+  | { kind: "fail"; note: string } // Fehler, Durchlauf als fehlgeschlagen beenden
+  | { kind: "branch"; yes: boolean; note: string } // Bedingung: Ja- oder Nein-Zweig
+  | { kind: "end"; note: string }; // „Automation beenden“
 
 export async function processDueRuns(env: Env, provider?: MailProvider, now = () => new Date(), budget = stepsPerTick(env)): Promise<number> {
   const db = env.DB;
   const iso = now().toISOString();
   const due = await db
     .prepare(
-      `SELECT r.id, r.automation_id, r.contact_id, r.status, r.current_step, r.context, r.next_run_at, r.is_test, r.attempts
+      `SELECT r.id, r.automation_id, r.contact_id, r.status, r.current_step, r.context, r.next_run_at, r.is_test, r.attempts, r.started_at
        FROM automation_runs r JOIN automations a ON a.id = r.automation_id
        WHERE r.status IN ('waiting', 'running') AND r.next_run_at <= ? AND (a.status = 'active' OR r.is_test = 1)
        ORDER BY r.next_run_at LIMIT ?`,
@@ -241,17 +247,18 @@ export async function processDueRuns(env: Env, provider?: MailProvider, now = ()
 async function advanceRun(env: Env, a: AutomationRow, run: RunRow, provider: () => MailProvider, now: () => Date, budget: number): Promise<number> {
   const db = env.DB;
   const { definition } = parseAutomation(a);
+  const flow = buildFlow(definition.steps);
   const context = safeJson(run.context) as Record<string, unknown>;
   let stepId = run.current_step;
   let used = 0;
   while (true) {
-    const idx = definition.steps.findIndex((s) => s.id === stepId);
-    if (idx < 0) return (await finish(db, run, "completed", stepId ? "Schritt nicht mehr vorhanden – beendet" : null, now())), used;
+    const node = stepId ? flow.get(stepId) : undefined;
+    if (!node) return (await finish(db, run, "completed", stepId ? "Schritt nicht mehr vorhanden – beendet" : null, now())), used;
     if (used >= Math.max(1, budget)) {
       await setRun(db, run.id, { status: "waiting", current_step: stepId, next_run_at: now().toISOString(), attempts: run.attempts }, now());
       return used;
     }
-    const step = definition.steps[idx]!;
+    const step = node.step;
     const contact = run.contact_id
       ? await db
           .prepare(`SELECT id, email, phone, first_name, last_name, company, street, postal_code, city, status FROM contacts WHERE id = ?`)
@@ -278,8 +285,15 @@ async function advanceRun(env: Env, a: AutomationRow, run: RunRow, provider: () 
       occurredAt: now().toISOString(),
     }).run();
 
-    const nextId = definition.steps[idx + 1]?.id ?? null;
+    const nextId = node.next;
     switch (res.kind) {
+      case "branch":
+        stepId = (res.yes ? node.yes : node.no) ?? null;
+        run.attempts = 0;
+        if (!stepId) return (await finish(db, run, "completed", null, now())), used;
+        continue;
+      case "end":
+        return (await finish(db, run, "completed", res.note, now())), used;
       case "next":
         stepId = nextId;
         run.attempts = 0;
@@ -343,6 +357,12 @@ async function executeStep(
     }
     case "tag":
       return applyTag(env.DB, contact.id, step.action, step.tag, now);
+    case "end":
+      return { kind: "end", note: "Automation an dieser Stelle beendet" };
+    case "condition": {
+      const yes = await evaluateCondition(env.DB, step.match, step.rules, contact.id, run.started_at);
+      return { kind: "branch", yes, note: yes ? "Bedingung erfüllt → Ja-Zweig" : "Bedingung nicht erfüllt → Nein-Zweig" };
+    }
     case "notify":
       return notify(env, step, contact, context, provider());
     case "email":
@@ -479,7 +499,7 @@ export async function runTestNow(env: Env, runId: string, provider?: MailProvide
   const getProvider = () => (mail ??= createMailProvider(env));
   for (let i = 0; i < 40; i++) {
     const run = await db
-      .prepare(`SELECT id, automation_id, contact_id, status, current_step, context, next_run_at, is_test, attempts FROM automation_runs WHERE id = ? AND is_test = 1`)
+      .prepare(`SELECT id, automation_id, contact_id, status, current_step, context, next_run_at, is_test, attempts, started_at FROM automation_runs WHERE id = ? AND is_test = 1`)
       .bind(runId)
       .first<RunRow>();
     if (!run || (run.status !== "waiting" && run.status !== "running") || !run.next_run_at || run.next_run_at > now().toISOString()) return;
@@ -495,4 +515,51 @@ export async function runAutomationTick(env: Env, now = new Date()): Promise<{ s
   const started = await intakeEvents(env, now);
   const steps = await processDueRuns(env, undefined, () => new Date());
   return { started, steps };
+}
+
+// ---------------------------------------------------------------------------
+// Bedingungen
+// ---------------------------------------------------------------------------
+
+const qs = (n: number) => Array.from({ length: n }, () => "?").join(", ");
+
+function conditionRuleSql(r: ConditionRule, runStartedAt: string): { sql: string; params: unknown[] } {
+  const neg = r.op === "none" || r.op === "no";
+  const wrap = (exists: string) => (neg ? `NOT EXISTS (${exists})` : `EXISTS (${exists})`);
+  switch (r.field) {
+    case "subscribed":
+      return { sql: neg ? `c.status <> 'subscribed'` : `c.status = 'subscribed'`, params: [] };
+    case "interest":
+      return {
+        sql: wrap(`SELECT 1 FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = c.id AND t.name IN (${qs(r.values.length)})`),
+        params: r.values.map((v) => `${INTEREST_PREFIX}${v}`),
+      };
+    case "email_opened":
+    case "email_clicked": {
+      // Mails dieser oder anderer Automationen zählen erst ab Beginn des Durchlaufs, Newsletter immer.
+      const col = r.field === "email_opened" ? "opened_at" : "clicked_at";
+      return {
+        sql: wrap(
+          `SELECT 1 FROM messages m JOIN campaigns k ON k.id = m.campaign_id
+           WHERE m.contact_id = c.id AND m.kind <> 'test' AND m.campaign_id IN (${qs(r.values.length)}) AND m.${col} IS NOT NULL
+             AND (k.automation_id IS NULL OR m.created_at >= ?)`,
+        ),
+        params: [...r.values, runStartedAt],
+      };
+    }
+    default:
+      return segmentRuleSql({ field: r.field, op: r.op, values: r.values });
+  }
+}
+
+/** Prüft die Regeln einer Bedingung für einen Kontakt (ohne Regeln: nicht erfüllt). */
+export async function evaluateCondition(db: D1Database, match: "all" | "any", rules: ConditionRule[], contactId: string, runStartedAt: string): Promise<boolean> {
+  if (!rules.length) return false;
+  const parts = rules.map((r) => conditionRuleSql(r, runStartedAt));
+  const sql = parts.map((p) => `(${p.sql})`).join(match === "any" ? " OR " : " AND ");
+  const row = await db
+    .prepare(`SELECT 1 AS ok FROM contacts c WHERE c.id = ? AND (${sql})`)
+    .bind(contactId, ...parts.flatMap((p) => p.params))
+    .first();
+  return !!row;
 }

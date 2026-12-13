@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AUTOMATION_TRIGGERS, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
+import { AUTOMATION_TRIGGERS, buildFlow, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
@@ -107,14 +107,14 @@ export function automationRoutes(deps: AppDeps = {}) {
     // E-Mail-Schritte dürfen nur auf Mails dieser Automation zeigen.
     const own = await db.prepare(`SELECT id FROM campaigns WHERE automation_id = ?`).bind(a.id).all<{ id: string }>();
     const ownIds = new Set(own.results.map((r) => r.id));
-    for (const s of def.steps) if (s.type === "email" && s.campaignId && !ownIds.has(s.campaignId)) return c.json({ error: "foreign_email" }, 400);
+    for (const s of flattenSteps(def.steps)) if (s.type === "email" && s.campaignId && !ownIds.has(s.campaignId)) return c.json({ error: "foreign_email" }, 400);
     const now = new Date().toISOString();
     await db
       .prepare(`UPDATE automations SET name = ?, trigger_type = ?, trigger_config = ?, definition = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
       .bind(name, trigger, JSON.stringify(cfg), JSON.stringify(def), now, c.get("user").email, a.id)
       .run();
     // Nicht mehr verwendete, nie verschickte Mails dieser Automation aufräumen.
-    const used = new Set(def.steps.flatMap((s) => (s.type === "email" ? [s.campaignId] : [])));
+    const used = new Set(flattenSteps(def.steps).flatMap((s) => (s.type === "email" ? [s.campaignId] : [])));
     for (const id of ownIds) {
       if (used.has(id)) continue;
       const sent = await db.prepare(`SELECT 1 FROM messages WHERE campaign_id = ? LIMIT 1`).bind(id).first();
@@ -309,13 +309,14 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
   const problems = problemsFor(env, a);
   const { definition } = parse(a);
   const db = env.DB;
-  for (const [i, s] of definition.steps.entries()) {
+  const flow = buildFlow(definition.steps);
+  for (const s of flattenSteps(definition.steps)) {
     if (s.type !== "email" || !s.campaignId) continue;
     const c = await db
       .prepare(`SELECT c.subject, t.html, t.text FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.automation_id = ?`)
       .bind(s.campaignId, a.id)
       .first<{ subject: string | null; html: string | null; text: string | null }>();
-    const n = `Schritt ${i + 1}`;
+    const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
     if (!c) problems.push(`${n}: E-Mail nicht gefunden.`);
     else if (!c.html || !c.text) problems.push(`${n}: E-Mail ist noch nicht gestaltet und gespeichert.`);
     else {
