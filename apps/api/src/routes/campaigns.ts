@@ -36,6 +36,7 @@ interface CampaignRow {
   template_id: string | null;
   segment_id: string | null;
   brand_id: string | null;
+  project_types: string;
   recipients_total: number | null;
   scheduled_by: string | null;
   send_error: string | null;
@@ -51,13 +52,33 @@ interface TemplateRow {
 
 const str = (v: unknown, max: number): string | null => (typeof v === "string" ? v.slice(0, max) : null);
 
+export const MAX_PROJECT_TYPES = 30;
+
+/** Gespeicherte Projektart-Kennzeichnung (JSON-Text) → Liste von IDs; Unlesbares wird leer. */
+export function parseProjectTypes(raw: string | null | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Photovate-Projektarten (aus dem Abgleich), alphabetisch. */
+const projectTypeOptions = async (db: D1Database) =>
+  (
+    await db
+      .prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE system = 'photovate' AND kind = 'project_type' ORDER BY name COLLATE NOCASE`)
+      .all<{ id: string; name: string }>()
+  ).results;
+
 export function campaignRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
 
   const load = async (db: D1Database, id: string) => {
     const campaign = await db
       .prepare(
-        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id, brand_id,
+        `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id, brand_id, project_types,
                 recipients_total, scheduled_by, send_error
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
@@ -73,11 +94,14 @@ export function campaignRoutes(deps: AppDeps) {
   app.get("/", async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT c.id, c.name, c.subject, c.status, c.scheduled_at, c.started_at, c.finished_at, c.created_at, c.updated_at,
-              c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name, c.brand_id,
+              c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name, c.brand_id, c.project_types,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign') AS messages
-       FROM campaigns c WHERE c.channel = 'email' ORDER BY c.updated_at DESC LIMIT 200`,
-    ).all();
-    return c.json({ items: rows.results });
+       FROM campaigns c WHERE c.channel = 'email' ORDER BY c.updated_at DESC LIMIT 500`,
+    ).all<Record<string, unknown> & { project_types: string }>();
+    return c.json({
+      items: rows.results.map((r) => ({ ...r, project_types: parseProjectTypes(r.project_types) })),
+      projectTypes: await projectTypeOptions(c.env.DB),
+    });
   });
 
   app.post("/", async (c) => {
@@ -106,7 +130,8 @@ export function campaignRoutes(deps: AppDeps) {
       design = null;
     }
     return c.json({
-      campaign: found.campaign,
+      campaign: { ...found.campaign, project_types: parseProjectTypes(found.campaign.project_types) },
+      projectTypes: await projectTypeOptions(c.env.DB),
       progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
       queueConfigured: !!c.env.SEND_QUEUE,
       design,
@@ -184,6 +209,25 @@ export function campaignRoutes(deps: AppDeps) {
     return c.json({ ok: true, updated_at: now });
   });
 
+  /**
+   * Kennzeichnung mit Photovate-Projektarten. Reine Einordnung, deshalb in jedem Status änderbar
+   * (auch bei versendeten Newslettern). Body: { ids: string[] } – nur bekannte Projektarten.
+   */
+  app.put("/:id/project-types", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const body = await c.req.json<{ ids?: unknown }>().catch(() => null);
+    if (!body || !Array.isArray(body.ids) || !body.ids.every((x) => typeof x === "string")) return c.json({ error: "invalid_project_types" }, 400);
+    const ids = [...new Set(body.ids as string[])];
+    if (ids.length > MAX_PROJECT_TYPES) return c.json({ error: "too_many_project_types" }, 400);
+    const known = new Set((await projectTypeOptions(db)).map((o) => o.id));
+    if (ids.some((x) => !known.has(x))) return c.json({ error: "project_type_not_found" }, 400);
+    ids.sort();
+    await db.prepare(`UPDATE campaigns SET project_types = ? WHERE id = ?`).bind(JSON.stringify(ids), found.campaign.id).run();
+    return c.json({ ok: true, project_types: ids });
+  });
+
   /** Anzahl der Empfänger (Zielgruppe zum jetzigen Zeitpunkt; beim Versand wird neu ermittelt). */
   app.get("/:id/recipients", async (c) => {
     const db = c.env.DB;
@@ -217,8 +261,8 @@ export function campaignRoutes(deps: AppDeps) {
         )
         .bind(templateId, name, found.campaign.subject, found.template?.design_json ?? null, found.template?.mjml ?? null, found.template?.html ?? null, found.template?.text ?? null, now, now),
       db
-        .prepare(`INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, status, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, ?, ?, 'draft', ?, ?)`)
-        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, now, now),
+        .prepare(`INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, project_types, status, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`)
+        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, found.campaign.project_types, now, now),
     ]);
     return c.json({ id }, 201);
   });

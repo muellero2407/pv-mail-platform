@@ -109,3 +109,37 @@ describe("Newsletter (Admin)", () => {
     expect((await call(`/${id}/test`, "POST", { to: ["a@x.de", "b@x.de", "c@x.de", "d@x.de", "e@x.de", "f@x.de"] })).status).toBe(400);
   });
 });
+
+describe("Projektart-Kennzeichnung", () => {
+  it("speichert nur bekannte Projektarten, auch nach dem Versand, und Duplizieren übernimmt sie", async () => {
+    const { call } = setup();
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO crm_lookups (system, kind, external_id, name, updated_at) VALUES ('photovate', 'project_type', 'pt-pv', 'Photovoltaik', ?), ('photovate', 'project_type', 'pt-wp', 'Wärmepumpe', ?)`,
+    )
+      .bind(now, now)
+      .run();
+    const { id } = (await (await call("", "POST", { name: `Projektart ${crypto.randomUUID()}` })).json()) as { id: string };
+
+    const empty = (await (await call(`/${id}`)).json()) as { campaign: { project_types: string[] }; projectTypes: { id: string; name: string }[] };
+    expect(empty.campaign.project_types).toEqual([]);
+    expect(empty.projectTypes.map((p) => p.name)).toEqual(expect.arrayContaining(["Photovoltaik", "Wärmepumpe"]));
+
+    expect((await call(`/${id}/project-types`, "PUT", { ids: ["pt-unbekannt"] })).status).toBe(400);
+    expect((await call(`/${id}/project-types`, "PUT", { ids: "pt-pv" })).status).toBe(400);
+    const ok = await call(`/${id}/project-types`, "PUT", { ids: ["pt-wp", "pt-pv", "pt-pv"] });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { project_types: string[] }).project_types).toEqual(["pt-pv", "pt-wp"]);
+
+    const list = (await (await call("")).json()) as { items: { id: string; project_types: string[] }[] };
+    expect(list.items.find((i) => i.id === id)?.project_types).toEqual(["pt-pv", "pt-wp"]);
+
+    const dup = (await (await call(`/${id}/duplicate`, "POST", {})).json()) as { id: string };
+    const copy = (await (await call(`/${dup.id}`)).json()) as { campaign: { project_types: string[] } };
+    expect(copy.campaign.project_types).toEqual(["pt-pv", "pt-wp"]);
+
+    // Versendete Newsletter bleiben einordenbar.
+    await env.DB.prepare(`UPDATE campaigns SET status = 'sent' WHERE id = ?`).bind(id).run();
+    expect((await call(`/${id}/project-types`, "PUT", { ids: [] })).status).toBe(200);
+  });
+});

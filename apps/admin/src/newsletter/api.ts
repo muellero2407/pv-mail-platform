@@ -12,6 +12,7 @@ export interface CampaignListItem {
   updated_at: string;
   messages: number;
   segment_name?: string | null;
+  project_types?: string[];
 }
 
 export interface CampaignDetail {
@@ -23,6 +24,7 @@ export interface CampaignDetail {
     scheduled_by?: string | null;
     send_error?: string | null;
   };
+  projectTypes?: { id: string; name: string }[];
   queueConfigured?: boolean;
   brandTemplate?: { id: string; name: string };
   brandTemplates?: { id: string; name: string; isDefault: boolean }[];
@@ -50,7 +52,9 @@ export interface AssetItem {
 const base = "/api/admin/campaigns";
 
 export const newsletterApi = {
-  list: () => request<{ items: CampaignListItem[] }>(base),
+  list: () => request<{ items: CampaignListItem[]; projectTypes?: { id: string; name: string }[] }>(base),
+  setProjectTypes: (id: string, ids: string[]) =>
+    request<{ ok: true; project_types: string[] }>(`${base}/${encodeURIComponent(id)}/project-types`, { method: "PUT", body: JSON.stringify({ ids }) }),
   create: (name: string) => request<{ id: string }>(base, { method: "POST", body: JSON.stringify({ name }) }),
   get: (id: string) => request<CampaignDetail>(`${base}/${encodeURIComponent(id)}`),
   setBrand: (id: string, brand_id: string | null) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ brand_id }) }),

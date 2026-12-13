@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ApiError } from "../api";
+import { ProjectTypePicker } from "./ProjectTypePicker";
 import { assetsApi, newsletterApi, segmentsApi, type AssetItem, type CampaignDetail, type SegmentListItem } from "./api";
 import {
   BLOCK_ICON,
@@ -39,6 +40,8 @@ const ERRORS: Record<string, string> = {
   subject_missing: "Bitte einen Betreff eintragen und speichern.",
   invalid_email: "Mindestens eine Adresse ist ungültig.",
   too_many_recipients: "Höchstens 5 Testadressen.",
+  project_type_not_found: "Diese Projektart gibt es in Photovate nicht (mehr). Seite neu laden.",
+  too_many_project_types: "Zu viele Projektarten ausgewählt.",
 };
 export const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.message] ?? e.message : e instanceof Error ? e.message : String(e));
 
@@ -443,7 +446,10 @@ export function NewsletterEditor({ id }: { id: string }) {
         {/* Einstellungen */}
         <aside className="nle-settings">
           {!editable ? (
-            <SendStatus campaignId={id} onChanged={reload} />
+            <>
+              <SendStatus campaignId={id} onChanged={reload} />
+              <CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />
+            </>
           ) : sel ? (
             <>
               <div className="row" style={{ alignItems: "center" }}>
@@ -474,6 +480,7 @@ export function NewsletterEditor({ id }: { id: string }) {
               dirty={dirty}
               save={save}
               setMessage={setMessage}
+              projectPicker={<CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />}
               brandPicker={
                 data.brandTemplates && data.brandTemplates.length > 1 ? (
                   <div className="nle-recipients">
@@ -985,6 +992,7 @@ function NewsletterSettings({
   save,
   setMessage,
   brandPicker,
+  projectPicker,
 }: {
   id: string;
   subject: string;
@@ -998,6 +1006,7 @@ function NewsletterSettings({
   save: () => Promise<boolean>;
   setMessage: (m: Msg) => void;
   brandPicker?: ReactNode;
+  projectPicker?: ReactNode;
 }) {
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
@@ -1026,6 +1035,7 @@ function NewsletterSettings({
     <>
       <h3>Newsletter</h3>
       <Recipients campaignId={id} editable={editable} />
+      {projectPicker}
       {brandPicker}
       <Field label="Betreff">
         <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
@@ -1065,6 +1075,34 @@ function NewsletterSettings({
 }
 
 const nf = new Intl.NumberFormat("de-DE");
+
+/** Kennzeichnung mit Photovate-Projektarten (sofort gespeichert, auch nach dem Versand änderbar). */
+function CampaignProjectTypes({ campaignId, options, initial }: { campaignId: string; options: { id: string; name: string }[]; initial: string[] }) {
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const initialKey = initial.join(",");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- nur bei inhaltlicher Änderung übernehmen
+  useEffect(() => setValue(initial), [initialKey]);
+  return (
+    <div className="nle-recipients">
+      <div className="sfield-label">Projektart</div>
+      <ProjectTypePicker
+        options={options}
+        value={value}
+        onChange={async (ids) => {
+          setError(null);
+          try {
+            setValue((await newsletterApi.setProjectTypes(campaignId, ids)).project_types);
+          } catch (e) {
+            setError(errorText(e));
+          }
+        }}
+      />
+      <div className="hint">Ordnet den Newsletter ein; die Empfänger ändern sich dadurch nicht.</div>
+      {error && <div className="small" style={{ color: "#b91c1c" }}>{error}</div>}
+    </div>
+  );
+}
 
 /** Empfänger-Auswahl: alle Abonnenten oder eine Zielgruppe (wird sofort gespeichert). */
 function Recipients({ campaignId, editable }: { campaignId: string; editable: boolean }) {
