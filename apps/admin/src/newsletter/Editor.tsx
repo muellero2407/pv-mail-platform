@@ -469,7 +469,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           campaignId={id}
           subject={subject}
           hints={hints}
-          ensureSaved={async () => (dirty ? save() : true)}
+          ensureSaved={save}
           onClose={() => setSendOpen(false)}
           onDone={(text) => {
             setSendOpen(false);
