@@ -204,7 +204,7 @@ function SegmentEditor({ id }: { id: string | null }) {
           {def.rules.length < SEGMENT_LIMITS.rules && (
             <div className="row wrap" style={{ marginTop: 12, alignItems: "center" }}>
               <span className="small muted">+ Bedingung:</span>
-              {FIELD_ORDER.map((f) => (
+              {FIELD_ORDER.filter((f) => f !== "tag" || (options?.tag.length ?? 0) > 0).map((f) => (
                 <button key={f} type="button" className="secondary small-button" onClick={() => addRule(f)}>
                   {SEGMENT_FIELDS[f].label}
                 </button>
