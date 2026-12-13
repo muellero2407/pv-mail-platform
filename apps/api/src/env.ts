@@ -58,6 +58,10 @@ export interface Env {
   LEAD_NOTIFY_EMAIL?: string;
   /** Meta Graph API-Version für den Lead-Abruf, z. B. "v27.0". */
   META_GRAPH_VERSION?: string;
+  /** Google Ads API-Version für das Werbe-Cockpit, z. B. "v26". */
+  GOOGLE_ADS_API_VERSION?: string;
+  /** Werbe-Cockpit: Uhrzeit (deutsche Zeit, 0–23), ab der der tägliche Abruf läuft. Standard 6. */
+  ADS_SYNC_HOUR?: string;
   /** Optional: nur Leads dieser Facebook-Seiten annehmen (Seiten-IDs, kommagetrennt). Leer = alle. */
   META_PAGE_IDS?: string;
 
@@ -77,4 +81,8 @@ export interface Env {
   META_VERIFY_TOKEN?: string;
   /** Meta Lead Ads: dauerhaftes Zugriffstoken (Systemnutzer bzw. Seite) mit leads_retrieval. Nur Public-Worker. */
   META_PAGE_ACCESS_TOKEN?: string;
+  /** Werbe-Cockpit Meta: Systemnutzer-Token mit ads_read (nur lesen). Nur Admin-Worker. */
+  META_ADS_ACCESS_TOKEN?: string;
+  /** Werbe-Cockpit Google: kompletter JSON-Schlüssel des Dienstkontos (Google Cloud). Nur Admin-Worker. */
+  GOOGLE_ADS_SERVICE_ACCOUNT?: string;
 }

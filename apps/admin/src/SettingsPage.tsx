@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, request, type TestMailResult } from "./api";
 import { AttributionSettings } from "./AttributionSettings";
+import { AdsSettings } from "./AdsSettings";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
@@ -9,7 +10,7 @@ import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "auswertung" | "formulare" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -18,6 +19,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
+  { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
   { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
   { id: "system", label: "System", hint: "Status, Testmail, Datensicherung" },
@@ -52,6 +54,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <AttributionSettings />
         ) : section === "formulare" ? (
           <LeadsPage mode="setup" />
+        ) : section === "werbekonten" ? (
+          <AdsSettings />
         ) : section === "photovate" ? (
           <PhotovatePage />
         ) : section === "import" ? (

@@ -13,6 +13,7 @@ import { automationRoutes } from "./automations.js";
 import { interestRoutes } from "./interests.js";
 import { tagRoutes } from "./tags.js";
 import { backupRoutes } from "./backup.js";
+import { adsRoutes } from "./ads.js";
 import { overviewRoutes } from "./overview.js";
 import { suppressionRoutes } from "./suppressions.js";
 
@@ -40,6 +41,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/interests", interestRoutes());
   app.route("/tags", tagRoutes());
   app.route("/backup", backupRoutes());
+  app.route("/ads", adsRoutes(deps));
   app.route("/automations", automationRoutes(deps));
   app.route("/campaigns", campaignRoutes(deps));
   app.route("/segments", segmentRoutes());

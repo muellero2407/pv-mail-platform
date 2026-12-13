@@ -17,3 +17,6 @@ LANDINGPAGE_LEAD_KEY=
 META_APP_SECRET=
 META_VERIFY_TOKEN=
 META_PAGE_ACCESS_TOKEN=
+# Werbe-Cockpit (nur Admin-Worker): Meta-Systemnutzer-Token mit ads_read, Google-Dienstkonto-Schlüssel (JSON in einer Zeile)
+META_ADS_ACCESS_TOKEN=
+GOOGLE_ADS_SERVICE_ACCOUNT=

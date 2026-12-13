@@ -27,6 +27,8 @@ export interface AppDeps {
   verifyTurnstile?: TurnstileVerifier;
   /** Abrufe bei der Meta Graph API (Tests). */
   metaFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Abrufe bei Google Ads / Meta Marketing API (Tests). */
+  adsFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abruf von Video-Vorschaubildern (Tests). */
   videoFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
