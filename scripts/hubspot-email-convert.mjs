@@ -89,7 +89,10 @@ function richText(root, blocks) {
         visit(ch);
         continue;
       }
-      if (/^h[1-6]$/.test(tag)) {
+      // Kleine h3–h6 (≤ 18 px) und sehr lange „Überschriften“ sind in HubSpot nur formatierter Fließtext
+      const asLine = /^h[3-6]$/.test(tag) && fontSize(ch) > 0 && fontSize(ch) <= 18;
+      const tooLong = /^h[1-6]$/.test(tag) && txt.length > 100;
+      if (/^h[1-6]$/.test(tag) && !asLine && !tooLong) {
         if (!txt) continue;
         flush();
         pending.push(txt);
@@ -109,7 +112,7 @@ function richText(root, blocks) {
         continue;
       }
       // Grüner, großer, fetter Absatz = Zwischenüberschrift (HubSpot-Stil)
-      const looksHeading = isGreen(ch) && fontSize(ch) >= 20 && txt.length < 120;
+      const looksHeading = !asLine && !tooLong && isGreen(ch) && fontSize(ch) >= 20 && txt.length <= 100;
       if (looksHeading) {
         flush();
         pending.push(txt);
@@ -118,13 +121,15 @@ function richText(root, blocks) {
       }
       flushHeading();
       let html = inline(ch).trim();
+      if ((asLine && /font-weight:\s*bold/i.test(ch.getAttribute("style") ?? "")) || tooLong) html = `<strong>${html}</strong>`;
       // Verlorene HubSpot-Personalisierung: „Hallo ,“ → Vorname mit Ersatz
-      html = html.replace(/^(Hallo|Hi|Hey|Liebe[r]?|Guten Tag)\s*,/i, "$1 {{vorname|zusammen}},");
+      html = html.replace(/^(Hallo|Hi|Hey|Liebe[r]?|Guten Tag)\s*,+/i, "$1 {{vorname|zusammen}},");
       // HubSpot setzt Zeilen wie die Grußformel als <div> → eng untereinander (ein Absatz mit Zeilenumbrüchen)
       html = html.replace(/(<br>\s*)+(<\/strong>)?$/, "$2");
-      if (tag === "div" && paras.length && paras.at(-1).endsWith("</p>") && paras.lastWasLine) paras[paras.length - 1] = paras.at(-1).replace(/<\/p>$/, `<br>${html}</p>`);
+      const lineLike = tag === "div" || asLine;
+      if (lineLike && paras.length && paras.at(-1).endsWith("</p>") && paras.lastWasLine) paras[paras.length - 1] = paras.at(-1).replace(/<\/p>$/, `<br>${html}</p>`);
       else paras.push(`<p>${html}</p>`);
-      paras.lastWasLine = tag === "div";
+      paras.lastWasLine = lineLike;
     }
   };
   visit(root);
