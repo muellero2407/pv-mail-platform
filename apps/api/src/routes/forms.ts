@@ -1,3 +1,5 @@
+import { SOCIAL_ICONS } from "../brand/social-icons.js";
+import { LATO_WOFF2 } from "../brand/fonts.js";
 import { isValidEmail } from "@pv/shared";
 import { Hono, type Context } from "hono";
 import { confirmSubscription, checkConfirmToken, requestSubscription } from "../doi/service.js";
@@ -35,6 +37,27 @@ export function formRoutes(deps: AppDeps) {
     c.header("Cache-Control", "public, max-age=86400");
     c.header("Cross-Origin-Resource-Policy", "cross-origin");
     return c.body(logoBytes);
+  });
+
+  // Symbole sozialer Netzwerke und Schrift Lato für Newsletter (eingebettet, keine Fremd-Server).
+  app.get("/social/:name", (c) => {
+    const m = /^([a-z]+-(?:light|dark))\.png$/.exec(c.req.param("name"));
+    const b64 = m?.[1] ? SOCIAL_ICONS[m[1]] : undefined;
+    if (!b64) return c.text("Not Found", 404);
+    c.header("Content-Type", "image/png");
+    c.header("Cache-Control", "public, max-age=604800");
+    c.header("Cross-Origin-Resource-Policy", "cross-origin");
+    return c.body(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
+  });
+  app.get("/fonts/:name", (c) => {
+    const m = /^lato-(400|700)\.woff2$/.exec(c.req.param("name"));
+    const b64 = m?.[1] ? LATO_WOFF2[m[1]] : undefined;
+    if (!b64) return c.text("Not Found", 404);
+    c.header("Content-Type", "font/woff2");
+    c.header("Cache-Control", "public, max-age=31536000, immutable");
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Cross-Origin-Resource-Policy", "cross-origin");
+    return c.body(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
   });
 
   // Newsletter-Bilder aus R2 (öffentlich, unveränderlich → lange cachebar).

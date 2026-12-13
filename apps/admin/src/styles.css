@@ -113,7 +113,7 @@ textarea.nl-text, .field textarea { width: 100%; box-sizing: border-box; padding
 .nle-drop.active.last { height: 40px; }
 .nle-drop.over { height: 44px; background: #eaf7df; border: 2px dashed #6FC724; border-radius: 6px; margin: 2px 12px; display: flex; align-items: center; justify-content: center; color: #3f7a12; font-size: .85rem; }
 .nle-footer { padding: 16px 24px 20px; text-align: center; font-size: 12px; line-height: 1.5; color: #6b6b6b; background: transparent; position: relative; }
-.nle-canvas .nle-footer { background: #f8f8f8; }
+.nle-header.no-divider { border-bottom: none; padding: 28px 0; }
 .nle-footer-edit { display: none; font-size: 12px; margin-top: 6px; }
 .nle-footer:hover .nle-footer-edit { display: inline-block; }
 .nle-button { display: inline-block; padding: 13px 28px; font-weight: 700; font-size: 16px; }

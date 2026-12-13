@@ -3,7 +3,7 @@
  * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
-import { FONT_CHOICES, type Brand } from "@pv/shared";
+import { FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type SocialNetwork } from "@pv/shared";
 
 export type Align = "left" | "center" | "right";
 
@@ -252,6 +252,41 @@ export function logoUrl(ctx: BrandContext): string | null {
   return ctx.brand.logoUrl ?? ctx.builtinLogoUrl;
 }
 
+/** Adresse des öffentlichen Workers (für Schriften und Social-Symbole), abgeleitet vom eingebauten Logo. */
+export function publicBase(ctx: BrandContext): string | null {
+  return ctx.builtinLogoUrl ? ctx.builtinLogoUrl.replace(/\/f\/logo\.png$/, "") : null;
+}
+
+/** true = dunkle Farbe (helle Schrift/Symbole darauf). */
+export function isDark(color: string): boolean {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return false;
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x ?? "0", 16) / 255) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5;
+}
+
+/** @font-face-Regeln für mitgelieferte Webfonts (vom öffentlichen Worker). */
+export function fontFaceCss(ctx: BrandContext): string {
+  const base = publicBase(ctx);
+  if (!base) return "";
+  return [...new Set([ctx.brand.font, ctx.brand.headingFont])]
+    .map((f) => WEB_FONTS[f])
+    .filter((w): w is NonNullable<typeof w> => !!w)
+    .flatMap((w) => w.weights.map((wt) => `@font-face { font-family: '${w.name}'; font-style: normal; font-weight: ${wt}; src: url('${base}/f/fonts/${w.name.toLowerCase()}-${wt}.woff2') format('woff2'); }`))
+    .join(" ");
+}
+
+/** Social-Links der Markenvorlage mit Symbol-Adresse (hell oder dunkel je nach Fußzeilen-Hintergrund). */
+export function socialLinks(ctx: BrandContext): { network: SocialNetwork; href: string; icon: string }[] {
+  const base = publicBase(ctx);
+  if (!base) return [];
+  const variant = isDark(ctx.brand.footerBackground ?? "#F2F2F2") ? "light" : "dark";
+  return SOCIAL_NETWORKS.flatMap((n) => {
+    const href = safeUrl(ctx.brand.social?.[n] ?? "");
+    return href ? [{ network: n, href, icon: `${base}/f/social/${n}-${variant}.png` }] : [];
+  });
+}
+
 export function toMjml(design: Design, subject: string, ctx: BrandContext): string {
   const b = ctx.brand;
   const primary = hex(b.primaryColor, "#6FC724");
@@ -306,12 +341,18 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
   });
 
   const logo = logoUrl(ctx);
+  const headerBg = hex(b.headerBackground, contentBg);
   const head =
     design.header && logo
-      ? `<mj-section background-color="${contentBg}" padding="20px 0 8px"><mj-column><mj-image src="${esc(logo)}" width="${b.logoWidth}px" alt="${esc(ctx.companyName || "Logo")}" href="https://mueller-systems.eu/" padding="0 ${PAD}px" /></mj-column></mj-section>
-    <mj-section background-color="${contentBg}" padding="0"><mj-column><mj-divider border-color="${primary}" border-width="3px" padding="8px ${PAD}px 4px" /></mj-column></mj-section>`
+      ? `<mj-section background-color="${headerBg}" padding="${b.headerDivider ? "20px 0 8px" : "28px 0"}"><mj-column><mj-image src="${esc(logo)}" width="${b.logoWidth}px" alt="${esc(ctx.companyName || "Logo")}" href="https://mueller-systems.eu/" padding="0 ${PAD}px" /></mj-column></mj-section>` +
+        (b.headerDivider ? `\n    <mj-section background-color="${headerBg}" padding="0"><mj-column><mj-divider border-color="${primary}" border-width="3px" padding="8px ${PAD}px 4px" /></mj-column></mj-section>` : "")
       : "";
+  const footerBg = hex(b.footerBackground, hex(b.background, "#F2F2F2"));
+  const footerColor = hex(b.footerTextColor, "#6B6B6B");
   const footer = esc(b.footer.trim()).replace(/\n/g, "<br>");
+  const footerLogo = safeImageUrl(b.footerLogoUrl ?? "");
+  const social = socialLinks(ctx);
+  const fontFaces = fontFaceCss(ctx);
   return `<mjml>
   <mj-head>
     <mj-title>${esc(subject)}</mj-title>
@@ -320,15 +361,18 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
       <mj-all font-family="${esc(font)}" />
       <mj-text font-size="16px" line-height="1.55" color="${textColor}" />
     </mj-attributes>
+    ${fontFaces ? `<mj-style>${fontFaces}</mj-style>` : ""}
     <mj-style>.pv-upper div { text-transform: uppercase; letter-spacing: .02em; } a { color: ${primary}; }</mj-style>
   </mj-head>
   <mj-body background-color="${hex(b.background, "#F2F2F2")}" width="${BODY_WIDTH}px">
     ${head}
     ${parts.filter(Boolean).join("\n    ")}
     <mj-section background-color="${contentBg}" padding="0 0 16px"><mj-column><mj-spacer height="8px" /></mj-column></mj-section>
-    <mj-section padding="16px 0">
+    <mj-section background-color="${footerBg}" padding="20px 0">
       <mj-column>
-        <mj-text font-size="12px" line-height="1.5" color="#6b6b6b" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:#6b6b6b">Vom Newsletter abmelden</a></mj-text>
+        ${footerLogo ? `<mj-image src="${esc(footerLogo)}" width="${b.footerLogoWidth}px" alt="${esc(ctx.companyName || "Logo")}" padding="4px ${PAD}px 12px" />` : ""}
+        ${social.length ? `<mj-social mode="horizontal" align="center" icon-size="32px" padding="4px ${PAD}px 12px">${social.map((x) => `<mj-social-element src="${esc(x.icon)}" href="${esc(x.href)}" alt="${SOCIAL_LABEL[x.network]}" background-color="transparent" padding="4px 8px" />`).join("")}</mj-social>` : ""}
+        <mj-text font-size="12px" line-height="1.5" color="${footerColor}" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:${footerColor}">Vom Newsletter abmelden</a></mj-text>
       </mj-column>
     </mj-section>
   </mj-body>

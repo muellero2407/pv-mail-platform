@@ -5,7 +5,9 @@ import {
   BLOCK_ICON,
   BLOCK_LABEL,
   defaultDesign,
+  fontFaceCss,
   fontStack,
+  socialLinks,
   logoUrl,
   migrateDesign,
   newBlock,
@@ -247,6 +249,8 @@ export function NewsletterEditor({ id }: { id: string }) {
   const sel = design.blocks.find((b) => b.id === selected) ?? null;
   const hints = warnings(design, subject, ctx);
   const logo = logoUrl(ctx);
+  const fontCss = fontFaceCss(ctx);
+  const social = socialLinks(ctx);
   const canvasStyle: CSSProperties = { fontFamily: fontStack(brand.font), color: brand.textColor, background: brand.contentBackground };
 
   return (
@@ -336,9 +340,12 @@ export function NewsletterEditor({ id }: { id: string }) {
           onDrop={(e) => onDropAt(design.blocks.length, e)}
         >
           <div className="nle-canvas" style={canvasStyle}>
+            {fontCss && <style>{fontCss}</style>}
             {design.header && (
-              <div className="nle-header" style={{ borderBottomColor: brand.primaryColor }}>
-                {logo ? <img src={logo} alt="Logo" style={{ width: brand.logoWidth, maxWidth: "100%" }} /> : <span className="hint">Logo</span>}
+              <div style={{ background: brand.headerBackground ?? brand.contentBackground }}>
+                <div className={`nle-header ${brand.headerDivider === false ? "no-divider" : ""}`} style={{ borderBottomColor: brand.primaryColor }}>
+                  {logo ? <img src={logo} alt="Logo" style={{ width: brand.logoWidth, maxWidth: "100%" }} /> : <span className="hint">Logo</span>}
+                </div>
               </div>
             )}
             {design.blocks.length === 0 && (
@@ -411,7 +418,15 @@ export function NewsletterEditor({ id }: { id: string }) {
               </div>
             ))}
             <DropZone active={dragging} last onDrop={(e) => onDropAt(design.blocks.length, e)} />
-            <div className="nle-footer" title="Die Fußzeile kommt aus der Markenvorlage.">
+            <div className="nle-footer" title="Die Fußzeile kommt aus der Markenvorlage." style={{ background: brand.footerBackground ?? "#F8F8F8", color: brand.footerTextColor ?? "#6B6B6B" }}>
+              {brand.footerLogoUrl && <img src={brand.footerLogoUrl} alt="" style={{ width: brand.footerLogoWidth, maxWidth: "100%", display: "block", margin: "0 auto 12px" }} />}
+              {social.length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  {social.map((x) => (
+                    <img key={x.network} src={x.icon} alt={x.network} style={{ width: 32, height: 32, margin: "0 8px" }} />
+                  ))}
+                </div>
+              )}
               {brand.footer.split("\n").map((l, i) => (
                 <div key={i}>{l}</div>
               ))}

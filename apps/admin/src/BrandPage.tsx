@@ -1,11 +1,12 @@
-import type { Brand, FontChoice } from "@pv/shared";
+import { SOCIAL_LABEL, SOCIAL_NETWORKS, type Brand, type FontChoice } from "@pv/shared";
 import { useEffect, useMemo, useState } from "react";
 import { brandApi } from "./newsletter/api";
-import { toMjml, previewPersonalize, newBlockId, type Design } from "./newsletter/design";
+import { toMjml, previewPersonalize, newBlockId, isDark, normalizeLink, type Design } from "./newsletter/design";
 import { errorText, MediaLibrary } from "./newsletter/Editor";
 import { uploadImage } from "./newsletter/images";
 
 const FONT_LABEL: Record<FontChoice, string> = {
+  lato: "Lato (wie bisher in HubSpot; Ersatz: Tahoma)",
   arial: "Arial",
   "arial-narrow": "Arial Narrow (schmal, wie im CI)",
   helvetica: "Helvetica",
@@ -20,9 +21,43 @@ const COLOR_FIELDS: [keyof Brand, string, string][] = [
   ["textColor", "Textfarbe", "Fließtext"],
   ["headingColor", "Überschriften", ""],
   ["buttonTextColor", "Button-Schrift", ""],
-  ["contentBackground", "Inhaltsfläche", "meist Weiß"],
+  ["contentBackground", "Inhaltsfläche", "hinter Text und Bildern"],
   ["background", "Hintergrund", "Fläche rund um den Newsletter"],
+  ["headerBackground", "Kopfbereich", "hinter dem Logo"],
+  ["footerBackground", "Fußzeile", "Hintergrund"],
+  ["footerTextColor", "Fußzeile Schrift", "Anschrift, Abmeldelink"],
 ];
+
+/**
+ * Stil der bisherigen HubSpot-Newsletter (Export „Benziner vs. E-Auto“, Dezember 2026):
+ * dunkelgraue Flächen mit weißer Schrift, grüne Überschriften, runde grüne Buttons,
+ * Hintergrund #ECECEC, Fußzeile #181818 mit Social-Media-Symbolen, Schrift Lato.
+ */
+const HUBSPOT_STYLE: Partial<Brand> = {
+  primaryColor: "#6FC724",
+  textColor: "#FFFFFF",
+  headingColor: "#6FC724",
+  buttonTextColor: "#FFFFFF",
+  contentBackground: "#404040",
+  background: "#ECECEC",
+  headerBackground: "#404040",
+  headerDivider: false,
+  footerBackground: "#181818",
+  footerTextColor: "#FFFFFE",
+  font: "lato",
+  headingFont: "lato",
+  headingUppercase: false,
+  buttonRadius: 24,
+  logoWidth: 230,
+  footer: "Müller systems GmbH · Hoher Markstein 8 · 97631 Bad Königshofen\nTelefon 09761 77996-0 · info@mueller-systems.eu",
+  social: {
+    facebook: "https://www.facebook.com/muellersystems/",
+    youtube: "https://www.youtube.com/@MuellersystemsGmbH",
+    instagram: "https://www.instagram.com/muellersystems/",
+    tiktok: "https://www.tiktok.com/@muellersystems",
+  },
+  palette: ["#6FC724", "#404040", "#181818", "#FFFFFF", "#ECECEC", "#000000"],
+};
 
 const SAMPLE: Design = {
   version: 2,
@@ -53,6 +88,7 @@ export function BrandPage() {
   const [library, setLibrary] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [newColor, setNewColor] = useState("#6FC724");
+  const [footerLibrary, setFooterLibrary] = useState(false);
 
   useEffect(() => {
     brandApi
@@ -116,8 +152,20 @@ export function BrandPage() {
           type="button"
           className="secondary"
           onClick={() => {
-            if (window.confirm("Farben und Schriften auf die Vorgaben des CI-Handbuchs zurücksetzen? Logo und Fußzeile bleiben.")) {
-              setBrand({ ...defaults, logoUrl: brand.logoUrl, logoWidth: brand.logoWidth, footer: brand.footer });
+            if (window.confirm("Aussehen der bisherigen HubSpot-Newsletter übernehmen (dunkle Flächen, grüne Überschriften, Lato, Social-Media-Symbole, Anschrift)? Erst mit „Speichern“ wirksam.")) {
+              setBrand({ ...brand, ...HUBSPOT_STYLE });
+              setDirty(true);
+            }
+          }}
+        >
+          Stil wie HubSpot-Newsletter
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            if (window.confirm("Farben und Schriften auf die Vorgaben des CI-Handbuchs zurücksetzen? Logos, Fußzeile und Social-Media-Links bleiben.")) {
+              setBrand({ ...defaults, logoUrl: brand.logoUrl, logoWidth: brand.logoWidth, footer: brand.footer, footerLogoUrl: brand.footerLogoUrl, footerLogoWidth: brand.footerLogoWidth, social: brand.social });
               setDirty(true);
             }
           }}
@@ -129,13 +177,13 @@ export function BrandPage() {
         </button>
       </div>
       {msg && <p className={`msg ${msg.kind}`}>{msg.text}</p>}
-      <p className="hint">Diese Einstellungen gelten für jeden Newsletter. Vorgaben aus dem CI-Handbuch: Energiegrün #6FC724, Dunkelgrau #404040, Überschriften fett, schmal und in Großbuchstaben.</p>
+      <p className="hint">Diese Einstellungen gelten für jeden Newsletter. Vorgaben aus dem CI-Handbuch: Energiegrün #6FC724, Dunkelgrau #404040, Überschriften fett, schmal und in Großbuchstaben. „Stil wie HubSpot-Newsletter“ übernimmt das Aussehen der bisherigen Newsletter.</p>
 
       <div className="brand-grid">
         <div>
           <section className="card">
             <h2>Logo</h2>
-            <div className="brand-logo">
+            <div className="brand-logo" style={{ background: brand.headerBackground }}>
               <img src={brand.logoUrl ?? builtinLogo ?? ""} alt="Logo" style={{ width: Math.min(brand.logoWidth, 320) }} />
             </div>
             <div className="row wrap">
@@ -173,6 +221,13 @@ export function BrandPage() {
               <div className="sfield-label">Breite im Newsletter: {brand.logoWidth} px</div>
               <input type="range" min={100} max={400} step={10} value={brand.logoWidth} onChange={(e) => set("logoWidth", Number(e.target.value))} />
             </div>
+            <label className="check-inline">
+              <input type="checkbox" checked={brand.headerDivider} onChange={(e) => set("headerDivider", e.target.checked)} />
+              Linie in der Hauptfarbe unter dem Logo
+            </label>
+            {!brand.logoUrl && isDark(brand.headerBackground) && (
+              <p className="msg warn small">Der Kopfbereich ist dunkel – das Standard-Logo hat dunkle Schrift. Bitte das helle (negative) Logo hochladen.</p>
+            )}
           </section>
 
           <section className="card">
@@ -238,9 +293,9 @@ export function BrandPage() {
             </label>
             <div className="sfield">
               <div className="sfield-label">Button-Ecken: {brand.buttonRadius} px</div>
-              <input type="range" min={0} max={24} value={brand.buttonRadius} onChange={(e) => set("buttonRadius", Number(e.target.value))} />
+              <input type="range" min={0} max={30} value={brand.buttonRadius} onChange={(e) => set("buttonRadius", Number(e.target.value))} />
             </div>
-            <p className="hint">E-Mail-Programme kennen nur Standardschriften. Arial Narrow kommt der schmalen CI-Schrift am nächsten; wo sie fehlt, wird Arial verwendet.</p>
+            <p className="hint">Viele E-Mail-Programme kennen nur Standardschriften. Lato wird von unserem Server mitgeliefert (Apple Mail, iPhone, Thunderbird zeigen sie; Gmail und Outlook nehmen Tahoma). Arial Narrow kommt der schmalen CI-Schrift am nächsten.</p>
           </section>
 
           <section className="card">
@@ -248,6 +303,74 @@ export function BrandPage() {
             <p className="hint">Pflichtangaben: Firmenname und vollständige Anschrift. Der Abmeldelink wird immer automatisch darunter gesetzt.</p>
             <textarea rows={4} value={brand.footer} onChange={(e) => set("footer", e.target.value)} className="nl-text" maxLength={1000} />
             {brand.footer.includes("[") && <p className="msg warn small">Bitte „[Anschrift ergänzen]“ durch eure Anschrift ersetzen.</p>}
+
+            <div className="sfield" style={{ marginTop: 14 }}>
+              <div className="sfield-label">Zeichen über der Fußzeile (optional)</div>
+              {brand.footerLogoUrl && (
+                <div className="brand-logo" style={{ background: brand.footerBackground }}>
+                  <img src={brand.footerLogoUrl} alt="" style={{ width: brand.footerLogoWidth }} />
+                </div>
+              )}
+              <div className="row wrap">
+                <label className="button secondary-link" style={{ cursor: uploading ? "wait" : "pointer" }}>
+                  {uploading ? "Lade hoch …" : "Bild hochladen"}
+                  <input
+                    type="file"
+                    hidden
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    disabled={uploading}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      setUploading(true);
+                      try {
+                        const { url } = await uploadImage(f, "logo");
+                        set("footerLogoUrl", url);
+                      } catch (err) {
+                        setMsg({ kind: "error", text: errorText(err) });
+                      } finally {
+                        setUploading(false);
+                      }
+                    }}
+                  />
+                </label>
+                <button type="button" className="secondary" onClick={() => setFooterLibrary(true)}>Aus Mediathek</button>
+                {brand.footerLogoUrl && (
+                  <button type="button" className="secondary" onClick={() => set("footerLogoUrl", null)}>Entfernen</button>
+                )}
+              </div>
+              {brand.footerLogoUrl && (
+                <>
+                  <div className="sfield-label" style={{ marginTop: 8 }}>Breite: {brand.footerLogoWidth} px</div>
+                  <input type="range" min={40} max={300} step={10} value={brand.footerLogoWidth} onChange={(e) => set("footerLogoWidth", Number(e.target.value))} />
+                </>
+              )}
+            </div>
+
+            <div className="sfield" style={{ marginTop: 14 }}>
+              <div className="sfield-label">Social Media</div>
+              <div className="hint">Symbole erscheinen in der Fußzeile. Leer lassen = nicht anzeigen. Die Symbole kommen von unserem Server, nicht von den Netzwerken.</div>
+              {SOCIAL_NETWORKS.map((n) => (
+                <div key={n} className="row" style={{ marginTop: 6 }}>
+                  <span style={{ width: 90 }} className="small">{SOCIAL_LABEL[n]}</span>
+                  <input
+                    type="url"
+                    placeholder="https://…"
+                    value={brand.social[n] ?? ""}
+                    onChange={(e) => set("social", { ...brand.social, [n]: e.target.value })}
+                    onBlur={(e) => {
+                      const v = normalizeLink(e.target.value);
+                      const next = { ...brand.social };
+                      if (v.startsWith("https://")) next[n] = v;
+                      else delete next[n];
+                      set("social", next);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </div>
+              ))}
+            </div>
           </section>
         </div>
 
@@ -257,6 +380,15 @@ export function BrandPage() {
         </div>
       </div>
 
+      {footerLibrary && (
+        <MediaLibrary
+          onClose={() => setFooterLibrary(false)}
+          onPick={(url) => {
+            set("footerLogoUrl", url);
+            setFooterLibrary(false);
+          }}
+        />
+      )}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(false)}

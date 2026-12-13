@@ -164,3 +164,18 @@ describe("Logo", () => {
     expect([...bytes.slice(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG");
   });
 });
+
+describe("Social-Symbole und Schrift", () => {
+  it("liefert Symbole und Lato aus, unbekannte Namen → 404", async () => {
+    const icon = await createApp().request("/f/social/facebook-light.png", {}, env);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toBe("image/png");
+    const font = await createApp().request("/f/fonts/lato-700.woff2", {}, env);
+    expect(font.status).toBe(200);
+    expect(font.headers.get("content-type")).toBe("font/woff2");
+    const bytes = new Uint8Array(await font.arrayBuffer());
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("wOF2");
+    expect((await createApp().request("/f/social/myspace-light.png", {}, env)).status).toBe(404);
+    expect((await createApp().request("/f/fonts/lato-300.woff2", {}, env)).status).toBe(404);
+  });
+});
