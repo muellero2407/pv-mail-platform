@@ -245,6 +245,14 @@ describe("Öffnungs- und Klickmessung", () => {
     expect(st.timeline.clicks[1]! + st.timeline.clicks[0]!).toBe(2);
     expect(st.impact).toEqual({ leads: 1, projects: 1, orders: 1, orderAmount: 24999.5 });
 
+    const ppl = (await (await call(`/campaigns/${camp.id}/people?filter=clicked`)).json()) as { items: { email: string; first_name: string; links: number[] }[] };
+    expect(ppl.items).toHaveLength(1);
+    expect(ppl.items[0]).toMatchObject({ email: `${cid}@gmail.com`, first_name: "X" });
+    expect(ppl.items[0]!.links.sort()).toEqual([0, 1]);
+    expect(((await (await call(`/campaigns/${camp.id}/people?filter=link:1`)).json()) as { items: unknown[] }).items).toHaveLength(1);
+    expect(((await (await call(`/campaigns/${camp.id}/people?filter=link:7`)).json()) as { items: unknown[] }).items).toHaveLength(0);
+    expect((await call(`/campaigns/${camp.id}/people?filter=x'`)).status).toBe(400);
+
     const ins = (await (await call(`/campaigns/insights`)).json()) as { campaigns: { id: string; impact: { leads: number } }[]; heat: { clicks: number[][] } };
     expect(ins.campaigns.find((x) => x.id === camp.id)?.impact.leads).toBe(1);
     expect(ins.heat.clicks.flat().reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(2);

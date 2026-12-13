@@ -64,6 +64,24 @@ export interface CampaignStats {
   impact?: CampaignImpact;
 }
 
+export interface PersonRow {
+  message_id: string;
+  contact_id: string | null;
+  email: string;
+  status: string;
+  sent_at: string | null;
+  opened_at: string | null;
+  clicked_at: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  phone: string | null;
+  postal_code: string | null;
+  city: string | null;
+  contact_status: string | null;
+  links: number[];
+}
+
 export interface Breakdown {
   key: string;
   opens: number;
@@ -115,6 +133,7 @@ export const newsletterApi = {
     request<{ ok: true; updated_at: string }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   duplicate: (id: string) => request<{ id: string }>(`${base}/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: "{}" }),
   remove: (id: string) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  people: (id: string, filter: string) => request<{ truncated: boolean; items: PersonRow[] }>(`${base}/${encodeURIComponent(id)}/people?filter=${encodeURIComponent(filter)}`),
   insights: () => request<Insights>(`${base}/insights`),
   attribution: () => request<{ settings: AttributionSettings; statuses: { id: string; name: string }[] }>(`${base}/attribution`),
   saveAttribution: (s: AttributionSettings) => request<{ settings: AttributionSettings }>(`${base}/attribution`, { method: "PUT", body: JSON.stringify(s) }),

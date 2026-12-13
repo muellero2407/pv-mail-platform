@@ -456,6 +456,56 @@ export function campaignRoutes(deps: AppDeps) {
     return c.json({ stats: await campaignStats(c.env.DB, found.campaign.id) });
   });
 
+  /** Wer steckt hinter einer Kennzahl? filter = reached | opened | clicked | unsubscribed | bounced | link:<Nr>. Höchstens 2.000 Einträge. */
+  app.get("/:id/people", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const id = found.campaign.id;
+    const filter = c.req.query("filter") ?? "reached";
+    const HUMAN = "coalesce(json_extract(e.data, '$.auto'), 0) = 0";
+    let where: string;
+    const params: unknown[] = [id];
+    if (filter === "reached") where = "m.status IN ('sent','delivered','complained')";
+    else if (filter === "opened") where = "m.opened_at IS NOT NULL";
+    else if (filter === "clicked") where = "m.clicked_at IS NOT NULL";
+    else if (filter === "bounced") where = "m.status IN ('bounced','complained')";
+    else if (filter === "unsubscribed") where = "EXISTS (SELECT 1 FROM events e WHERE e.campaign_id = m.campaign_id AND e.type = 'email.unsubscribed' AND (e.message_id = m.id OR (e.message_id IS NULL AND e.contact_id = m.contact_id)))";
+    else if (/^link:\d{1,4}$/.test(filter)) {
+      where = `EXISTS (SELECT 1 FROM events e WHERE e.message_id = m.id AND e.type = 'email.click' AND json_extract(e.data, '$.link') = ? AND ${HUMAN})`;
+      params.push(Number(filter.slice(5)));
+    } else return c.json({ error: "invalid_filter" }, 400);
+    const LIMIT = 2000;
+    const [rows, links] = await db.batch([
+      db
+        .prepare(
+          `SELECT m.id AS message_id, m.contact_id, m.address AS email, m.status, m.sent_at, m.opened_at, m.clicked_at,
+                  c.first_name, c.last_name, c.company, c.phone, c.postal_code, c.city, c.status AS contact_status
+           FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id
+           WHERE m.campaign_id = ? AND m.kind <> 'test' AND ${where}
+           ORDER BY coalesce(m.clicked_at, m.opened_at, m.sent_at) DESC LIMIT ${LIMIT + 1}`,
+        )
+        .bind(...params),
+      db
+        .prepare(
+          `SELECT e.message_id, json_extract(e.data, '$.link') AS link, COUNT(*) AS n FROM events e
+           WHERE e.campaign_id = ? AND e.type = 'email.click' AND ${HUMAN} GROUP BY e.message_id, link`,
+        )
+        .bind(id),
+    ]);
+    const byMessage = new Map<string, number[]>();
+    for (const l of links!.results as { message_id: string; link: number }[]) {
+      const arr = byMessage.get(l.message_id) ?? [];
+      arr.push(Number(l.link));
+      byMessage.set(l.message_id, arr);
+    }
+    const all = rows!.results as { message_id: string }[];
+    return c.json({
+      truncated: all.length > LIMIT,
+      items: all.slice(0, LIMIT).map((r) => ({ ...r, links: byMessage.get(r.message_id) ?? [] })),
+    });
+  });
+
   app.get("/:id/progress", async (c) => {
     const found = await load(c.env.DB, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { newsletterApi, type Breakdown, type CampaignImpact, type CampaignStats } from "./api";
+import { ContactModal } from "../ContactsPage";
+import { newsletterApi, type Breakdown, type CampaignImpact, type CampaignStats, type PersonRow } from "./api";
 import { fmtBerlin } from "./Sending";
 
 export const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 1000) / 10} %`.replace(".", ",") : "–");
@@ -36,6 +37,7 @@ export function CampaignStatsPanel({ campaignId }: { campaignId: string }) {
   }, [load]);
 
   const [showMap, setShowMap] = useState(false);
+  const [people, setPeople] = useState<{ filter: string; title: string } | null>(null);
   if (!s) return <p className="hint">{error ?? "Statistik wird geladen …"}</p>;
   if (s.tracked === false)
     return (
@@ -60,13 +62,27 @@ export function CampaignStatsPanel({ campaignId }: { campaignId: string }) {
         </button>
       </div>
       <div className="stat-grid">
-        <Stat label="Erreicht" value={s.reached} />
-        <Stat label="Geöffnet" value={s.opened} sub={pct(s.opened, s.reached)} />
-        <Stat label="Geklickt" value={s.clicked} sub={pct(s.clicked, s.reached)} />
+        <Stat label="Erreicht" value={s.reached} onClick={s.reached ? () => setPeople({ filter: "reached", title: "Erreicht" }) : undefined} />
+        <Stat label="Geöffnet" value={s.opened} sub={pct(s.opened, s.reached)} onClick={s.opened ? () => setPeople({ filter: "opened", title: "Geöffnet" }) : undefined} />
+        <Stat label="Geklickt" value={s.clicked} sub={pct(s.clicked, s.reached)} onClick={s.clicked ? () => setPeople({ filter: "clicked", title: "Geklickt" }) : undefined} />
         <Stat label="Klickrate der Öffner" value={pct(s.clicked, s.opened)} />
-        <Stat label="Abgemeldet" value={s.unsubscribed} sub={pct(s.unsubscribed, s.reached)} warn={s.unsubscribed > 0} />
-        <Stat label="Unzustellbar" value={s.bounced + s.complained} sub={s.complained ? `${s.complained} Beschwerde(n)` : undefined} warn={s.bounced + s.complained > 0} />
+        <Stat
+          label="Abgemeldet"
+          value={s.unsubscribed}
+          sub={pct(s.unsubscribed, s.reached)}
+          warn={s.unsubscribed > 0}
+          onClick={s.unsubscribed ? () => setPeople({ filter: "unsubscribed", title: "Abgemeldet" }) : undefined}
+        />
+        <Stat
+          label="Unzustellbar"
+          value={s.bounced + s.complained}
+          sub={s.complained ? `${s.complained} Beschwerde(n)` : undefined}
+          warn={s.bounced + s.complained > 0}
+          onClick={s.bounced + s.complained ? () => setPeople({ filter: "bounced", title: "Unzustellbar / Beschwerde" }) : undefined}
+        />
       </div>
+      {s.reached > 0 && <p className="hint" style={{ marginTop: 0 }}>Zahl anklicken → Liste der Personen.</p>}
+      {people && <PeopleModal campaignId={campaignId} filter={people.filter} title={people.title} links={s.links} onClose={() => setPeople(null)} />}
       {(s.autoOpenedOnly > 0 || s.scannerOnly > 0) && (
         <p className="hint">
           Herausgerechnet:{" "}
@@ -134,7 +150,13 @@ export function CampaignStatsPanel({ campaignId }: { campaignId: string }) {
                 <span className="link-stats-label" title={l.url}>
                   {l.label || shortUrl(l.url)}
                 </span>
-                <strong>{l.uniqueClicks}</strong>
+                {l.uniqueClicks > 0 ? (
+                  <button type="button" className="linklike" title="Wer hat diesen Link geklickt?" onClick={() => setPeople({ filter: `link:${l.idx}`, title: `Link: ${l.label || shortUrl(l.url)}` })}>
+                    <strong>{l.uniqueClicks}</strong>
+                  </button>
+                ) : (
+                  <strong>0</strong>
+                )}
               </div>
               <div className="link-stats-bar">
                 <div style={{ width: `${(l.uniqueClicks / maxClicks) * 100}%` }} />
@@ -168,12 +190,126 @@ export function CampaignStatsPanel({ campaignId }: { campaignId: string }) {
   );
 }
 
-function Stat({ label, value, sub, warn }: { label: string; value: number | string; sub?: string; warn?: boolean }) {
-  return (
-    <div className={`stat${warn ? " warn" : ""}`}>
+function Stat({ label, value, sub, warn, onClick }: { label: string; value: number | string; sub?: string; warn?: boolean; onClick?: () => void }) {
+  const inner = (
+    <>
       <div className="stat-value">{typeof value === "number" ? value.toLocaleString("de-DE") : value}</div>
       <div className="stat-label">{label}</div>
       {sub && <div className="stat-sub">{sub}</div>}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className={`stat stat-click${warn ? " warn" : ""}`} onClick={onClick} title="Personen anzeigen">
+      {inner}
+    </button>
+  ) : (
+    <div className={`stat${warn ? " warn" : ""}`}>{inner}</div>
+  );
+}
+
+const dt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+
+/** Liste der Personen hinter einer Kennzahl, mit Suche und CSV-Export. */
+function PeopleModal({ campaignId, filter, title, links, onClose }: { campaignId: string; filter: string; title: string; links: CampaignStats["links"]; onClose: () => void }) {
+  const [rows, setRows] = useState<PersonRow[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [contact, setContact] = useState<string | null>(null);
+  useEffect(() => {
+    newsletterApi
+      .people(campaignId, filter)
+      .then((r) => {
+        setRows(r.items);
+        setTruncated(r.truncated);
+      })
+      .catch(() => setError("Liste konnte nicht geladen werden."));
+  }, [campaignId, filter]);
+  const linkName = (idx: number) => {
+    const l = links.find((x) => x.idx === idx);
+    return l ? l.label || shortUrl(l.url) : `Link ${idx + 1}`;
+  };
+  const name = (r: PersonRow) => [r.first_name, r.last_name].filter(Boolean).join(" ");
+  const needle = q.trim().toLowerCase();
+  const shown = (rows ?? []).filter(
+    (r) => !needle || [name(r), r.email, r.company, r.city, r.postal_code].some((x) => (x ?? "").toLowerCase().includes(needle)),
+  );
+
+  function exportCsv() {
+    const head = ["Vorname", "Nachname", "Firma", "E-Mail", "Telefon", "PLZ", "Ort", "Geöffnet", "Geklickt", "Geklickte Links"];
+    const esc = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lines = shown.map((r) =>
+      [r.first_name, r.last_name, r.company, r.email, r.phone, r.postal_code, r.city, dt(r.opened_at), dt(r.clicked_at), r.links.map(linkName).join(", ")]
+        .map((v) => esc(v ?? ""))
+        .join(";"),
+    );
+    const blob = new Blob(["\ufeff" + [head.join(";"), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${title.replace(/[^\wäöüÄÖÜß-]+/g, "_").slice(0, 40)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box wide" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ alignItems: "center" }}>
+          <h3 style={{ flex: 1, margin: 0 }}>
+            {title} {rows && <span className="muted">({shown.length.toLocaleString("de-DE")})</span>}
+          </h3>
+          <input type="search" placeholder="Suchen …" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 220 }} />
+          <button type="button" className="secondary" onClick={exportCsv} disabled={!shown.length}>
+            Als CSV
+          </button>
+          <button type="button" className="secondary" onClick={onClose}>
+            Schließen
+          </button>
+        </div>
+        {error && <p className="msg error">{error}</p>}
+        {!rows && !error && <p>Lade …</p>}
+        {rows && (
+          <div className="table-wrap" style={{ marginTop: 10 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>E-Mail</th>
+                  <th>Ort</th>
+                  <th>Geöffnet</th>
+                  <th>Geklickt</th>
+                  <th>Geklickte Links</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr key={r.message_id}>
+                    <td>
+                      {r.contact_id ? (
+                        <button type="button" className="linklike" onClick={() => setContact(r.contact_id)}>
+                          {name(r) || r.company || "(ohne Namen)"}
+                        </button>
+                      ) : (
+                        <span className="muted">gelöscht</span>
+                      )}
+                      {name(r) && r.company && <div className="small muted">{r.company}</div>}
+                    </td>
+                    <td className="small">{r.email}</td>
+                    <td className="small">{[r.postal_code, r.city].filter(Boolean).join(" ")}</td>
+                    <td className="small nowrap">{dt(r.opened_at) || "–"}</td>
+                    <td className="small nowrap">{dt(r.clicked_at) || "–"}</td>
+                    <td className="small">{r.links.map(linkName).join(", ") || "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {truncated && <p className="hint">Es werden die ersten 2.000 angezeigt.</p>}
+        <p className="hint">Nur echte Öffnungen und Klicks (ohne Apple-Vorabladen und Virenscanner). Name anklicken → Kontaktdetails.</p>
+      </div>
+      {contact && <ContactModal id={contact} onClose={() => setContact(null)} />}
     </div>
   );
 }

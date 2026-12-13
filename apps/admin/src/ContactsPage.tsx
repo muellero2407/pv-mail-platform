@@ -68,7 +68,7 @@ export function ContactsPage({ tab }: { tab: ContactsTab }) {
   );
 }
 
-function ContactModal({ id, onClose }: { id: string; onClose: () => void }) {
+export function ContactModal({ id, onClose }: { id: string; onClose: () => void }) {
   const [data, setData] = useState<ContactDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
