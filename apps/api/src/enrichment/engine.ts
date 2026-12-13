@@ -29,6 +29,7 @@ import { normalizePhone } from "../leads/landingpage.js";
 import { loadAttributionSettings } from "../tracking/attribution.js";
 import { loadInterests } from "../tracking/interests.js";
 import { interestTagName } from "../tracking/links.js";
+import { runRoutingStep, type FetchLike } from "./routing.js";
 
 const CURSOR_KEY = "enrichment_cursor";
 const SETTLE_MS = 5_000;
@@ -209,11 +210,20 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
         .all<PostalCode>();
       for (const g of r.results) geo.set(g.plz, g);
     }
+    const routes = new Map<string, { drive_km: number | null; drive_min: number | null }>();
+    if (plzs.length && origin) {
+      const r = await db
+        .prepare(`SELECT plz, drive_km, drive_min FROM postal_routes WHERE origin_plz = ? AND plz IN (${plzs.map(() => "?").join(", ")})`)
+        .bind(origin.plz, ...plzs)
+        .all<{ plz: string; drive_km: number | null; drive_min: number | null }>();
+      for (const x of r.results) routes.set(x.plz, x);
+    }
 
     const stmts: D1PreparedStatement[] = [];
     for (const c of contacts!.results as ContactRow[]) {
       const g = geo.get(germanPostalCode(c.postal_code, c.country) ?? "");
       const km = g && origin ? Math.round(distanceKm(origin.lat, origin.lon, g.lat, g.lon) * 10) / 10 : null;
+      const route = g ? routes.get(g.plz) : undefined;
       const ls = leadsBy.get(c.id) ?? [];
       const d = dealsBy.get(c.id);
       const stage = lifecycleStage({ status: c.status, hasLead: ls.length > 0, hasDeal: !!d?.n, hasOrder: !!d?.orders });
@@ -263,9 +273,9 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
         db
           .prepare(
             `UPDATE contacts SET lifecycle_stage = ?, first_channel = ?, first_seen_at = ?, last_activity_at = ?, email_type = ?, phone_type = ?,
-               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ? WHERE id = ?`,
+               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ?, drive_km = ?, drive_min = ? WHERE id = ?`,
           )
-          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, c.id),
+          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, route?.drive_km ?? null, route?.drive_min ?? null, c.id),
       );
     }
     if (stmts.length) await db.batch(stmts);
@@ -346,12 +356,17 @@ export function markDealContactsStale(db: D1Database): D1PreparedStatement {
   return db.prepare(`UPDATE contacts SET enriched_at = NULL WHERE id IN (SELECT contact_id FROM crm_deals WHERE contact_id IS NOT NULL)`);
 }
 
-export async function runEnrichmentTick(env: Env, now = new Date()): Promise<{ touched: number; enriched: number }> {
-  if (env.WORKER_ROLE === "public") return { touched: 0, enriched: 0 };
+export async function runEnrichmentTick(env: Env, now = new Date(), fetchFn?: FetchLike): Promise<{ touched: number; enriched: number; routed: number }> {
+  if (env.WORKER_ROLE === "public") return { touched: 0, enriched: 0, routed: 0 };
   const db = env.DB;
+  // Fahrstrecken für neue PLZ zuerst (markiert betroffene Kontakte zur Neuberechnung). Fehler bremsen die Anreicherung nicht.
+  const routed = await runRoutingStep(env, await loadOrigin(db), now, fetchFn).catch((e: unknown) => {
+    console.error("Fahrstrecken:", e instanceof Error ? e.message : String(e));
+    return 0;
+  });
   const touched = await intakeEnrichmentEvents(db, now);
   let enriched = await enrichContacts(db, [...touched], now);
   const stale = (await staleContacts(db, RECOMPUTE_LIMIT)).filter((id) => !touched.has(id));
   enriched += await enrichContacts(db, stale, now);
-  return { touched: touched.size, enriched };
+  return { touched: touched.size, enriched, routed };
 }

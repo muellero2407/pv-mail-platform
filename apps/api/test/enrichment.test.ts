@@ -120,3 +120,58 @@ describe("Anreicherung: Umkreis", () => {
     expect(notIn25 - in25).toBeGreaterThanOrEqual(2); // Schweinfurt und Wien liegen außerhalb von 25 km
   });
 });
+
+describe("Anreicherung: Fahrstrecke (OpenRouteService)", () => {
+  it("fragt fehlende PLZ einmal ab, speichert Fahrzeit und pausiert bei Fehlern", async () => {
+    const { runEnrichmentTick: tick } = await import("../src/enrichment/engine.js");
+    const u = crypto.randomUUID().slice(0, 8);
+    const iso = new Date().toISOString();
+    const id = `drive-${u}`;
+    await env.DB.prepare(`INSERT INTO contacts (id, email, postal_code, status, created_at, updated_at) VALUES (?, ?, '97616', 'subscribed', ?, ?)`).bind(id, `${id}@example.test`, iso, iso).run();
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'geo_routing'`).run();
+
+    const calls: { url: string; init?: RequestInit }[] = [];
+    let fail = false;
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (fail) return new Response(JSON.stringify({ error: { message: "Quota exceeded" } }), { status: 429 });
+      const body = JSON.parse(String(init!.body)) as { locations: number[][]; destinations: number[] };
+      return new Response(JSON.stringify({ durations: [body.destinations.map((d) => (d === 1 ? 1500 : 3000))], distances: [body.destinations.map(() => 23.44)] }), { status: 200 });
+    };
+
+    // Ohne Schlüssel: keine Anfrage.
+    await tick(env as Env, new Date(), fetchFn);
+    expect(calls.length).toBe(0);
+
+    const e = { ...env, ORS_API_KEY: "test-key" } as Env;
+    const r = await tick(e, new Date(), fetchFn);
+    expect(r.routed).toBeGreaterThanOrEqual(1);
+    expect(calls[0]!.url).toBe("https://api.heigit.org/openrouteservice/v2/matrix/driving-car/json");
+    expect((calls[0]!.init!.headers as Record<string, string>).Authorization).toBe("test-key");
+    const sent = JSON.parse(String(calls[0]!.init!.body)) as Record<string, unknown>;
+    expect(sent).toMatchObject({ sources: [0], metrics: ["distance", "duration"], units: "km" });
+    expect(JSON.stringify(sent)).not.toContain("@"); // keine Kontaktdaten
+    const route = await env.DB.prepare(`SELECT drive_km, drive_min FROM postal_routes WHERE origin_plz = '97631' AND plz = '97616'`).first<{ drive_km: number; drive_min: number }>();
+    expect(route!.drive_km).toBe(23.4);
+    expect([25, 50]).toContain(route!.drive_min);
+    for (let i = 0; i < 40; i++) {
+      await tick(e, new Date(), fetchFn);
+      const c = await env.DB.prepare(`SELECT drive_min FROM contacts WHERE id = ?`).bind(id).first<{ drive_min: number | null }>();
+      if (c?.drive_min != null) break;
+    }
+    const c = await env.DB.prepare(`SELECT drive_km, drive_min FROM contacts WHERE id = ?`).bind(id).first<{ drive_km: number; drive_min: number }>();
+    expect(c!.drive_km).toBe(23.4);
+    expect(await countRecipients(env.DB, { version: 1, match: "all", rules: [{ field: "drive_time", op: "any", values: ["60"] }, { field: "postal_code", op: "any", values: ["97616"] }] })).toBeGreaterThanOrEqual(1);
+
+    // Neue PLZ + Fehler → Pause, Fehlermeldung gespeichert, keine weitere Anfrage während der Pause.
+    await env.DB.prepare(`INSERT INTO contacts (id, email, postal_code, status, created_at, updated_at) VALUES (?, ?, '97618', 'none', ?, ?)`).bind(`d2-${u}`, `d2-${u}@example.test`, iso, iso).run();
+    fail = true;
+    const before = calls.length;
+    await tick(e, new Date(), fetchFn);
+    expect(calls.length).toBe(before + 1);
+    await tick(e, new Date(), fetchFn);
+    expect(calls.length).toBe(before + 1);
+    const st = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'geo_routing'`).first<{ value: string }>();
+    expect(JSON.parse(st!.value)).toMatchObject({ lastError: expect.stringContaining("Kontingent") });
+  });
+});

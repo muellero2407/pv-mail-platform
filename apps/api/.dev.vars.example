@@ -20,3 +20,5 @@ META_PAGE_ACCESS_TOKEN=
 # Werbe-Cockpit (nur Admin-Worker): Meta-Systemnutzer-Token mit ads_read, Google-Dienstkonto-Schlüssel (JSON in einer Zeile)
 META_ADS_ACCESS_TOKEN=
 GOOGLE_ADS_SERVICE_ACCOUNT=
+# Fahrstrecke (nur Admin-Worker): OpenRouteService-API-Schlüssel (HeiGIT)
+ORS_API_KEY=

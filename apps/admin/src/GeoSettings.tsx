@@ -3,9 +3,10 @@ import { request } from "./api";
 
 interface GeoData {
   origin: { plz: string; place: string; district: string; state: string } | null;
-  rings: { km25: number; km50: number; km100: number; known: number; unknown: number; subscribed50: number };
-  districts: { name: string; state: string; n: number; subscribed: number; km: number | null }[];
+  rings: { km25: number; km50: number; km100: number; known: number; unknown: number; subscribed50: number; min30?: number; min60?: number; routed?: number };
+  districts: { name: string; state: string; n: number; subscribed: number; km: number | null; min?: number | null }[];
   pending: number;
+  routing?: { configured: boolean; pendingPlz: number; lastError?: string | null; lastSuccessAt?: string; pausedUntil?: string };
   attribution: string;
 }
 
@@ -83,6 +84,53 @@ export function GeoSettings() {
       </section>
 
       <section className="card">
+        <h2>Fahrstrecke und Fahrzeit</h2>
+        {!data.routing?.configured ? (
+          <>
+            <p className="muted">
+              Noch nicht eingerichtet. Mit einem kostenlosen Schlüssel von OpenRouteService (HeiGIT, Universität Heidelberg) berechnet das Cockpit
+              zusätzlich die Fahrstrecke und Fahrzeit mit dem Auto – einmal je Postleitzahl. Übertragen werden nur die Koordinaten der PLZ-Mittelpunkte,
+              keine Kontaktdaten.
+            </p>
+            <ol className="small">
+              <li>
+                Auf <strong>openrouteservice.org/sign-up</strong> ein kostenloses Konto anlegen (E-Mail bestätigen).
+              </li>
+              <li>Im Konto (Dashboard) einen API-Schlüssel („Token“) erzeugen und kopieren.</li>
+              <li>
+                Cloudflare-Dashboard → Workers &amp; Pages → <strong>pv-mail-platform</strong> → Einstellungen → Variablen und Geheimnisse → Hinzufügen: Typ
+                „Geheimnis“, Name <code>ORS_API_KEY</code>, Wert = Schlüssel → Bereitstellen.
+              </li>
+              <li>Fertig – die Fahrzeiten erscheinen innerhalb weniger Minuten (nur beim Admin-Worker eintragen, nicht beim Public-Worker).</li>
+            </ol>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Eingerichtet.{" "}
+              {data.routing.pendingPlz > 0 ? `${num.format(data.routing.pendingPlz)} Postleitzahl(en) werden noch berechnet …` : "Alle Postleitzahlen der Kontakte sind berechnet."}
+              {data.routing.lastSuccessAt && ` Zuletzt abgefragt: ${new Date(data.routing.lastSuccessAt).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}.`}
+            </p>
+            {data.routing.lastError && <p className="msg error small">{data.routing.lastError}</p>}
+            <div className="kpis">
+              <div className="kpi">
+                <div className="kpi-value">{num.format(r.min30 ?? 0)}</div>
+                <div className="kpi-label">bis 30 Min. Fahrzeit</div>
+              </div>
+              <div className="kpi">
+                <div className="kpi-value">{num.format(r.min60 ?? 0)}</div>
+                <div className="kpi-label">bis 60 Min. Fahrzeit</div>
+              </div>
+              <div className="kpi">
+                <div className="kpi-value">{num.format(r.routed ?? 0)}</div>
+                <div className="kpi-label">mit Fahrzeit</div>
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="card">
         <h2>Kontakte im Umkreis</h2>
         <div className="kpis">
           <div className="kpi">
@@ -113,6 +161,7 @@ export function GeoSettings() {
                 <th>Kontakte</th>
                 <th>Abonnenten</th>
                 <th>Ø Entfernung</th>
+                {data.routing?.configured && <th>Ø Fahrzeit</th>}
               </tr>
             </thead>
             <tbody>
@@ -123,12 +172,13 @@ export function GeoSettings() {
                   <td>{num.format(d.n)}</td>
                   <td>{num.format(d.subscribed)}</td>
                   <td>{d.km !== null ? `${num.format(d.km)} km` : "–"}</td>
+                  {data.routing?.configured && <td>{d.min != null ? `${num.format(d.min)} Min.` : "–"}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        <p className="hint">Entfernung = Luftlinie zwischen den Mittelpunkten der PLZ-Gebiete (Richtwert, keine Fahrstrecke).</p>
+        <p className="hint">Entfernung = Luftlinie zwischen den Mittelpunkten der PLZ-Gebiete. Fahrzeit = Auto ohne Verkehr, ebenfalls zwischen den PLZ-Mittelpunkten (Richtwerte).</p>
       </section>
       <p className="small muted">{data.attribution}</p>
     </>

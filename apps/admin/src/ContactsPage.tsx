@@ -162,7 +162,13 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
                     <dt>Region</dt>
                     <dd>
                       {c.geo_district ? `${c.geo_district}, ${c.geo_state ?? ""}` : "–"}
-                      {c.distance_km != null && <span className="small muted"> · ca. {Math.round(c.distance_km)} km entfernt</span>}
+                      {c.distance_km != null && <span className="small muted"> · ca. {Math.round(c.distance_km)} km Luftlinie</span>}
+                      {c.drive_min != null && (
+                        <span className="small muted">
+                          {" "}
+                          · {c.drive_km != null ? `${Math.round(c.drive_km)} km / ` : ""}ca. {Math.round(c.drive_min)} Min. Fahrt
+                        </span>
+                      )}
                     </dd>
                   </dl>
                   <dl>

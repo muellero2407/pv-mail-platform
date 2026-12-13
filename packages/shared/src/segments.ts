@@ -22,6 +22,7 @@ export type SegmentField =
   | "email_type"
   | "phone_type"
   | "distance"
+  | "drive_time"
   | "district";
 
 /** any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder. */
@@ -59,12 +60,16 @@ export const SEGMENT_FIELDS: Record<SegmentField, { label: string; kind: FieldKi
   active_within: { label: "Aktiv in den letzten", kind: "options", hint: "echte Klicks/Öffnungen, Anfragen, Anmeldungen" },
   email_type: { label: "E-Mail-Art", kind: "options" },
   distance: { label: "Im Umkreis von", kind: "options", hint: "Luftlinie von der PLZ des Kontakts zum Firmensitz (Einstellungen → Umkreis & Regionen)" },
+  drive_time: { label: "Fahrzeit bis", kind: "options", hint: "Auto, vom Firmensitz zur PLZ des Kontakts (OpenRouteService; nur wenn eingerichtet)" },
   district: { label: "Landkreis / kreisfreie Stadt", kind: "options", hint: "aus der PLZ" },
   phone_type: { label: "Telefon-Art", kind: "options", hint: "Mobil = deutsche Handynummer (wichtig für WhatsApp)" },
 };
 
 /** Umkreis-Auswahl in km. */
 export const DISTANCE_OPTIONS = ["10", "25", "50", "75", "100", "150", "200"];
+
+/** Fahrzeit-Auswahl in Minuten. */
+export const DRIVE_TIME_OPTIONS = ["15", "30", "45", "60", "90", "120"];
 
 export const SEGMENT_LIMITS = { rules: 15, values: 40, nameLength: 120 } as const;
 
@@ -84,6 +89,7 @@ export function normalizeSegment(input: unknown): SegmentDefinition {
     let vals = Array.isArray(values) ? values.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean) : [];
     if (field === "postal_code") vals = vals.filter((x) => /^[0-9A-Za-z]{1,10}$/.test(x));
     if (field === "distance") vals = vals.filter((x) => DISTANCE_OPTIONS.includes(x));
+    if (field === "drive_time") vals = vals.filter((x) => DRIVE_TIME_OPTIONS.includes(x));
     if (field === "district") vals = vals.filter((x) => /^\d{1,8}$/.test(x));
     if (field === "active_within") vals = vals.filter((x) => ["30", "90", "180", "365"].includes(x));
     if (field === "score_level") vals = vals.filter((x) => x === "hot" || x === "warm" || x === "cold");

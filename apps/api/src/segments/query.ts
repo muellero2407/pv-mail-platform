@@ -78,6 +78,11 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
       const within = `(c.distance_km IS NOT NULL AND c.distance_km <= ?)`;
       return { sql: neg ? `NOT ${within}` : within, params: [km] };
     }
+    case "drive_time": {
+      const min = Math.max(...v.map(Number).filter((n) => n > 0), 0);
+      const within = `(c.drive_min IS NOT NULL AND c.drive_min <= ?)`;
+      return { sql: neg ? `NOT ${within}` : within, params: [min] };
+    }
     case "district":
       return { sql: `coalesce(c.geo_district_code, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "score_level":

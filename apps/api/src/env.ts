@@ -85,4 +85,8 @@ export interface Env {
   META_ADS_ACCESS_TOKEN?: string;
   /** Werbe-Cockpit Google: kompletter JSON-Schlüssel des Dienstkontos (Google Cloud). Nur Admin-Worker. */
   GOOGLE_ADS_SERVICE_ACCOUNT?: string;
+  /** Fahrstrecke: API-Schlüssel von OpenRouteService (HeiGIT, kostenloses Konto). Nur Admin-Worker. */
+  ORS_API_KEY?: string;
+  /** Optional: Basis-Adresse der OpenRouteService-API (Standard https://api.heigit.org/openrouteservice). */
+  ORS_BASE_URL?: string;
 }

@@ -205,7 +205,7 @@ export function crmRoutes(deps: AppDeps) {
                 attributes, crm_newsletter_flag, crm_archived, crm_deleted_at, crm_updated_at, created_at, updated_at,
                 score, score_level, score_hot_at, score_updated_at,
                 lifecycle_stage, first_channel, first_seen_at, last_activity_at, email_type, phone_type, enrichment, enriched_at,
-                geo_district, geo_state, distance_km
+                geo_district, geo_state, distance_km, drive_km, drive_min
          FROM contacts WHERE id = ?`,
       )
       .bind(id)

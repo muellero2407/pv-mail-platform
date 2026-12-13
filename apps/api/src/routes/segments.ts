@@ -1,4 +1,4 @@
-import { DISTANCE_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
+import { DISTANCE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
 import { Hono } from "hono";
 import { normalizeSegment, SEGMENT_LIMITS, type SegmentDefinition } from "@pv/shared";
 import { newId } from "../lib/ids.js";
@@ -83,6 +83,7 @@ export function segmentRoutes() {
       active_within: ACTIVE_WITHIN.map((id) => ({ id, name: `${id} Tagen` })),
       email_type: EMAIL_TYPES.map((id) => ({ id, name: EMAIL_TYPE_LABEL[id] })),
       distance: DISTANCE_OPTIONS.map((id) => ({ id, name: `${id} km` })),
+      drive_time: DRIVE_TIME_OPTIONS.map((id) => ({ id, name: `${id} Minuten` })),
       district: districts.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
     });

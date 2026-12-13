@@ -162,6 +162,8 @@ export interface ContactDetail {
     geo_district?: string | null;
     geo_state?: string | null;
     distance_km?: number | null;
+    drive_km?: number | null;
+    drive_min?: number | null;
   };
   enrichment?: { emailTypo?: string; leadCount?: number; suggestions?: { field: string; value: string; at: string }[] };
   scoring?: { enabled: boolean; windowDays: number; warm: number; hot: number; breakdown: { rule: string; count: number; points: number; last: string }[] };
