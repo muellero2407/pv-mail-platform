@@ -384,3 +384,4 @@ label.scoring-check { white-space: normal; }
 .units-filters input { flex: 1; min-width: 200px; }
 .units-table td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
 .units-table td:nth-child(-n+4) { white-space: nowrap; }
+.kpi-value .linklike { font: inherit; }

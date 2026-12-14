@@ -106,7 +106,14 @@ describe("Register-Anlagen: Kontakte", () => {
     expect(p0.plants).toEqual([]);
 
     // Vorschlag bestätigen.
+    const sug = (await (await call(`/mastr/suggestions`)).json()) as { items: { contact_id: string; mastr_nr: string; street: string | null }[] };
+    expect(sug.items.find((x) => x.contact_id === firm)).toMatchObject({ mastr_nr: pvFirm });
+    expect((await call(`/crm/contacts?plants=foo`)).status).toBe(400);
     expect((await call(`/mastr/contacts/${firm}/plants/${pvFirm}`, "PUT", { status: "linked" })).status).toBe(200);
+    const after = (await (await call(`/mastr/suggestions`)).json()) as { items: { contact_id: string }[] };
+    expect(after.items.some((x) => x.contact_id === firm)).toBe(false);
+    const linkedList = (await (await call(`/crm/contacts?plants=linked&limit=200`)).json()) as { items: { id: string }[] };
+    expect(linkedList.items.some((x) => x.id === firm)).toBe(true);
 
     // Privatanlage per Nummer → gemeinsam registrierter Speicher kommt mit.
     expect((await call(`/mastr/contacts/${priv}/plants`, "POST", { nr: "SEE123" })).status).toBe(400);

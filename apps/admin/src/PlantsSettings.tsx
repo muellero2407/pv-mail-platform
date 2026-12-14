@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import { marketLine, type Market } from "./PlantsBox";
 import { MarketUnitsModal, type UnitFilter } from "./MarketUnits";
+import { PlantSuggestions, type Suggestion } from "./PlantSuggestions";
 
 interface Overview {
   data: { asOf: string; originPostalCode: string; radiusKm: number; shards: number; unitsWithAddress: number } | null;
@@ -20,9 +21,13 @@ export function PlantsSettings() {
   const stop = useRef(false);
   const [units, setUnits] = useState<{ plz: string; place: string | null; filter: UnitFilter } | null>(null);
 
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const load = () =>
-    request<Overview>("/api/admin/mastr")
-      .then(setData)
+    Promise.all([request<Overview>("/api/admin/mastr"), request<{ items: Suggestion[] }>("/api/admin/mastr/suggestions")])
+      .then(([o, s]) => {
+        setData(o);
+        setSuggestions(s.items);
+      })
       .catch(() => setError("Daten konnten nicht geladen werden."));
   useEffect(() => {
     void load();
@@ -82,14 +87,16 @@ export function PlantsSettings() {
         )}
         <div className="kpis">
           <div className="kpi">
-            <div className="kpi-value">{num.format(k.linked)}</div>
+            <div className="kpi-value">{k.linked ? <a href="#/kontakte?plants=linked">{num.format(k.linked)}</a> : 0}</div>
             <div className="kpi-label">Kontakte mit Anlage</div>
             <div className="kpi-sub muted">{num.format(k.with_storage)} davon mit Speicher</div>
           </div>
           <div className="kpi">
-            <div className="kpi-value">{num.format(k.suggested)}</div>
+            <div className="kpi-value">{k.suggested ? <button type="button" className="linklike" onClick={() => document.getElementById("plant-suggestions")?.scrollIntoView({ behavior: "smooth" })}>
+                  {num.format(k.suggested)}
+                </button> : 0}</div>
             <div className="kpi-label">Vorschläge offen</div>
-            <div className="kpi-sub muted">im Kontaktfenster bestätigen</div>
+            <div className="kpi-sub muted">Liste unten bzw. im Kontaktfenster</div>
           </div>
           <div className="kpi">
             <div className="kpi-value">{num.format(k.to_check)}</div>
@@ -117,6 +124,17 @@ export function PlantsSettings() {
         {error && <p className="msg error">{error}</p>}
         <p className="hint">Neue Kontakte werden beim Öffnen des Kontaktfensters automatisch abgeglichen. Die Seite muss während des Abgleichs geöffnet bleiben.</p>
       </section>
+
+      {k.suggested > 0 && (
+        <section className="card" id="plant-suggestions">
+          <h2>Offene Vorschläge ({num.format(k.suggested)} Kontakte)</h2>
+          <p className="hint">
+            An der Anschrift dieser Kontakte ist im Register eine Anlage gemeldet. Bitte prüfen: Gehört sie zum Kontakt (z. B. eigenes Dach oder eigene
+            Firma)? Bei Mehrfamilienhäusern, Gewerbehöfen oder Vermietung oft „Nicht zugehörig“. Abgelehnte Anlagen werden nicht erneut vorgeschlagen.
+          </p>
+          <PlantSuggestions items={suggestions} onChanged={() => void load()} />
+        </section>
+      )}
 
       <section className="card">
         <h2>Markt in den PLZ Ihrer Kontakte</h2>

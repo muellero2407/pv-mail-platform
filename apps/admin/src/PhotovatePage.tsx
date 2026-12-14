@@ -345,6 +345,8 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     const m = /[?&]plzName=([^&]+)/.exec(window.location.hash);
     return m ? decodeURIComponent(m[1]!) : "";
   });
+  // #/kontakte?plants=linked (von Einstellungen → PV-Anlagen)
+  const [plants, setPlants] = useState(() => /[?&]plants=(linked|suggested)/.exec(window.location.hash)?.[1] ?? "");
   const [items, setItems] = useState<CrmContactRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -356,7 +358,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
     async (offset = 0) => {
       setLoading(true);
       try {
-        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level, stage, grid, plz });
+        const res = await crmApi.contacts({ q: q.trim(), offset, status, scope, level, stage, grid, plz, plants });
         setItems((prev) => (offset === 0 ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
         setError(null);
@@ -366,7 +368,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
         setLoading(false);
       }
     },
-    [q, status, scope, level, stage, grid, plz],
+    [q, status, scope, level, stage, grid, plz, plants],
   );
 
   async function remove(c: CrmContactRow) {
@@ -434,6 +436,11 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
         {plz && (
           <button type="button" className="secondary small" onClick={() => setPlz("")} title="Filter aufheben">
             PLZ: {plzName || plz} ✕
+          </button>
+        )}
+        {plants && (
+          <button type="button" className="secondary small" onClick={() => setPlants("")} title="Filter aufheben">
+            {plants === "linked" ? "mit zugeordneter PV-Anlage" : "mit offenem Anlagen-Vorschlag"} ✕
           </button>
         )}
       </div>

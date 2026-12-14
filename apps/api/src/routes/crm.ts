@@ -183,6 +183,12 @@ export function crmRoutes(deps: AppDeps) {
       where.push("postal_code = ?");
       binds.push(plz);
     }
+    const plants = c.req.query("plants") ?? "";
+    if (plants) {
+      if (plants !== "linked" && plants !== "suggested") return c.json({ error: "invalid_plants" }, 400);
+      where.push(`id IN (SELECT contact_id FROM contact_plants WHERE status = ?)`);
+      binds.push(plants);
+    }
     const stage = c.req.query("stage") ?? "";
     if (stage) {
       if (!(LIFECYCLE_STAGES as readonly string[]).includes(stage)) return c.json({ error: "invalid_stage" }, 400);

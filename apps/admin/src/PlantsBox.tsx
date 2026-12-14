@@ -17,7 +17,7 @@ interface Unit {
   ort?: string;
 }
 
-interface Plant {
+export interface Plant {
   mastr_nr: string;
   kind: "pv" | "storage";
   plz: string;
@@ -58,7 +58,7 @@ export function eegEnd(d?: string): { year: number; label: string; soon: boolean
   return { year, label: year < now ? `EEG-Vergütung seit 31.12.${year} ausgelaufen` : `EEG-Vergütung bis 31.12.${year}`, soon: year <= now + 2 };
 }
 
-function describe(p: Plant): string {
+export function describe(p: Pick<Plant, "kind" | "data">): string {
   const u = p.data;
   if (p.kind === "pv") {
     return [

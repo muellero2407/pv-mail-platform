@@ -52,6 +52,28 @@ export function mastrRoutes() {
     return c.json({ done: false, plz: batch.plz, checked: batch.contacts.length, found: found ?? 0, inArea: found !== null });
   });
 
+  /** Offene Vorschläge aus dem Adressabgleich (zum Abarbeiten auf der Einstellungsseite). */
+  app.get("/suggestions", async (c) => {
+    const rows = await c.env.DB.prepare(
+      `SELECT p.contact_id, p.mastr_nr, p.kind, p.data, c.first_name, c.last_name, c.company, c.street, c.postal_code, c.city, c.status
+       FROM contact_plants p JOIN contacts c ON c.id = p.contact_id
+       WHERE p.status = 'suggested'
+       ORDER BY c.postal_code, c.last_name, c.company, p.contact_id, p.kind DESC
+       LIMIT 500`,
+    ).all<Record<string, unknown> & { data: string }>();
+    return c.json({
+      items: rows.results.map((r) => {
+        let d: unknown = {};
+        try {
+          d = JSON.parse(r.data);
+        } catch {
+          d = {};
+        }
+        return { ...r, data: d };
+      }),
+    });
+  });
+
   /** Anlagen eines Kontakts + Marktzahlen seiner PLZ. Beim ersten Öffnen wird die Anschrift abgeglichen. */
   app.get("/contacts/:id", async (c) => {
     const db = c.env.DB;
