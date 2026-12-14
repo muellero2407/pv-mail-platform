@@ -11,3 +11,4 @@ export * from "./crm-write.js";
 export * from "./mastr-operators.js";
 export * from "./placeholders.js";
 export * from "./audience.js";
+export * from "./testimonials.js";

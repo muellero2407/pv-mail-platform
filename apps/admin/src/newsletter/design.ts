@@ -30,7 +30,7 @@ export type Block = BlockAudienceProp & (
   | { id: string; type: "video"; url: string; thumb: string; title: string }
   | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right"; interest?: string }
   | { id: string; type: "cards"; items: CardItem[] }
-  | { id: string; type: "quote"; text: string; name: string; info: string; src: string }
+  | { id: string; type: "quote"; text: string; name: string; info: string; src: string; rating?: number | null; source?: "google" | null }
   | { id: string; type: "infobox"; html: string; color: string | null }
   | { id: string; type: "social"; align: Align }
   | { id: string; type: "event"; title: string; date: string; time: string; place: string; label: string; href: string; interest?: string }
@@ -460,9 +460,12 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
         const bg = tint(primary, 0.14, contentBg);
         const fg = textOn(bg, textColor);
         const src = safeImageUrl(blk.src);
+        const stars = blk.rating && blk.rating >= 1 && blk.rating <= 5 ? `<mj-text padding="0 16px 2px" font-size="18px" color="#F4B400" letter-spacing="2px">${"★".repeat(blk.rating)}${blk.rating < 5 ? `<span style="color:${fg};opacity:.35">${"★".repeat(5 - blk.rating)}</span>` : ""}</mj-text>` : "";
+        const meta = [blk.info.trim(), blk.source === "google" ? "Google-Bewertung" : ""].filter(Boolean).map(esc).join(" · ");
         const body =
+          stars +
           `<mj-text padding="6px 16px 0" font-size="17px" font-style="italic" line-height="1.5" color="${fg}">„${esc(blk.text.trim())}“</mj-text>` +
-          `<mj-text padding="10px 16px 4px" font-size="14px" color="${fg}"><strong>${esc(blk.name)}</strong>${blk.info.trim() ? `<br><span style="opacity:.8">${esc(blk.info)}</span>` : ""}</mj-text>`;
+          `<mj-text padding="10px 16px 4px" font-size="14px" color="${fg}"><strong>${esc(blk.name)}</strong>${meta ? `<br><span style="opacity:.8">${meta}</span>` : ""}</mj-text>`;
         const cols = src
           ? `<mj-column width="26%" vertical-align="middle"><mj-image src="${esc(src)}" alt="${esc(blk.name)}" width="110px" border-radius="55px" padding="8px 8px" /></mj-column><mj-column width="74%" vertical-align="middle">${body}</mj-column>`
           : `<mj-column>${body}</mj-column>`;
@@ -580,7 +583,8 @@ export function toText(design: Design, ctx: BrandContext): string {
         }
         break;
       case "quote":
-        if (b.text.trim()) out.push(`„${b.text.trim()}“\n– ${[b.name, b.info].filter((x) => x.trim()).join(", ")}`);
+        if (b.text.trim())
+          out.push(`${b.rating ? `${"★".repeat(b.rating)}${"☆".repeat(5 - b.rating)}\n` : ""}„${b.text.trim()}“\n– ${[b.name, b.info, b.source === "google" ? "Google-Bewertung" : ""].filter((x) => x.trim()).join(", ")}`);
         break;
       case "infobox":
         out.push(htmlToPlain(b.html));

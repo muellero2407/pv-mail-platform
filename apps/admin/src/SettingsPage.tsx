@@ -5,6 +5,7 @@ import { AdsSettings } from "./AdsSettings";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
+import { TestimonialsSettings } from "./TestimonialsSettings";
 import { TagsSettings } from "./TagsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { GeoSettings } from "./GeoSettings";
@@ -15,11 +16,12 @@ import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
+  { id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter" },
   { id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
@@ -56,6 +58,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
             <p className="muted">Alle hochgeladenen Bilder. Klick auf ein Bild öffnet es groß; ✕ löscht es (Bilder in versendeten Newslettern bleiben geschützt).</p>
             <MediaLibrary inline />
           </>
+        ) : section === "kundenstimmen" ? (
+          <TestimonialsSettings />
         ) : section === "platzhalter" ? (
           <PlaceholdersSettings />
         ) : section === "interessen" ? (

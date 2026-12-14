@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
-import { ApiError } from "../api";
+import { ApiError, request } from "../api";
+import type { Testimonial } from "@pv/shared";
 import { ProjectTypePicker } from "./ProjectTypePicker";
 import { assetsApi, newsletterApi, savedBlocksApi, segmentsApi, type AssetItem, type CampaignDetail, type SavedBlockItem, type SegmentListItem } from "./api";
 import {
@@ -999,10 +1000,16 @@ function BlockView({
           <div className="nle-quote" style={{ background: tint(brand.primaryColor, 0.14, brand.contentBackground), color: textOn(tint(brand.primaryColor, 0.14, brand.contentBackground), brand.textColor), borderLeftColor: brand.primaryColor }}>
             {b.src && <img src={b.src} alt={b.name} />}
             <div>
+              {!!b.rating && (
+                <div className="nle-quote-stars">
+                  {"★".repeat(b.rating)}
+                  <span style={{ opacity: 0.35 }}>{"★".repeat(5 - b.rating)}</span>
+                </div>
+              )}
               <div className="nle-quote-text">„{b.text || "Text der Kundenstimme rechts eintragen"}“</div>
               <div className="nle-quote-name">
                 <strong>{b.name}</strong>
-                {b.info && <span>{b.info}</span>}
+                {(b.info || b.source === "google") && <span>{[b.info, b.source === "google" ? "Google-Bewertung" : ""].filter(Boolean).join(" · ")}</span>}
               </div>
             </div>
           </div>
@@ -1428,6 +1435,24 @@ function BlockSettings({
     case "quote":
       return (
         <>
+          <TestimonialPicker
+            disabled={disabled}
+            onPick={(t) => onChange({ text: t.text, name: t.name, info: t.info, rating: t.rating, source: t.source === "google" ? "google" : null }, true)}
+          />
+          <Field label="Sterne">
+            <select value={b.rating ?? ""} onChange={(e) => onChange({ rating: e.target.value ? Number(e.target.value) : null }, true)} disabled={disabled}>
+              <option value="">keine</option>
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>
+                  {"★".repeat(n) + "☆".repeat(5 - n)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="check">
+            <input type="checkbox" checked={b.source === "google"} onChange={(e) => onChange({ source: e.target.checked ? "google" : null }, true)} disabled={disabled} />
+            Als „Google-Bewertung“ kennzeichnen
+          </label>
           <Field label="Zitat">
             <textarea rows={4} value={b.text} onChange={(e) => onChange({ text: e.target.value })} disabled={disabled} maxLength={600} />
           </Field>
@@ -1506,6 +1531,45 @@ function BlockSettings({
         </Field>
       );
   }
+}
+
+/** Auswahl aus Einstellungen → Kundenstimmen (Inhalt wird in den Baustein kopiert). */
+function TestimonialPicker({ disabled, onPick }: { disabled: boolean; onPick: (t: Testimonial) => void }) {
+  const [items, setItems] = useState<Testimonial[] | null>(null);
+  useEffect(() => {
+    request<{ items: Testimonial[] }>("/api/admin/testimonials").then((r) => setItems(r.items), () => setItems([]));
+  }, []);
+  if (!items) return null;
+  return (
+    <Field
+      label="Aus Kundenstimmen übernehmen"
+      hint={items.length ? "Füllt Text, Name, Zusatz und Sterne. Danach hier frei änderbar." : undefined}
+    >
+      {items.length ? (
+        <select
+          className="tm-pick"
+          value=""
+          disabled={disabled}
+          onChange={(e) => {
+            const t = items.find((x) => x.id === e.target.value);
+            if (t) onPick(t);
+          }}
+        >
+          <option value="">– Kundenstimme wählen ({items.length}) –</option>
+          {items.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.rating ? `${"★".repeat(t.rating)} ` : ""}
+              {t.name}: {t.text.length > 60 ? `${t.text.slice(0, 60)} …` : t.text}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="hint">
+          Noch keine Kundenstimmen gespeichert. <a href="#/einstellungen/kundenstimmen">Google-Rezensionen unter Einstellungen → Kundenstimmen hinterlegen</a>
+        </div>
+      )}
+    </Field>
+  );
 }
 
 /** Auswahl „Interesse bei Klick“ – nur Einträge aus Einstellungen → Interessen. */

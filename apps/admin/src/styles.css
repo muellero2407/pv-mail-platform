@@ -552,3 +552,14 @@ label.scoring-check { white-space: normal; }
 .nle-tile:hover .nle-tile-x { display: inline-block; }
 .nle-tile-x:hover { color: #b91c1c; background: transparent; }
 .nle-save-list { margin: 6px 0 12px; padding-left: 22px; color: #404040; font-size: .92rem; }
+/* Einstellungen → Kundenstimmen */
+.tm-list { display: flex; flex-direction: column; gap: 12px; }
+.tm-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.tm-card label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 600; color: #374151; }
+.tm-card label.check { flex-direction: row; font-weight: 400; margin: 0; }
+.tm-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.tm-card textarea { width: 100%; }
+.nle-quote-stars { color: #F4B400; letter-spacing: 2px; font-size: 18px; font-style: normal; margin-bottom: 4px; }
+.nle-quote-src { font-size: 12px; opacity: .75; }
+.tm-pick { width: 100%; }
+.tm-card textarea, .nle-settings textarea { font: inherit; font-size: .95rem; width: 100%; box-sizing: border-box; }

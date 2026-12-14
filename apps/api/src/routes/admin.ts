@@ -22,6 +22,7 @@ import { geoRoutes } from "./geo.js";
 import { gridRoutes } from "./grid.js";
 import { mastrRoutes } from "./mastr.js";
 import { savedBlockRoutes } from "./saved-blocks.js";
+import { testimonialRoutes } from "./testimonials.js";
 
 export function adminRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -55,6 +56,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/ads", adsRoutes(deps));
   app.route("/automations", automationRoutes(deps));
   app.route("/saved-blocks", savedBlockRoutes());
+  app.route("/testimonials", testimonialRoutes());
   app.route("/campaigns", campaignRoutes(deps));
   app.route("/segments", segmentRoutes());
   app.route("/brand", brandRoutes());
