@@ -32,6 +32,8 @@ import { createMailProvider } from "../mail/factory.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 import { notifyRecipients } from "../leads/notify.js";
+import { photovateConfigured } from "../crm/run.js";
+import { dueDateAfterBusinessDays, enqueueCrmWrite, loadCrmWriteSettings } from "../crm/writes.js";
 import { forMessage, INTEREST_PREFIX, prepareTrackedHtml, trackingToken } from "../tracking/links.js";
 
 const CURSOR_KEY = "automation_cursor";
@@ -253,7 +255,7 @@ interface RunRow {
   started_at: string;
 }
 
-interface ContactRow {
+export interface ContactRow {
   id: string;
   email: string | null;
   phone: string | null;
@@ -436,7 +438,54 @@ async function executeStep(
       return notify(env, step, contact, context, provider());
     case "email":
       return sendStepEmail(env, a, step, contact, run, provider(), now);
+    case "crm_note":
+    case "crm_task":
+      return crmStep(env, a, step, contact, run, context, now);
   }
+}
+
+/**
+ * Notiz/Aufgabe in Photovate: wird in die Schreib-Warteschlange gestellt (crm/writes.ts), der Takt überträgt sie.
+ * Testläufe schreiben nie nach Photovate. Ausgeschalteter Bereich → Schritt übersprungen, Automation läuft weiter.
+ */
+async function crmStep(
+  env: Env,
+  a: AutomationRow,
+  step: Extract<AutomationStep, { type: "crm_note" | "crm_task" }>,
+  c: ContactRow,
+  run: RunRow,
+  context: Record<string, unknown>,
+  now: Date,
+): Promise<StepResult> {
+  const label = step.type === "crm_note" ? "Notiz" : "Aufgabe";
+  if (run.is_test) return { kind: "next", note: `Testlauf: ${label} wird NICHT nach Photovate übertragen` };
+  if (!photovateConfigured(env)) return { kind: "next", note: `Photovate nicht verbunden – ${label} übersprungen` };
+  const settings = await loadCrmWriteSettings(env.DB);
+  if (step.type === "crm_note" ? !settings.notes.enabled : !settings.tasks.enabled)
+    return { kind: "next", note: `Photovate-${label}n sind ausgeschaltet (Einstellungen → Photovate) – übersprungen` };
+  const person = { firstName: c.first_name, lastName: c.last_name, email: c.email };
+  const details = step.details ? (await contextDetails(env, c, context)).map(([k, v]) => `${k}: ${v}`).join("\n") : "";
+  const footer = `– Automation „${a.name}“ (Marketing Cockpit)`;
+  let payload: Record<string, unknown>;
+  if (step.type === "crm_note") {
+    payload = { text: [personalize(step.text, person, "text").trim(), details, footer].filter(Boolean).join("\n\n") };
+  } else {
+    const deal =
+      typeof context.dealId === "string"
+        ? await env.DB.prepare(`SELECT photovate_id FROM crm_deals WHERE id = ?`).bind(context.dealId).first<{ photovate_id: string }>()
+        : null;
+    payload = {
+      title: personalize(step.title, person, "text").slice(0, 200),
+      description: [personalize(step.description, person, "text").trim(), details, footer].filter(Boolean).join("\n\n"),
+      dueDate: dueDateAfterBusinessDays(step.dueDays, now),
+      priority: step.priority,
+      assignedTo: step.assignedTo || null,
+      dealId: deal?.photovate_id ?? null,
+    };
+  }
+  const kind = step.type === "crm_note" ? "note" : "task";
+  await enqueueCrmWrite(env.DB, { kind, contactId: c.id, runId: run.id, payload, dedupeKey: `run:${run.id}:${step.id}`, createdBy: "auto" }, now);
+  return { kind: "next", note: `${label} für Photovate vorgemerkt (Übertragung im nächsten Takt)` };
 }
 
 async function applyTag(db: D1Database, contactId: string, action: "add" | "remove", name: string, now: Date): Promise<StepResult> {
@@ -463,6 +512,30 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
   const recipients = to.length ? to : notifyRecipients(env);
   if (!recipients.length) return { kind: "fail", note: "Kein Empfänger für die Benachrichtigung" };
   const person = { firstName: c.first_name, lastName: c.last_name, email: c.email };
+  const filled = await contextDetails(env, c, context);
+
+  const subject = personalize(step.subject, person, "text").slice(0, 200);
+  const message = personalize(step.message, person, "text");
+  const text = [message, "", ...filled.map(([k, v]) => `${k}: ${v}`)].join("\n").trim();
+  const html = `<!doctype html><html lang="de"><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433">
+${message ? `<p style="white-space:pre-wrap;font-size:15px">${esc(message)}</p>` : ""}
+<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px">
+${filled.map(([k, v]) => `<tr><td style="color:#5b6475;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join("\n")}
+</table>
+<p style="font-size:12px;color:#5b6475">Automatische Benachrichtigung aus dem Marketing Cockpit (MC).</p>
+</body></html>`;
+  const service = new SendService(env, provider);
+  let sent = 0;
+  for (const address of recipients) {
+    const r = await service.sendEmail({ to: address, subject, text, html, kind: "transactional", contactId: null, automationRunId: null });
+    if (r.status === "sent") sent++;
+    else if (r.status === "failed" && r.retryable) return { kind: "retry", note: r.error };
+  }
+  return sent ? { kind: "next", note: `Benachrichtigung an ${sent} Empfänger` } : { kind: "fail", note: "Benachrichtigung nicht zugestellt" };
+}
+
+/** Angaben zu Kontakt und Auslöser (Anfrage, Projekt, Interesse, Lead-Score) – für Benachrichtigung und Photovate-Notiz/-Aufgabe. */
+export async function contextDetails(env: Env, c: ContactRow, context: Record<string, unknown>): Promise<[string, string][]> {
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || "(ohne Namen)";
   const rows: [string, string | null][] = [
     ["Name", name],
@@ -509,25 +582,7 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
     const cur = await env.DB.prepare(`SELECT score FROM contacts WHERE id = ?`).bind(c.id).first<{ score: number }>();
     if (cur) rows.push(["Lead-Score", `${cur.score} Punkte`]);
   }
-  const filled = rows.filter(([, v]) => v) as [string, string][];
-  const subject = personalize(step.subject, person, "text").slice(0, 200);
-  const message = personalize(step.message, person, "text");
-  const text = [message, "", ...filled.map(([k, v]) => `${k}: ${v}`)].join("\n").trim();
-  const html = `<!doctype html><html lang="de"><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433">
-${message ? `<p style="white-space:pre-wrap;font-size:15px">${esc(message)}</p>` : ""}
-<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px">
-${filled.map(([k, v]) => `<tr><td style="color:#5b6475;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="white-space:pre-wrap">${esc(v)}</td></tr>`).join("\n")}
-</table>
-<p style="font-size:12px;color:#5b6475">Automatische Benachrichtigung aus dem Marketing Cockpit (MC).</p>
-</body></html>`;
-  const service = new SendService(env, provider);
-  let sent = 0;
-  for (const address of recipients) {
-    const r = await service.sendEmail({ to: address, subject, text, html, kind: "transactional", contactId: null, automationRunId: null });
-    if (r.status === "sent") sent++;
-    else if (r.status === "failed" && r.retryable) return { kind: "retry", note: r.error };
-  }
-  return sent ? { kind: "next", note: `Benachrichtigung an ${sent} Empfänger` } : { kind: "fail", note: "Benachrichtigung nicht zugestellt" };
+  return rows.filter(([, v]) => v) as [string, string][];
 }
 
 async function sendStepEmail(

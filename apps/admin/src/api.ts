@@ -1,3 +1,5 @@
+import type { CrmWriteKind, CrmWriteSettings } from "@pv/shared";
+
 export interface Me {
   user: { email: string; sub: string };
 }
@@ -400,4 +402,74 @@ export const leadApi = {
     if (opts.offset) p.set("offset", String(opts.offset));
     return request<LeadList>(`/api/admin/leads?${p.toString()}`);
   },
+};
+
+// ---------------------------------------------------------------------------
+// Schreiben nach Photovate
+// ---------------------------------------------------------------------------
+
+export interface CrmWriteEntry {
+  id: string;
+  kind: CrmWriteKind;
+  status: "pending" | "done" | "failed" | "skipped" | "cancelled";
+  attempts?: number;
+  last_error: string | null;
+  result: string;
+  created_by: string | null;
+  created_at: string;
+  done_at: string | null;
+  contact_id?: string | null;
+  lead_id?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  company?: string | null;
+  email?: string | null;
+}
+
+export interface CrmWriteOverview {
+  configured: boolean;
+  settings: CrmWriteSettings;
+  sources: { id: string; name: string; deleted: boolean }[];
+  leadSourceLabels: Record<string, string>;
+  counts: { kind: CrmWriteKind; status: string; n: number }[];
+  flagDue: number;
+  openLeads: {
+    id: string;
+    source: string;
+    form_name: string | null;
+    received_at: string;
+    contact_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    company: string | null;
+    email: string | null;
+    photovate_id: string | null;
+    write_status: string | null;
+  }[];
+  flagSample: { id: string; first_name: string | null; last_name: string | null; company: string | null; email: string | null; status: string; crm_newsletter_flag: number }[];
+  log: CrmWriteEntry[];
+}
+
+export interface CrmWriteContactInfo {
+  configured: boolean;
+  target: "contact" | "lead" | null;
+  flag: { current: boolean; target: boolean | null };
+  writes: CrmWriteEntry[];
+}
+
+const post = <T,>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+export const crmWriteApi = {
+  overview: () => request<CrmWriteOverview>("/api/admin/crm-write"),
+  saveSettings: (settings: CrmWriteSettings) =>
+    request<{ settings: CrmWriteSettings }>("/api/admin/crm-write/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  employees: () => request<{ employees: { id: string; name: string }[] }>("/api/admin/crm-write/employees"),
+  contact: (id: string) => request<CrmWriteContactInfo>(`/api/admin/crm-write/contacts/${encodeURIComponent(id)}`),
+  transferLead: (leadId: string) => post<{ write: CrmWriteEntry }>(`/api/admin/crm-write/leads/${encodeURIComponent(leadId)}`, { confirm: true }),
+  syncFlag: (contactId: string) => post<{ write: CrmWriteEntry }>(`/api/admin/crm-write/contacts/${encodeURIComponent(contactId)}/newsletter`, { confirm: true }),
+  note: (contactId: string, text: string) => post<{ write: CrmWriteEntry }>(`/api/admin/crm-write/contacts/${encodeURIComponent(contactId)}/note`, { confirm: true, text }),
+  task: (contactId: string, t: { title: string; description: string; dueDays: number; priority: string; assignedTo: string }) =>
+    post<{ write: CrmWriteEntry }>(`/api/admin/crm-write/contacts/${encodeURIComponent(contactId)}/task`, { confirm: true, ...t }),
+  retry: (id: string) => post<{ write?: CrmWriteEntry }>(`/api/admin/crm-write/writes/${encodeURIComponent(id)}/retry`, {}),
+  cancel: (id: string) => post<{ ok: boolean }>(`/api/admin/crm-write/writes/${encodeURIComponent(id)}/cancel`, {}),
 };

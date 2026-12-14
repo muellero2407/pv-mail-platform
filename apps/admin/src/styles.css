@@ -385,3 +385,12 @@ label.scoring-check { white-space: normal; }
 .units-table td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
 .units-table td:nth-child(-n+4) { white-space: nowrap; }
 .kpi-value .linklike { font: inherit; }
+
+/* Nach Photovate schreiben */
+.crm-write-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; margin: 12px 0; }
+.crm-write-box { border: 1px solid #e3e6ec; border-radius: 8px; padding: 8px 12px 10px; margin: 0; min-width: 0; }
+.crm-write-box legend { padding: 0 4px; font-weight: 600; }
+.crm-write-box legend label.check { margin-bottom: 0; }
+.crm-write-box .inline-label { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; margin-bottom: 8px; }
+.crm-actions { border-top: 1px solid #e3e6ec; margin-top: 12px; padding-top: 10px; }
+.crm-actions form > input, .crm-actions form > textarea { width: 100%; box-sizing: border-box; font: inherit; margin: 6px 0; }

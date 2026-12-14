@@ -7,3 +7,4 @@ export * from "./segments.js";
 export * from "./automations.js";
 export * from "./scoring.js";
 export * from "./enrichment.js";
+export * from "./crm-write.js";

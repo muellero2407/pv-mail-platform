@@ -38,12 +38,29 @@ export interface TriggerConfig {
 }
 
 export type WaitUnit = "minutes" | "hours" | "days";
+export type CrmTaskPriority = "low" | "medium" | "high";
+export const CRM_TASK_PRIORITY_LABEL: Record<CrmTaskPriority, string> = { low: "niedrig", medium: "mittel", high: "hoch" };
+/** Schritte, die nach Photovate schreiben. */
+export const CRM_STEP_TYPES = ["crm_note", "crm_task"] as const;
 
 export type AutomationStep =
   | { id: string; type: "wait"; amount: number; unit: WaitUnit; businessHours?: boolean }
   | { id: string; type: "email"; campaignId: string; mode: "marketing" | "lead_reply" }
   | { id: string; type: "notify"; to: string; subject: string; message: string }
   | { id: string; type: "tag"; action: "add" | "remove"; tag: string }
+  | { id: string; type: "crm_note"; text: string; details: boolean }
+  | {
+      id: string;
+      type: "crm_task";
+      title: string;
+      description: string;
+      /** Fällig nach so vielen Werktagen (Mo–Fr), 0 = heute. */
+      dueDays: number;
+      priority: CrmTaskPriority;
+      /** Photovate-Mitarbeiter-ID (leer = niemand zugewiesen). */
+      assignedTo: string;
+      details: boolean;
+    }
   | { id: string; type: "condition"; match: "all" | "any"; rules: ConditionRule[]; yes: AutomationStep[]; no: AutomationStep[] }
   | { id: string; type: "end" };
 
@@ -73,6 +90,8 @@ export const STEP_LABEL: Record<AutomationStepType, string> = {
   email: "E-Mail senden",
   notify: "Team benachrichtigen",
   tag: "Merkmal setzen/entfernen",
+  crm_note: "Notiz in Photovate",
+  crm_task: "Aufgabe in Photovate",
   condition: "Bedingung (Ja/Nein)",
   end: "Automation beenden",
 };
@@ -177,6 +196,25 @@ export function normalizeDefinition(raw: unknown): AutomationDefinition {
         case "tag":
           steps.push({ id, type: "tag", action: o.action === "remove" ? "remove" : "add", tag: str(o.tag, 60).replace(/\s+/g, " ").trim() });
           break;
+        case "crm_note":
+          steps.push({ id, type: "crm_note", text: str(o.text, 4000), details: o.details !== false });
+          break;
+        case "crm_task": {
+          let dueDays = Math.round(Number(o.dueDays));
+          if (!Number.isFinite(dueDays) || dueDays < 0) dueDays = 1;
+          const priority: CrmTaskPriority = o.priority === "low" || o.priority === "high" ? o.priority : "medium";
+          steps.push({
+            id,
+            type: "crm_task",
+            title: str(o.title, 200).replace(/\s+/g, " ").trim(),
+            description: str(o.description, 4000),
+            dueDays: Math.min(dueDays, 60),
+            priority,
+            assignedTo: /^[0-9a-f-]{36}$/i.test(str(o.assignedTo, 36)) ? str(o.assignedTo, 36).toLowerCase() : "",
+            details: o.details !== false,
+          });
+          break;
+        }
         case "end":
           steps.push({ id, type: "end" });
           break;
@@ -246,7 +284,8 @@ export function activationProblems(
   const all = flattenSteps(def.steps);
   const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");
-  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag")) out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung oder Merkmal).");
+  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag" || s.type === "crm_note" || s.type === "crm_task"))
+    out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung, Merkmal oder Photovate).");
   for (const s of all) {
     const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
     if (s.type === "email") {
@@ -258,6 +297,8 @@ export function activationProblems(
       if (!parseRecipientList(s.to).length && !opts.defaultNotifyRecipients) out.push(`${n}: Empfänger der Benachrichtigung fehlt.`);
     }
     if (s.type === "tag" && !s.tag) out.push(`${n}: Name des Merkmals fehlt.`);
+    if (s.type === "crm_note" && !s.text.trim()) out.push(`${n}: Text der Photovate-Notiz fehlt.`);
+    if (s.type === "crm_task" && !s.title) out.push(`${n}: Titel der Photovate-Aufgabe fehlt.`);
     if (s.type === "condition" && !s.rules.length) out.push(`${n}: Die Bedingung hat noch keine Regel (oder es fehlt eine Auswahl).`);
   }
   return out;

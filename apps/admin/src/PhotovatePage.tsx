@@ -1,3 +1,4 @@
+import { CrmWriteCard } from "./CrmWriteCard";
 import { LIFECYCLE_LABEL, LIFECYCLE_STAGES, type LifecycleStage } from "@pv/shared";
 import { ScoreBadge } from "./ScoreBadge";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -236,6 +237,7 @@ export function PhotovatePage() {
         )}
       </section>
 
+      <CrmWriteCard />
       <WritebackCard refreshKey={last?.finished_at ?? ""} />
       <LookupsCard lookups={status.lookups} />
       <p className="hint">
@@ -609,11 +611,11 @@ function WritebackCard({ refreshKey }: { refreshKey: string }) {
 
   return (
     <section className="card">
-      <h2>Rückübertragung nach Photovate – Probelauf</h2>
+      <h2>Abgleich-Listen (Haken und neue Kontakte)</h2>
       <p className="msg neutral-box">
-        Nur eine Vorschau: <strong>Es wird nichts nach Photovate geschrieben.</strong> Die Übertragung wird erst eingebaut, wenn
-        Photovate bestätigt hat, wie Kontakte über die Schnittstelle angelegt und geändert werden. Bis dahin kannst du die Listen
-        hier bereinigen.
+        Übersicht, wo Cockpit und Photovate auseinanderliegen. Den Haken „Newsletter“ setzt bzw. entfernt jetzt die Karte „Nach Photovate
+        schreiben“ (oben). <strong>Neue Kontakte werden nicht angelegt</strong> – das Anlegen von Kontakten ist in der Photovate-Schnittstelle
+        nicht dokumentiert (Anfrage beim Photovate-Support). Kontakte, die nie übertragen werden sollen, hier auf „nicht übertragen“ setzen.
       </p>
       {data && (
         <p className="small">

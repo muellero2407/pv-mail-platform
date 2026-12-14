@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { crmApi, type ContactDetail } from "./api";
 import { GridOperatorBox } from "./GridOperatorBox";
 import { PlantsBox } from "./PlantsBox";
+import { CrmActionsBox } from "./CrmActionsBox";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
@@ -201,6 +202,7 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
             )}
             {data.grid && <GridOperatorBox contactId={c.id} plz={/^\d{5}$/.test((c.postal_code ?? "").trim()) ? (c.postal_code ?? "").trim() : null} initial={data.grid} />}
             <PlantsBox contactId={c.id} />
+            <CrmActionsBox contactId={c.id} />
 
             {data.scoring?.enabled && (
               <>

@@ -11,7 +11,7 @@ import {
 } from "@pv/shared";
 
 /**
- * Photovate 2 über die „PV2 Supabase API“ (PostgREST), nur LESEND.
+ * Photovate 2 über die „PV2 Supabase API“ (PostgREST), nur LESEND (Schreiben: crm/photovate-write.ts + crm/writes.ts).
  * Felder live geprüft am 2026-12-09 (die veröffentlichte Spezifikation ist unvollständig,
  * z. B. fehlt dort `newsletter`). Bewusst NICHT abgefragt: IBAN, Steuernummern,
  * Geo-Koordinaten, Bemerkungen. Geburtsdatum auf Wunsch des Nutzers (2026-12-09).

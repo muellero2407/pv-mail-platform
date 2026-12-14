@@ -2,6 +2,7 @@ import { createApp } from "./app.js";
 import { processSendJob, runCampaignTick } from "./campaigns/sending.js";
 import { runAutomationTick } from "./automations/engine.js";
 import { runCrmTick } from "./crm/run.js";
+import { runCrmWriteTick } from "./crm/writes.js";
 import { runAdsTick } from "./ads/sync.js";
 import { runConversionTick } from "./ads/conversions.js";
 import { runScoringTick } from "./scoring/engine.js";
@@ -34,6 +35,10 @@ export default {
         });
         await runConversionTick(env).catch((e: unknown) => {
           console.error("Conversion-Rückmeldung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Schreiben nach Photovate (Standard aus) vor dem Abgleich: so liest der Abgleich die Änderungen gleich zurück.
+        await runCrmWriteTick(env).catch((e: unknown) => {
+          console.error("Photovate-Schreiben fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));

@@ -10,6 +10,7 @@ import { runEnrichmentTick } from "../src/enrichment/engine.js";
 import { runAdsTick } from "../src/ads/sync.js";
 import { runConversionTick } from "../src/ads/conversions.js";
 import { runCrmTick } from "../src/crm/run.js";
+import { runCrmWriteTick } from "../src/crm/writes.js";
 import type { Env } from "../src/env.js";
 
 /**
@@ -76,6 +77,16 @@ const TICKS: [string, (e: Env) => Promise<unknown>][] = [
   ["ads", runAdsTick],
   ["conversions", runConversionTick],
   ["crm", runCrmTick],
+  // Schreiben nach Photovate: alle Bereiche an (schlimmster Fall), Netz gesperrt (im Leerlauf gibt es nichts zu tun).
+  [
+    "crm-write",
+    (e) =>
+      runCrmWriteTick({ ...e, PHOTOVATE_API_TOKEN: "test" }, {
+        fetch: async () => {
+          throw new Error("kein Netz im Test");
+        },
+      }),
+  ],
 ];
 
 describe("D1-Lesebudget der Minuten-Takte", () => {
@@ -100,6 +111,11 @@ describe("D1-Lesebudget der Minuten-Takte", () => {
     await db
       .prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('scoring', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
       .bind(JSON.stringify({ enabled: true, points: { lead: 30, subscribed: 10, click: 5, interest: 10, open: 1, unsubscribed: -20 }, windowDays: 90, warm: 15, hot: 40, skipWithDeal: true }), now)
+      .run();
+
+    await db
+      .prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('crm_write', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .bind(JSON.stringify({ leads: { enabled: true }, newsletter: { enabled: true }, notes: { enabled: true }, tasks: { enabled: true } }), now)
       .run();
 
     const report: string[] = [];

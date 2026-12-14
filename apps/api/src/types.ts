@@ -29,6 +29,8 @@ export interface AppDeps {
   metaFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abrufe bei Google Ads / Meta Marketing API (Tests). */
   adsFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Schreibende Abrufe bei Photovate (Tests). */
+  crmFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abruf von Video-Vorschaubildern (Tests). */
   videoFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }

@@ -11,6 +11,8 @@ import {
   LEAD_SOURCE_LABEL,
   LEAD_SOURCES,
   STEP_LABEL,
+  CRM_TASK_PRIORITY_LABEL,
+  type CrmTaskPriority,
   type AutomationStep,
   type AutomationStepType,
   type AutomationTrigger,
@@ -20,7 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
-import { request } from "./api";
+import { crmWriteApi, request } from "./api";
 import { segmentsApi, type SegmentOptions } from "./newsletter/api";
 import { RuleRow } from "./SegmentsPage";
 import { tagsApi, type TagItem } from "./TagsSettings";
@@ -38,7 +40,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   cancelled: ["gestoppt", "neutral"],
   failed: ["Fehler", "error"],
 };
-const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", condition: "⑂", end: "⏹" };
+const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", crm_note: "📝", crm_task: "☑", condition: "⑂", end: "⏹" };
 const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "phone_type", "distance", "drive_time", "district", "grid_operator", "has_plant", "plant_storage", "eeg_end", "market_storage_rate", "market_eeg"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
@@ -342,6 +344,9 @@ function AutomationEditor({ id }: { id: string }) {
     else if (type === "notify")
       step = { id: newStepId(), type, to: "", subject: "Neue Anfrage: {{vorname}} {{nachname}}", message: "Bitte innerhalb eines Werktags melden." };
     else if (type === "tag") step = { id: newStepId(), type, action: "add", tag: "" };
+    else if (type === "crm_note") step = { id: newStepId(), type, text: "", details: true };
+    else if (type === "crm_task")
+      step = { id: newStepId(), type, title: "Rückruf: {{vorname}} {{nachname}}", description: "", dueDays: 1, priority: "medium", assignedTo: "", details: true };
     else {
       try {
         const r = await automationsApi.newEmail(id, `${name} – E-Mail ${flattenSteps(steps).filter((s) => s.type === "email").length + 1}`);
@@ -899,6 +904,62 @@ function StepBody({
           <p className="hint">Die Mail enthält automatisch Name, Kontaktdaten und – bei Anfragen – Quelle und Nachricht. Platzhalter: {"{{vorname}}"}, {"{{nachname}}"}.</p>
         </>
       );
+    case "crm_note":
+      return (
+        <>
+          <label>
+            Notiz
+            <textarea value={s.text} onChange={(e) => onChange({ text: e.target.value })} disabled={!editable} maxLength={4000} rows={3} placeholder="z. B. Hat sich über das Anfrageformular gemeldet." />
+          </label>
+          <label className="check-inline">
+            <input type="checkbox" checked={s.details} onChange={(e) => onChange({ details: e.target.checked })} disabled={!editable} /> Angaben zu Kontakt und Auslöser anhängen
+          </label>
+          <p className="hint">{CRM_STEP_HINT} Die Notiz landet am Photovate-Kontakt, sonst am Photovate-Lead des Kontakts; gibt es beides nicht, wird der Schritt übersprungen.</p>
+        </>
+      );
+    case "crm_task":
+      return (
+        <>
+          <label>
+            Titel
+            <input value={s.title} onChange={(e) => onChange({ title: e.target.value })} disabled={!editable} maxLength={200} />
+          </label>
+          <label>
+            Beschreibung
+            <textarea value={s.description} onChange={(e) => onChange({ description: e.target.value })} disabled={!editable} maxLength={4000} rows={2} />
+          </label>
+          <div className="row wrap" style={{ alignItems: "center" }}>
+            <label className="check-inline">
+              fällig in
+              <select value={s.dueDays} onChange={(e) => onChange({ dueDays: Number(e.target.value) })} disabled={!editable}>
+                {[0, 1, 2, 3, 5, 10, 20].map((d) => (
+                  <option key={d} value={d}>
+                    {d === 0 ? "am selben Tag" : `${d} Werktag${d > 1 ? "en" : ""}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="check-inline">
+              Priorität
+              <select value={s.priority} onChange={(e) => onChange({ priority: e.target.value as CrmTaskPriority })} disabled={!editable}>
+                {(Object.keys(CRM_TASK_PRIORITY_LABEL) as CrmTaskPriority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {CRM_TASK_PRIORITY_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <EmployeeSelect value={s.assignedTo} disabled={!editable} onChange={(v) => onChange({ assignedTo: v })} />
+            <label className="check-inline">
+              <input type="checkbox" checked={s.details} onChange={(e) => onChange({ details: e.target.checked })} disabled={!editable} /> Angaben anhängen
+            </label>
+          </div>
+          <p className="hint">
+            {CRM_STEP_HINT} Platzhalter: {"{{vorname}}"}, {"{{nachname}}"}. Aufgaben hängen in Photovate nicht am Kontakt – mit „Angaben anhängen“ stehen Name und
+            Kontaktdaten in der Beschreibung. Bei Projekt-Auslösern hängt die Aufgabe am Projekt.
+          </p>
+        </>
+      );
     case "tag":
       return (
         <div className="row wrap" style={{ alignItems: "center" }}>
@@ -1108,5 +1169,32 @@ function Runs({ automationId, steps }: { automationId: string; steps: Automation
         </div>
       )}
     </section>
+  );
+}
+
+const CRM_STEP_HINT = "Wird nur übertragen, wenn unter Einstellungen → Photovate der Bereich eingeschaltet ist; Testläufe schreiben nie nach Photovate.";
+
+let employeesPromise: Promise<{ id: string; name: string }[]> | null = null;
+
+/** Photovate-Mitarbeiter (einmal je Seitenaufruf live geladen). */
+function EmployeeSelect({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
+  const [list, setList] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    employeesPromise ??= crmWriteApi.employees().then((r) => r.employees).catch(() => ((employeesPromise = null), []));
+    void employeesPromise.then(setList);
+  }, []);
+  return (
+    <label className="check-inline">
+      für
+      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+        <option value="">– niemand –</option>
+        {value && list && !list.some((m) => m.id === value) && <option value={value}>(nicht mehr vorhanden)</option>}
+        {(list ?? []).map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

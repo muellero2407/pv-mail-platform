@@ -7,6 +7,7 @@ import { assetRoutes, brandRoutes } from "./assets.js";
 import { campaignRoutes } from "./campaigns.js";
 import { segmentRoutes } from "./segments.js";
 import { crmRoutes } from "./crm.js";
+import { crmWriteRoutes } from "./crm-write.js";
 import { importRoutes } from "./import.js";
 import { leadRoutes } from "./leads.js";
 import { automationRoutes } from "./automations.js";
@@ -39,6 +40,7 @@ export function adminRoutes(deps: AppDeps) {
   app.get("/me", (c) => c.json({ user: c.get("user") }));
   app.route("/suppressions", suppressionRoutes());
   app.route("/crm", crmRoutes(deps));
+  app.route("/crm-write", crmWriteRoutes(deps));
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
   app.route("/overview", overviewRoutes());
