@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ApiError, request } from "../api";
-import type { Testimonial } from "@pv/shared";
+import { DEFAULT_AB, type AbConfig, type Testimonial } from "@pv/shared";
 import { ProjectTypePicker } from "./ProjectTypePicker";
 import { assetsApi, newsletterApi, savedBlocksApi, segmentsApi, type AssetItem, type CampaignDetail, type SavedBlockItem, type SegmentListItem } from "./api";
 import {
@@ -43,6 +43,7 @@ import { PreviewModal } from "./PreviewModal";
 import { AudienceEditor, audienceSummary, loadSegmentOptions } from "./AudienceEditor";
 import type { SegmentOptions } from "./api";
 import { CampaignStatsPanel } from "./Stats";
+import { AbTestPanel } from "./AbTest";
 
 const ERRORS: Record<string, string> = {
   ...UPLOAD_ERRORS,
@@ -76,7 +77,7 @@ function withImage(b: Block, url: string, card?: number, alt = ""): Block {
 }
 const busyKey = (bid: string, card?: number) => (card === undefined ? bid : `${bid}#${card}`);
 
-type Compiled = { html: string; errors: string[]; mjml: string };
+type Compiled = { html: string; errors: string[]; mjml: string; htmlB: string | null; mjmlB: string };
 type Msg = { kind: "ok" | "error" | "warn"; text: string } | null;
 
 const hasType = (e: DragEvent, t: string) => Array.from(e.dataTransfer.types).includes(t);
@@ -92,6 +93,7 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [design, setDesign] = useState<Design | null>(null);
+  const [ab, setAb] = useState<AbConfig | null>(null);
   const [dirty, setDirty] = useState(false);
   const [compiled, setCompiled] = useState<Compiled | null>(null);
   const [saving, setSaving] = useState(false);
@@ -117,6 +119,7 @@ export function NewsletterEditor({ id }: { id: string }) {
         setData(d);
         setName(d.campaign.name);
         setSubject(d.campaign.subject ?? "");
+        setAb(d.campaign.ab_config ?? null);
         setDesign(d.design ? migrateDesign(d.design) : defaultDesign());
         setDirty(!d.design);
       })
@@ -146,6 +149,11 @@ export function NewsletterEditor({ id }: { id: string }) {
     [data],
   );
   const mjml = useMemo(() => (design && ctx ? toMjml(design, subject, ctx) : ""), [design, subject, ctx]);
+  // A/B-Test mit eigenem Vorschautext: zweite Fassung (nur der Vorschautext unterscheidet sich).
+  const mjmlB = useMemo(
+    () => (design && ctx && ab?.preheaderB.trim() ? toMjml({ ...design, preheader: ab.preheaderB }, ab.subjectB || subject, ctx) : ""),
+    [design, subject, ctx, ab],
+  );
 
   // MJML im Browser umwandeln (Bibliothek wird erst hier geladen).
   useEffect(() => {
@@ -155,19 +163,20 @@ export function NewsletterEditor({ id }: { id: string }) {
       void import("mjml-browser").then(({ default: mjml2html }) => {
         if (cancelled) return;
         const r = mjml2html(mjml, { validationLevel: "soft" });
-        setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage), mjml });
+        const htmlB = mjmlB ? mjml2html(mjmlB, { validationLevel: "soft" }).html : null;
+        setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage), mjml, htmlB, mjmlB });
       });
     }, 300);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [mjml]);
+  }, [mjml, mjmlB]);
 
   // Jede Änderung zählt mit (für „während des Speicherns geändert“).
   useEffect(() => {
     rev.current++;
-  }, [design, subject, name]);
+  }, [design, subject, name, ab]);
 
   // Automatisch speichern: höchstens alle 15 s – 15 s nach der ersten ungespeicherten Änderung (Weitertippen verschiebt das nicht),
   // sobald das HTML zur aktuellen Fassung passt.
@@ -178,14 +187,14 @@ export function NewsletterEditor({ id }: { id: string }) {
     else if (dirtySince.current === null) dirtySince.current = Date.now();
   }, [dirty]);
   useEffect(() => {
-    if (!dirty || saving || !compiled || compiled.mjml !== mjml || !editableNow) return;
+    if (!dirty || saving || !compiled || compiled.mjml !== mjml || compiled.mjmlB !== mjmlB || !editableNow) return;
     const due = (dirtySince.current ?? Date.now()) + AUTOSAVE_MS;
     const t = window.setTimeout(() => {
       dirtySince.current = Date.now(); // falls währenddessen weiter geändert wird: nächste Runde wieder in 15 s
       void saveRef.current({ quiet: true });
     }, Math.max(500, due - Date.now()));
     return () => window.clearTimeout(t);
-  }, [dirty, saving, compiled, mjml, editableNow]);
+  }, [dirty, saving, compiled, mjml, mjmlB, editableNow]);
 
   const editable = data?.campaign.status === "draft";
 
@@ -311,7 +320,8 @@ export function NewsletterEditor({ id }: { id: string }) {
     setSaving(true);
     if (!opts.quiet) setMessage(null);
     try {
-      await newsletterApi.save(id, { name, subject, design, mjml, html: compiled.html, text: toText(design, ctx) });
+      const abPart = data?.automation ? {} : { ab, html_b: ab ? compiled.htmlB : null };
+      await newsletterApi.save(id, { name, subject, design, mjml, html: compiled.html, text: toText(design, ctx), ...abPart });
       if (rev.current === startRev) setDirty(false);
       setAutoSave({ at: new Date(), error: null });
       if (!opts.quiet) setMessage({ kind: "ok", text: "Gespeichert." });
@@ -331,7 +341,7 @@ export function NewsletterEditor({ id }: { id: string }) {
 
   const brand = ctx.brand;
   const sel = design.blocks.find((b) => b.id === selected) ?? null;
-  const hints = warnings(design, subject, ctx);
+  const hints = [...warnings(design, subject, ctx), ...abHints(ab, subject)];
   const logo = logoUrl(ctx);
   const fontCss = fontFaceCss(ctx);
   const social = socialLinks(ctx);
@@ -605,6 +615,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           {!editable ? (
             <>
               <SendStatus campaignId={id} onChanged={reload} />
+              {data.campaign.ab_state && <AbTestPanel campaignId={id} onChanged={reload} />}
               {data.campaign.status !== "scheduled" && <CampaignStatsPanel campaignId={id} />}
               <CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />
             </>
@@ -640,6 +651,8 @@ export function NewsletterEditor({ id }: { id: string }) {
               ctx={ctx}
               subject={subject}
               setSubject={(s) => (setSubject(s), setDirty(true))}
+              ab={data.automation ? undefined : ab}
+              setAb={(v) => (setAb(v), setDirty(true))}
               design={design}
               update={update}
               editable={editable}
@@ -692,6 +705,8 @@ export function NewsletterEditor({ id }: { id: string }) {
         <SendDialog
           campaignId={id}
           subject={subject}
+          ab={ab}
+          setAb={(v) => (setAb(v), setDirty(true))}
           hints={hints}
           ensureSaved={save}
           onClose={() => setSendOpen(false)}
@@ -1629,8 +1644,13 @@ function NewsletterSettings({
   brandPicker,
   projectPicker,
   automationMail,
+  ab,
+  setAb,
 }: {
   automationMail?: boolean;
+  /** undefined = kein A/B-Test möglich (Automations-Mail) */
+  ab?: AbConfig | null;
+  setAb: (v: AbConfig | null) => void;
   id: string;
   ctx: BrandContext;
   subject: string;
@@ -1706,6 +1726,7 @@ function NewsletterSettings({
           </div>
         </Field>
         <InboxPreview subject={subject} preheader={design.preheader} fallbackText={toText(design, ctx)} sender={ctx.companyName} />
+        {ab !== undefined && <AbSubjectFields ab={ab} setAb={setAb} subject={subject} preheader={design.preheader} editable={editable} ctx={ctx} fallbackText={toText(design, ctx)} />}
       </SideSection>
 
       {(!automationMail || projectPicker) && (
@@ -1780,7 +1801,82 @@ function LengthHint({ text, good, max }: { text: string; good: number; max: numb
 }
 
 /** So erscheint die Mail in der Liste des Posteingangs (Beispieldaten für Platzhalter). */
-function InboxPreview({ subject, preheader, fallbackText, sender }: { subject: string; preheader: string; fallbackText: string; sender: string }) {
+/** Hinweise zum A/B-Test (Betreff B fehlt bzw. gleich A) – „Betreff …“ sperrt den Versand. */
+function abHints(ab: AbConfig | null, subject: string): string[] {
+  if (!ab) return [];
+  if (!ab.subjectB.trim()) return ["Betreff B für den A/B-Test fehlt (oder Häkchen „Zwei Betreffzeilen testen“ entfernen)."];
+  if (ab.subjectB.trim().toLowerCase() === subject.trim().toLowerCase()) return ["Betreff B ist gleich Betreff A – bitte eine andere Formulierung testen."];
+  return [];
+}
+
+/** Häkchen „Zwei Betreffzeilen testen“ mit Betreff B und optionalem Vorschautext B. */
+function AbSubjectFields({
+  ab,
+  setAb,
+  subject,
+  preheader,
+  editable,
+  ctx,
+  fallbackText,
+}: {
+  ab: AbConfig | null;
+  setAb: (v: AbConfig | null) => void;
+  subject: string;
+  preheader: string;
+  editable: boolean;
+  ctx: BrandContext;
+  fallbackText: string;
+}) {
+  const refB = useRef<HTMLInputElement>(null);
+  return (
+    <div className="ab-box">
+      <label className="check-inline">
+        <input type="checkbox" checked={!!ab} disabled={!editable} onChange={(e) => setAb(e.target.checked ? { ...DEFAULT_AB } : null)} />
+        <span>
+          <strong>Zwei Betreffzeilen testen</strong> (A/B-Test)
+        </span>
+      </label>
+      {ab && (
+        <>
+          <p className="hint" style={{ marginTop: 4 }}>
+            Ein Teil der Empfänger bekommt Betreff A (oben), ein gleich großer Teil Betreff B. Nach der Testzeit geht der bessere Betreff automatisch an alle übrigen.
+            Testgruppe, Dauer und Kennzahl wählen Sie beim Versenden. Die Testmail kommt zweimal (A und B).
+          </p>
+          <Field label="Betreff B">
+            <input
+              ref={refB}
+              value={ab.subjectB}
+              onChange={(e) => setAb({ ...ab, subjectB: e.target.value })}
+              disabled={!editable}
+              maxLength={300}
+              placeholder="andere Formulierung, z. B. als Frage"
+            />
+            <div className="nl-field-foot">
+              {editable ? (
+                <PlaceholderMenu className="linklike" label="Platzhalter einfügen" onInsert={(t) => insertIntoInput(refB, ab.subjectB, t, (v) => setAb({ ...ab, subjectB: v }))} />
+              ) : (
+                <span />
+              )}
+              <LengthHint text={ab.subjectB} good={50} max={70} />
+            </div>
+          </Field>
+          <Field label="Vorschautext B (optional)">
+            <input
+              value={ab.preheaderB}
+              onChange={(e) => setAb({ ...ab, preheaderB: e.target.value })}
+              disabled={!editable}
+              maxLength={200}
+              placeholder="leer = gleicher Vorschautext wie A"
+            />
+          </Field>
+          <InboxPreview subject={ab.subjectB || subject} preheader={ab.preheaderB.trim() ? ab.preheaderB : preheader} fallbackText={fallbackText} sender={ctx.companyName} label="B" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function InboxPreview({ subject, preheader, fallbackText, sender, label }: { subject: string; preheader: string; fallbackText: string; sender: string; label?: string }) {
   const subj = previewPersonalize(subject).trim();
   const pre = previewPersonalize(preheader).trim();
   // Ohne Vorschautext zeigen Postfächer den Anfang des Mailtextes.
@@ -1793,7 +1889,7 @@ function InboxPreview({ subject, preheader, fallbackText, sender }: { subject: s
   const now = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   return (
     <div className="inbox-preview" aria-label="Vorschau im Posteingang">
-      <div className="inbox-label">So sieht es im Posteingang aus (Handy)</div>
+      <div className="inbox-label">{label ? `Variante ${label} im Posteingang` : "So sieht es im Posteingang aus (Handy)"}</div>
       <div className="inbox-row">
         <div className="inbox-avatar" aria-hidden>
           {(sender.trim()[0] ?? "M").toUpperCase()}

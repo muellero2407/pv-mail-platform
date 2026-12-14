@@ -10,6 +10,7 @@
  * 4. Sind keine wartenden Nachrichten mehr übrig, ist der Newsletter „versendet“.
  * Ein Wächter im Minuten-Takt stellt hängengebliebene Nachrichten erneut in die Queue.
  */
+import { AB_LIMITS, abGroupSize, decideAbWinner, normalizeAbConfig, type AbConfig, type AbState, type AbVariantResult } from "@pv/shared";
 import { audiencesOf, forRecipient, visibleBlocks } from "./audience.js";
 import type { Env, SendJob } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -50,12 +51,41 @@ export interface CampaignForSend {
   html: string | null;
   text: string | null;
   design_json: string | null;
+  html_b: string | null;
+  ab_config: string | null;
+  ab_state: string | null;
+}
+
+export function parseAbState(raw: string | null | undefined): AbState | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as AbState;
+    return v && (v.phase === "testing" || v.phase === "decided") ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseAbConfig(raw: string | null | undefined): AbConfig | null {
+  if (!raw) return null;
+  try {
+    return normalizeAbConfig(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** Betreff bzw. HTML-Fassung, die eine Nachricht bekommt: Testgruppe nach Variante, Rest nach Gewinner. */
+export function usesVariantB(variant: string | null, state: AbState | null): boolean {
+  if (variant === "b") return true;
+  if (variant === "a") return false;
+  return state?.phase === "decided" && state.winner === "b";
 }
 
 export async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
   return db
     .prepare(
-      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, t.html, t.text, t.design_json
+      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, c.ab_config, c.ab_state, t.html, t.text, t.design_json, t.html_b
        FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.channel = 'email'`,
     )
     .bind(id)
@@ -99,33 +129,151 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
 
   await registerLinks(db, c, iso);
 
+  const ab = parseAbConfig(c.ab_config);
+  let state = parseAbState(c.ab_state);
+  if (ab && ab.subjectB && !state) {
+    // A/B-Test: Zustand zuerst festhalten (nur einmal), dann die Testgruppen anlegen.
+    const eligible = await countEligible(db, c, campaignId);
+    state =
+      eligible >= AB_LIMITS.minRecipients
+        ? { phase: "testing", decideAt: new Date(now.getTime() + ab.hours * 3_600_000).toISOString() }
+        : { phase: "decided", decideAt: iso, winner: "a", decidedAt: iso, decidedBy: "system", reason: `nur ${eligible} Empfänger – Versand ohne Test mit Betreff A` };
+    const r = await db.prepare(`UPDATE campaigns SET ab_state = ?, updated_at = ? WHERE id = ? AND ab_state IS NULL`).bind(JSON.stringify(state), iso, campaignId).run();
+    if (!r.meta.changes) state = parseAbState((await loadCampaign(db, campaignId))?.ab_state);
+  }
+  if (ab && state?.phase === "testing") {
+    const has = await db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND kind = 'campaign'`).bind(campaignId).first<{ n: number }>();
+    if (!has?.n) {
+      const size = abGroupSize(await countEligible(db, c, campaignId), ab.percent);
+      await insertRecipients(db, c, { subject: c.subject, variant: "a", limit: size }, iso);
+      await insertRecipients(db, c, { subject: ab.subjectB, variant: "b", limit: size }, iso);
+    }
+    const eligibleRest = await countEligible(db, c, campaignId);
+    const sent = await enqueueRecipients(env, campaignId, iso, eligibleRest);
+    return { recipients: sent };
+  }
+  const subject = usesVariantB(null, state) && ab ? ab.subjectB : c.subject;
+  await insertRecipients(db, c, { subject, variant: null }, iso);
+  const total = await enqueueRecipients(env, campaignId, iso, 0);
+  await finishIfDone(db, campaignId, iso);
+  return { recipients: total };
+}
+
+async function segmentWhereOf(db: D1Database, c: CampaignForSend) {
   const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
-  const where = segmentWhere(seg ? parseDefinition(seg.definition) : null);
+  return segmentWhere(seg ? parseDefinition(seg.definition) : null);
+}
+
+/** Empfänger der Zielgruppe, die noch keine Nachricht dieses Newsletters haben. */
+async function countEligible(db: D1Database, c: CampaignForSend, campaignId: string): Promise<number> {
+  const where = await segmentWhereOf(db, c);
+  const r = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM contacts c WHERE ${where.sql}
+         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = ? AND m.kind = 'campaign' AND m.contact_id = c.id)`,
+    )
+    .bind(...where.params, campaignId)
+    .first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+/** Legt Empfänger als wartende Nachrichten an – idempotent, je Kontakt höchstens einmal; mit limit zufällig ausgewählt. */
+async function insertRecipients(
+  db: D1Database,
+  c: CampaignForSend,
+  opts: { subject: string | null; variant: "a" | "b" | null; limit?: number },
+  iso: string,
+): Promise<void> {
+  const where = await segmentWhereOf(db, c);
   // IDs: 26 Zeichen Großbuchstaben-Hex (gültig für signierte Links, siehe lib/signed-id.ts).
   await db
     .prepare(
-      `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, address, subject, status, provider, created_at, updated_at)
-       SELECT upper(hex(randomblob(13))), 'email', 'campaign', c.id, ?, c.email, ?, 'queued', 'ses', ?, ?
+      `INSERT INTO messages (id, channel, kind, contact_id, campaign_id, address, subject, variant, status, provider, created_at, updated_at)
+       SELECT upper(hex(randomblob(13))), 'email', 'campaign', c.id, ?, c.email, ?, ?, 'queued', 'ses', ?, ?
        FROM contacts c
        WHERE ${where.sql}
-         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = ? AND m.kind = 'campaign' AND m.contact_id = c.id)`,
+         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.campaign_id = ? AND m.kind = 'campaign' AND m.contact_id = c.id)
+       ${opts.limit ? "ORDER BY random() LIMIT ?" : ""}`,
     )
-    .bind(campaignId, c.subject, iso, iso, ...where.params, campaignId)
+    .bind(c.id, opts.subject, opts.variant, iso, iso, ...where.params, c.id, ...(opts.limit ? [opts.limit] : []))
     .run();
+}
 
+/** Zählt die Empfänger (plus noch ausstehende) und reiht noch nicht eingereihte Nachrichten ein. */
+async function enqueueRecipients(env: Env, campaignId: string, iso: string, outstanding: number): Promise<number> {
+  const db = env.DB;
   const total = await db
     .prepare(`SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND kind = 'campaign'`)
     .bind(campaignId)
     .first<{ n: number }>();
-  await db.prepare(`UPDATE campaigns SET recipients_total = ?, updated_at = ? WHERE id = ?`).bind(total?.n ?? 0, iso, campaignId).run();
-
+  const n = (total?.n ?? 0) + outstanding;
+  await db.prepare(`UPDATE campaigns SET recipients_total = ?, updated_at = ? WHERE id = ?`).bind(n, iso, campaignId).run();
   const pending = await db
     .prepare(`SELECT id FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND status = 'queued' AND enqueued_at IS NULL ORDER BY id`)
     .bind(campaignId)
     .all<{ id: string }>();
   await enqueue(env, campaignId, pending.results.map((r) => r.id), iso);
+  return n;
+}
+
+/** Ergebnis der beiden Testgruppen. */
+export async function abResults(db: D1Database, campaignId: string): Promise<{ a: AbVariantResult; b: AbVariantResult }> {
+  const rows = await db
+    .prepare(
+      `SELECT variant, COUNT(*) AS sent,
+              SUM(CASE WHEN status IN ('sent','delivered','complained') THEN 1 ELSE 0 END) AS reached,
+              SUM(CASE WHEN opened_at IS NOT NULL THEN 1 ELSE 0 END) AS opened,
+              SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked
+       FROM messages WHERE campaign_id = ? AND kind = 'campaign' AND variant IN ('a', 'b') GROUP BY variant`,
+    )
+    .bind(campaignId)
+    .all<AbVariantResult & { variant: "a" | "b" }>();
+  const empty = (): AbVariantResult => ({ sent: 0, reached: 0, opened: 0, clicked: 0 });
+  const out = { a: empty(), b: empty() };
+  for (const r of rows.results) out[r.variant] = { sent: r.sent, reached: r.reached ?? 0, opened: r.opened ?? 0, clicked: r.clicked ?? 0 };
+  return out;
+}
+
+/**
+ * Beendet den A/B-Test: Gewinner festlegen (automatisch nach Kennzahl oder von Hand) und alle übrigen Empfänger
+ * mit dem Gewinner-Betreff einreihen. Nur einmal wirksam.
+ */
+export async function decideAbTest(
+  env: Env,
+  campaignId: string,
+  now = new Date(),
+  manual?: { winner: "a" | "b"; by: string },
+): Promise<AbState> {
+  const db = env.DB;
+  const iso = now.toISOString();
+  const c = await loadCampaign(db, campaignId);
+  if (!c) throw new Error("not_found");
+  const ab = parseAbConfig(c.ab_config);
+  const state = parseAbState(c.ab_state);
+  if (!ab || state?.phase !== "testing") throw new Error("not_testing");
+  if (c.status !== "sending") throw new Error("not_sending");
+  if (!env.SEND_QUEUE) throw new Error("queue_not_configured");
+  const result = await abResults(db, campaignId);
+  const auto = decideAbWinner(result.a, result.b, ab.metric);
+  const next: AbState = {
+    ...state,
+    phase: "decided",
+    winner: manual?.winner ?? auto.winner,
+    decidedAt: iso,
+    decidedBy: manual?.by ?? "system",
+    result,
+    reason: manual ? `von Hand gewählt (${auto.reason})` : auto.reason,
+  };
+  const r = await db
+    .prepare(`UPDATE campaigns SET ab_state = ?, updated_at = ? WHERE id = ? AND json_extract(ab_state, '$.phase') = 'testing'`)
+    .bind(JSON.stringify(next), iso, campaignId)
+    .run();
+  if (!r.meta.changes) throw new Error("not_testing");
+  await insertRecipients(db, c, { subject: next.winner === "b" ? ab.subjectB : c.subject, variant: null }, iso);
+  await enqueueRecipients(env, campaignId, iso, 0);
+  await insertEventStmt(db, { type: "campaign.ab_decided", channel: "email", campaignId, data: { winner: next.winner, by: next.decidedBy } }).run();
   await finishIfDone(db, campaignId, iso);
-  return { recipients: total?.n ?? 0 };
+  return next;
 }
 
 /**
@@ -189,7 +337,10 @@ export async function finishIfDone(db: D1Database, campaignId: string, iso: stri
     .first<{ n: number }>();
   if ((left?.n ?? 0) > 0) return false;
   const r = await db
-    .prepare(`UPDATE campaigns SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ? AND status = 'sending'`)
+    .prepare(
+      `UPDATE campaigns SET status = 'sent', finished_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'sending' AND (ab_state IS NULL OR json_extract(ab_state, '$.phase') <> 'testing')`,
+    )
     .bind(iso, iso, campaignId)
     .run();
   if (r.meta.changes) {
@@ -212,15 +363,21 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
   const service = new SendService(env, provider ?? createMailProvider(env));
   const tracked = trackingEnabled(env);
   // Links und Pixel einmal je Päckchen umschreiben; je Mail wird nur noch die signierte Kennung eingesetzt.
-  const preparedHtml = tracked ? prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)) : c.html;
+  const links = tracked ? await linkIds(db, c.id) : null;
+  const prepared = (html: string) => (links ? prepareTrackedHtml(html, env.PUBLIC_BASE_URL, links) : html);
+  const preparedHtml = prepared(c.html);
+  // A/B-Test: Betreff B und ggf. eigene HTML-Fassung (Vorschautext B) für Variante B bzw. Gewinner B.
+  const ab = parseAbConfig(c.ab_config);
+  const abState = parseAbState(c.ab_state);
+  const preparedHtmlB = ab && c.html_b ? prepared(c.html_b) : preparedHtml;
   const rows = await db
     .prepare(
-      `SELECT m.id, m.contact_id, m.address, c.email, ${PERSONAL_COLUMNS}
+      `SELECT m.id, m.contact_id, m.address, m.variant, c.email, ${PERSONAL_COLUMNS}
        FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id ${PERSONAL_JOIN}
        WHERE m.id IN (${ids.map(() => "?").join(",")}) AND m.campaign_id = ? AND m.status = 'queued'`,
     )
     .bind(...ids, job.campaignId)
-    .all<PersonalData & { id: string; contact_id: string | null; address: string; email: string | null }>();
+    .all<PersonalData & { id: string; contact_id: string | null; address: string; variant: string | null; email: string | null }>();
 
   // Bausteine „nur für bestimmte Empfänger“: einmal je Päckchen für alle Empfänger prüfen.
   const audiences = audiencesOf(c.design_json);
@@ -238,12 +395,14 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
     const person: PersonalData = { ...m, email: m.email ?? m.address };
     let outcome;
     try {
-      const html = tracked ? forMessage(preparedHtml, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;
+      const useB = !!ab && usesVariantB(m.variant, abState);
+      const base = useB ? preparedHtmlB : preparedHtml;
+      const html = tracked ? forMessage(base, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;
       // Empfänger ohne Kontakt (sollte bei Newslettern nicht vorkommen): bedingte Bausteine weglassen.
       const seen = m.contact_id ? (visible.get(m.contact_id) ?? new Set<string>()) : new Set<string>();
       outcome = await service.sendEmail({
         to: m.email ?? m.address,
-        subject: personalize(c.subject ?? "", person, "text"),
+        subject: personalize((useB ? ab.subjectB : c.subject) ?? "", person, "text"),
         html: personalize(forRecipient(html, audiences, seen), person, "html"),
         text: personalize(forRecipient(c.text, audiences, seen), person, "text"),
         kind: "campaign",
@@ -291,6 +450,22 @@ export async function runCampaignTick(env: Env, now = new Date()): Promise<{ sta
       const msg = e instanceof Error ? e.message : String(e);
       await db.prepare(`UPDATE campaigns SET send_error = ?, updated_at = ? WHERE id = ?`).bind(msg.slice(0, 300), iso, d.id).run();
       console.error("Newsletter-Start fehlgeschlagen:", d.id, msg);
+    }
+  }
+
+  // A/B-Tests, deren Testdauer abgelaufen ist: Gewinner festlegen und Rest einreihen.
+  const abDue = await db
+    .prepare(
+      `SELECT id FROM campaigns WHERE channel = 'email' AND status = 'sending' AND ab_state IS NOT NULL
+         AND json_extract(ab_state, '$.phase') = 'testing' AND json_extract(ab_state, '$.decideAt') <= ? LIMIT 3`,
+    )
+    .bind(iso)
+    .all<{ id: string }>();
+  for (const d of abDue.results) {
+    try {
+      await decideAbTest(env, d.id, now);
+    } catch (e) {
+      console.error("A/B-Entscheidung fehlgeschlagen:", d.id, e instanceof Error ? e.message : e);
     }
   }
 

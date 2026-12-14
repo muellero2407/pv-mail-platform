@@ -1,4 +1,4 @@
-import type { Brand, PersonalData, SegmentDefinition } from "@pv/shared";
+import type { AbConfig, AbState, AbVariantResult, Brand, PersonalData, SegmentDefinition } from "@pv/shared";
 import { ApiError, request } from "../api";
 import type { Block, Design } from "./design";
 
@@ -26,6 +26,8 @@ export interface CampaignDetail {
     recipients_total?: number | null;
     scheduled_by?: string | null;
     send_error?: string | null;
+    ab_config?: AbConfig | null;
+    ab_state?: AbState | null;
   };
   projectTypes?: { id: string; name: string }[];
   queueConfigured?: boolean;
@@ -39,6 +41,13 @@ export interface CampaignDetail {
   builtinLogoUrl: string | null;
   companyName: string;
   imagesConfigured: boolean;
+}
+
+export interface AbInfo {
+  config: AbConfig;
+  state: AbState;
+  subjectA: string | null;
+  live: { a: AbVariantResult; b: AbVariantResult };
 }
 
 export interface CampaignStats {
@@ -148,7 +157,7 @@ export const newsletterApi = {
   create: (name: string) => request<{ id: string }>(base, { method: "POST", body: JSON.stringify({ name }) }),
   get: (id: string) => request<CampaignDetail>(`${base}/${encodeURIComponent(id)}`),
   setBrand: (id: string, brand_id: string | null) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ brand_id }) }),
-  save: (id: string, body: { name: string; subject: string; design: Design; mjml: string; html: string; text: string }) =>
+  save: (id: string, body: { name: string; subject: string; design: Design; mjml: string; html: string; text: string; ab?: AbConfig | null; html_b?: string | null }) =>
     request<{ ok: true; updated_at: string }>(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   duplicate: (id: string) => request<{ id: string }>(`${base}/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: "{}" }),
   remove: (id: string) => request<{ ok: true }>(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -156,7 +165,9 @@ export const newsletterApi = {
   insights: () => request<Insights>(`${base}/insights`),
   attribution: () => request<{ settings: AttributionSettings; statuses: { id: string; name: string }[] }>(`${base}/attribution`),
   saveAttribution: (s: AttributionSettings) => request<{ settings: AttributionSettings }>(`${base}/attribution`, { method: "PUT", body: JSON.stringify(s) }),
-  stats: (id: string) => request<{ stats: CampaignStats }>(`${base}/${encodeURIComponent(id)}/stats`),
+  stats: (id: string) => request<{ stats: CampaignStats; ab?: AbInfo | null }>(`${base}/${encodeURIComponent(id)}/stats`),
+  decideAb: (id: string, winner: "a" | "b") =>
+    request<{ ok: true; state: AbState }>(`${base}/${encodeURIComponent(id)}/ab/decide`, { method: "POST", body: JSON.stringify({ winner }) }),
   test: (id: string, to: string[]) =>
     request<TestResult>(`${base}/${encodeURIComponent(id)}/test`, { method: "POST", body: JSON.stringify({ to }) }),
 };

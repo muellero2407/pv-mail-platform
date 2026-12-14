@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, request } from "../api";
+import { AB_LIMITS, AB_METRIC_LABEL, type AbConfig, type AbState } from "@pv/shared";
 import { segmentsApi } from "./api";
 
 export interface Progress {
@@ -22,14 +23,16 @@ export interface SendCampaign {
   recipients_total: number | null;
   scheduled_by: string | null;
   send_error: string | null;
+  ab_config?: AbConfig | null;
+  ab_state?: AbState | null;
 }
 
 const base = (id: string) => `/api/admin/campaigns/${encodeURIComponent(id)}`;
 export const sendApi = {
-  send: (id: string, scheduledAt: string | null) =>
+  send: (id: string, scheduledAt: string | null, ab?: Pick<AbConfig, "percent" | "hours" | "metric"> | null) =>
     request<{ status: string; recipients?: number; scheduledAt?: string; error?: string }>(`${base(id)}/send`, {
       method: "POST",
-      body: JSON.stringify(scheduledAt ? { scheduledAt } : {}),
+      body: JSON.stringify({ ...(scheduledAt ? { scheduledAt } : {}), ...(ab ? { ab } : {}) }),
     }),
   progress: (id: string) => request<{ campaign: SendCampaign; progress: Progress }>(`${base(id)}/progress`),
   action: (id: string, action: "unschedule" | "pause" | "resume" | "cancel") => request<{ ok: true }>(`${base(id)}/${action}`, { method: "POST", body: "{}" }),
@@ -49,6 +52,10 @@ const ERRORS: Record<string, string> = {
   not_paused: "Der Versand ist nicht pausiert.",
   not_sending: "Der Versand läuft gerade nicht.",
   not_scheduled: "Der Newsletter ist nicht (mehr) geplant.",
+  ab_subject_missing: "Für den A/B-Test fehlt Betreff B.",
+  ab_same_subject: "Betreff B ist gleich Betreff A.",
+  ab_too_few: `Für einen A/B-Test braucht es mindestens ${AB_LIMITS.minRecipients} Empfänger. Bitte das Häkchen „Zwei Betreffzeilen testen“ entfernen.`,
+  not_testing: "Der A/B-Test ist bereits entschieden.",
 };
 const errText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.message] ?? e.message : String(e));
 const nf = new Intl.NumberFormat("de-DE");
@@ -65,6 +72,8 @@ function localInput(d: Date): string {
 export function SendDialog({
   campaignId,
   subject,
+  ab,
+  setAb,
   hints,
   ensureSaved,
   onClose,
@@ -72,6 +81,8 @@ export function SendDialog({
 }: {
   campaignId: string;
   subject: string;
+  ab: AbConfig | null;
+  setAb: (v: AbConfig) => void;
   hints: string[];
   ensureSaved: () => Promise<boolean>;
   onClose: () => void;
@@ -91,6 +102,8 @@ export function SendDialog({
     segmentsApi.campaignRecipients(campaignId).then(setRecipients).catch((e: unknown) => setError(errText(e)));
   }, [campaignId]);
 
+  const group = recipients ? Math.max(1, Math.floor((recipients.count * (ab?.percent ?? 0)) / 200)) : 0;
+  const abTooFew = !!ab && !!recipients && recipients.count < AB_LIMITS.minRecipients;
   const blocking = hints.filter((h) => h.startsWith("Betreff") || h.startsWith("Fußzeile"));
   const whenDate = new Date(when);
   const whenValid = mode === "now" || (!Number.isNaN(whenDate.getTime()) && whenDate.getTime() > Date.now());
@@ -100,13 +113,15 @@ export function SendDialog({
     setError(null);
     try {
       if (!(await ensureSaved())) return;
-      const r = await sendApi.send(campaignId, mode === "later" ? whenDate.toISOString() : null);
+      const r = await sendApi.send(campaignId, mode === "later" ? whenDate.toISOString() : null, ab ? { percent: ab.percent, hours: ab.hours, metric: ab.metric } : null);
       onDone(
         r.status === "scheduled"
           ? `Geplant für ${fmtBerlin(r.scheduledAt ?? null)}.`
           : r.status === "start_delayed"
             ? "Versand wird in Kürze gestartet."
-            : `Versand gestartet an ${nf.format(r.recipients ?? 0)} Empfänger.`,
+            : ab
+              ? `A/B-Test gestartet: je ${nf.format(group)} Empfänger bekommen Betreff A bzw. B, die übrigen folgen nach ${ab.hours} Std.`
+              : `Versand gestartet an ${nf.format(r.recipients ?? 0)} Empfänger.`,
       );
     } catch (e) {
       setError(errText(e));
@@ -122,9 +137,15 @@ export function SendDialog({
         <table className="compact" style={{ width: "100%", marginBottom: 12 }}>
           <tbody>
             <tr>
-              <th style={{ width: 120 }}>Betreff</th>
+              <th style={{ width: 120 }}>{ab ? "Betreff A" : "Betreff"}</th>
               <td>{subject || <span className="muted">–</span>}</td>
             </tr>
+            {ab && (
+              <tr>
+                <th>Betreff B</th>
+                <td>{ab.subjectB || <span className="muted">–</span>}</td>
+              </tr>
+            )}
             <tr>
               <th>Empfänger</th>
               <td>
@@ -152,6 +173,48 @@ export function SendDialog({
           </div>
         )}
 
+        {ab && (
+          <div className="ab-send">
+            <div className="sfield-label">A/B-Test</div>
+            <div className="ab-send-grid">
+              <label>
+                Testgruppe
+                <select value={ab.percent} onChange={(e) => setAb({ ...ab, percent: Number(e.target.value) })}>
+                  {[10, 20, 30, 40, 50].map((p) => (
+                    <option key={p} value={p}>
+                      {p} %
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Testdauer
+                <select value={ab.hours} onChange={(e) => setAb({ ...ab, hours: Number(e.target.value) })}>
+                  {[1, 2, 4, 8, 12, 24, 48].map((h) => (
+                    <option key={h} value={h}>
+                      {h} Std.
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Gewinner nach
+                <select value={ab.metric} onChange={(e) => setAb({ ...ab, metric: e.target.value === "opens" ? "opens" : "clicks" })}>
+                  <option value="clicks">Klicks</option>
+                  <option value="opens">Öffnungen</option>
+                </select>
+              </label>
+            </div>
+            {recipients && !abTooFew && (
+              <p className="hint">
+                Je <strong>{nf.format(group)}</strong> Empfänger ({ab.percent / 2} %) bekommen Betreff A bzw. B (zufällig gewählt). Nach {ab.hours} Std. geht der Betreff mit der höheren{" "}
+                {AB_METRIC_LABEL[ab.metric]} an die übrigen {nf.format(Math.max(0, recipients.count - 2 * group))}. Liegt B nicht mindestens 1 Prozentpunkt vorn, bleibt es bei A.
+                {ab.metric === "opens" ? " Öffnungen sind wegen Apple Mail ungenauer als Klicks." : " Klicks sind die verlässlichste Kennzahl."}
+              </p>
+            )}
+            {abTooFew && <p className="msg error small">{ERRORS.ab_too_few}</p>}
+          </div>
+        )}
         {blocking.length > 0 && (
           <ul className="msg error nl-hints">
             {blocking.map((h) => (
@@ -172,11 +235,13 @@ export function SendDialog({
           <button type="button" className="secondary" onClick={onClose} disabled={busy}>
             Abbrechen
           </button>
-          <button type="button" onClick={() => void go()} disabled={busy || !checked || !recipients?.count || blocking.length > 0 || !whenValid}>
+          <button type="button" onClick={() => void go()} disabled={busy || !checked || !recipients?.count || blocking.length > 0 || !whenValid || abTooFew}>
             {busy
               ? "Bitte warten …"
               : mode === "now"
-                ? `Jetzt an ${recipients ? nf.format(recipients.count) : "…"} Empfänger senden`
+                ? ab
+                  ? "A/B-Test jetzt starten"
+                  : `Jetzt an ${recipients ? nf.format(recipients.count) : "…"} Empfänger senden`
                 : "Versand planen"}
           </button>
         </div>
@@ -252,6 +317,12 @@ export function SendStatus({ campaignId, onChanged }: { campaignId: string; onCh
       )}
       {c.status !== "scheduled" && (
         <>
+          {c.ab_state?.phase === "testing" && (
+            <p className="msg warn small">
+              <strong>A/B-Test läuft</strong> bis {fmtBerlin(c.ab_state.decideAt)}. Verschickt wird zunächst nur an die Testgruppe; die übrigen{" "}
+              {nf.format(Math.max(0, (c.recipients_total ?? 0) - p.total))} Empfänger folgen mit dem besseren Betreff.
+            </p>
+          )}
           <div className="progress" style={{ margin: "8px 0" }}>
             <div style={{ width: `${pct}%` }} />
           </div>

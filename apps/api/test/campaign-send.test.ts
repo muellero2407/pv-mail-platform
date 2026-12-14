@@ -232,3 +232,111 @@ describe("Bausteine nur für bestimmte Empfänger", () => {
     }
   });
 });
+
+describe("A/B-Test Betreff", () => {
+  it("prüft Betreff B und Mindestzahl, Testmail schickt beide Fassungen", async () => {
+    const { call, camp } = await setup();
+    await call(`/campaigns/${camp.id}`, "PUT", { ab: { subjectB: "neues für {{vorname|sie}}" } });
+    expect(await (await call(`/campaigns/${camp.id}/send`, "POST", {})).json()).toEqual({ error: "ab_same_subject" });
+    await call(`/campaigns/${camp.id}`, "PUT", { ab: { subjectB: "Anderer Betreff" } });
+    expect(await (await call(`/campaigns/${camp.id}/send`, "POST", {})).json()).toEqual({ error: "ab_too_few", recipients: 3, min: 100 });
+    const detail = (await (await call(`/campaigns/${camp.id}`)).json()) as { campaign: { ab_config: { subjectB: string; percent: number } } };
+    expect(detail.campaign.ab_config).toMatchObject({ subjectB: "Anderer Betreff", percent: 20 });
+
+    const t = (await (await call(`/campaigns/${camp.id}/test`, "POST", { to: "ab-test@example.test" })).json()) as { results: unknown[] };
+    expect(t.results).toHaveLength(2);
+    const subjects = (
+      await env.DB.prepare(`SELECT subject FROM messages WHERE campaign_id = ? AND kind = 'test' ORDER BY subject`).bind(camp.id).all<{ subject: string }>()
+    ).results.map((r) => r.subject);
+    expect(subjects).toEqual(["[Test A] Neues für Sie", "[Test B] Anderer Betreff"]);
+
+    // A/B wieder aus → normaler Versand möglich
+    await call(`/campaigns/${camp.id}`, "PUT", { ab: null });
+    expect((await call(`/campaigns/${camp.id}/send`, "POST", {})).status).toBe(200);
+  });
+
+  it("schickt erst die Testgruppen, dann den Gewinner an den Rest", async () => {
+    const { call, queue, testEnv, camp, city, id } = await setup();
+    const now = new Date().toISOString();
+    const stmts = Array.from({ length: 117 }, (_, i) =>
+      env.DB.prepare(`INSERT INTO contacts (id, email, first_name, status, city, created_at, updated_at) VALUES (?, ?, 'X', 'subscribed', ?, ?, ?)`).bind(
+        id(`ab${i}`),
+        `${id(`ab${i}`)}@example.test`,
+        city,
+        now,
+        now,
+      ),
+    );
+    await env.DB.batch(stmts);
+    const htmlB = HTML.replace("<p>Hallo", "<p>VORSCHAU-B</p><p>Hallo");
+    expect((await call(`/campaigns/${camp.id}`, "PUT", { ab: { subjectB: "B: {{vorname|Hallo}}" }, html_b: htmlB })).status).toBe(200);
+
+    const start = await call(`/campaigns/${camp.id}/send`, "POST", { ab: { percent: 20, hours: 4, metric: "clicks" } });
+    expect(await start.json()).toMatchObject({ status: "sending", recipients: 120 });
+    const first = queue.take().flatMap((j) => j.messageIds);
+    expect(first).toHaveLength(24); // 20 % von 120 = 24, je 12
+
+    const provider = new RecordingMailProvider();
+    await processSendJob(testEnv, { campaignId: camp.id, messageIds: first.slice(0, 24) }, provider);
+    const bMails = provider.sent.filter((m) => m.subject.startsWith("B: "));
+    expect(bMails).toHaveLength(12);
+    expect(bMails.every((m) => m.html.includes("VORSCHAU-B"))).toBe(true);
+    expect(provider.sent.filter((m) => m.subject.startsWith("Neues für")).every((m) => !m.html.includes("VORSCHAU-B"))).toBe(true);
+
+    // Während des Tests: nicht „versendet“, Rest wartet.
+    let prog = (await (await call(`/campaigns/${camp.id}/progress`)).json()) as { campaign: { status: string; ab_state: { phase: string } } };
+    expect(prog.campaign).toMatchObject({ status: "sending", ab_state: { phase: "testing" } });
+    await runCampaignTick(testEnv, new Date(Date.now() + 3600_000));
+    expect(queue.take().filter((j) => j.campaignId === camp.id)).toHaveLength(0);
+
+    // B wird dreimal geklickt → nach Ablauf gewinnt B.
+    await env.DB.prepare(
+      `UPDATE messages SET clicked_at = ? WHERE id IN (SELECT id FROM messages WHERE campaign_id = ? AND variant = 'b' LIMIT 3)`,
+    )
+      .bind(now, camp.id)
+      .run();
+    await runCampaignTick(testEnv, new Date(Date.now() + 5 * 3600_000));
+    const rest = queue.take().filter((j) => j.campaignId === camp.id).flatMap((j) => j.messageIds);
+    expect(rest).toHaveLength(96);
+    const p2 = new RecordingMailProvider();
+    for (let i = 0; i < rest.length; i += 40) await processSendJob(testEnv, { campaignId: camp.id, messageIds: rest.slice(i, i + 40) }, p2);
+    expect(p2.sent).toHaveLength(96);
+    expect(p2.sent.every((m) => m.subject.startsWith("B: ") && m.html.includes("VORSCHAU-B"))).toBe(true);
+
+    prog = (await (await call(`/campaigns/${camp.id}/progress`)).json()) as typeof prog;
+    expect(prog.campaign.status).toBe("sent");
+    const stats = (await (await call(`/campaigns/${camp.id}/stats`)).json()) as {
+      ab: { state: { phase: string; winner: string; reason: string; result: { b: { clicked: number } } }; live: { a: { sent: number } } };
+    };
+    expect(stats.ab.state).toMatchObject({ phase: "decided", winner: "b", result: { b: { clicked: 3 } } });
+    expect(stats.ab.live.a.sent).toBe(12);
+    // Zweite Entscheidung ist nicht möglich.
+    expect((await call(`/campaigns/${camp.id}/ab/decide`, "POST", { winner: "a" })).status).toBe(409);
+  });
+
+  it("Entscheidung von Hand; zu knapp → A", async () => {
+    const { call, queue, testEnv, camp, city, id } = await setup();
+    const now = new Date().toISOString();
+    await env.DB.batch(
+      Array.from({ length: 100 }, (_, i) =>
+        env.DB.prepare(`INSERT INTO contacts (id, email, status, city, created_at, updated_at) VALUES (?, ?, 'subscribed', ?, ?, ?)`).bind(
+          id(`m${i}`),
+          `${id(`m${i}`)}@example.test`,
+          city,
+          now,
+          now,
+        ),
+      ),
+    );
+    await call(`/campaigns/${camp.id}`, "PUT", { ab: { subjectB: "Variante B", percent: 50, hours: 2 } });
+    await call(`/campaigns/${camp.id}/send`, "POST", {});
+    expect(queue.take().flatMap((j) => j.messageIds)).toHaveLength(50); // 50 % von 103 → je 25
+    const r = await call(`/campaigns/${camp.id}/ab/decide`, "POST", { winner: "a" });
+    expect(await r.json()).toMatchObject({ ok: true, state: { winner: "a", decidedBy: "team@example.test" } });
+    const rest = queue.take().flatMap((j) => j.messageIds);
+    expect(rest).toHaveLength(53);
+    const subj = await env.DB.prepare(`SELECT subject, variant FROM messages WHERE id = ?`).bind(rest[52]).first<{ subject: string; variant: string | null }>();
+    expect(subj).toEqual({ subject: "Neues für {{vorname|Sie}}", variant: null });
+    void testEnv;
+  });
+});

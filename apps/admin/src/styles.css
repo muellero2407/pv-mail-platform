@@ -563,3 +563,18 @@ label.scoring-check { white-space: normal; }
 .nle-quote-src { font-size: 12px; opacity: .75; }
 .tm-pick { width: 100%; }
 .tm-card textarea, .nle-settings textarea { font: inherit; font-size: .95rem; width: 100%; box-sizing: border-box; }
+
+/* A/B-Test Betreff */
+.ab-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #d8dde3; }
+.ab-box label.check-inline { white-space: normal; }
+.ab-send { margin: 4px 0 12px; padding: 10px 12px; background: #f6f8fa; border-radius: 8px; }
+.ab-send-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0; }
+.ab-send-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; }
+.ab-panel { margin: 12px 0; }
+.ab-card { border: 1px solid #e3e7ec; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.ab-card.ab-win { border-color: #6fc724; background: #f3faec; }
+.ab-card-head { display: flex; gap: 8px; align-items: flex-start; }
+.ab-letter { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #404040; color: #fff; font-weight: 700; font-size: .8rem; display: grid; place-items: center; }
+.ab-subj { flex: 1; overflow-wrap: anywhere; font-size: .9rem; }
+.ab-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: .82rem; color: #555; }
+.ab-nums .ab-metric { color: #1d2a12; background: #e8f5dc; border-radius: 4px; padding: 0 4px; }

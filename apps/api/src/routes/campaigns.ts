@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AUDIENCE_ID, isValidEmail, MAX_AUDIENCE_BLOCKS, normalizeEmail, normalizeSegment, PLACEHOLDER_KEYS, placeholderValue } from "@pv/shared";
+import { AB_LIMITS, AUDIENCE_ID, isValidEmail, normalizeAbConfig, MAX_AUDIENCE_BLOCKS, normalizeEmail, normalizeSegment, PLACEHOLDER_KEYS, placeholderValue } from "@pv/shared";
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
@@ -13,6 +13,10 @@ import {
   MAX_SCHEDULE_DAYS,
   resumeCampaign,
   startCampaign,
+  abResults,
+  decideAbTest,
+  parseAbConfig,
+  parseAbState,
 } from "../campaigns/sending.js";
 import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
@@ -47,10 +51,13 @@ interface CampaignRow {
   scheduled_by: string | null;
   send_error: string | null;
   automation_id: string | null;
+  ab_config: string | null;
+  ab_state: string | null;
 }
 
 interface TemplateRow {
   id: string;
+  html_b: string | null;
   design_json: string | null;
   mjml: string | null;
   html: string | null;
@@ -86,14 +93,14 @@ export function campaignRoutes(deps: AppDeps) {
     const campaign = await db
       .prepare(
         `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id, brand_id, project_types,
-                recipients_total, scheduled_by, send_error, automation_id
+                recipients_total, scheduled_by, send_error, automation_id, ab_config, ab_state
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
       .bind(id)
       .first<CampaignRow>();
     if (!campaign) return null;
     const template = campaign.template_id
-      ? await db.prepare(`SELECT id, design_json, mjml, html, text FROM templates WHERE id = ?`).bind(campaign.template_id).first<TemplateRow>()
+      ? await db.prepare(`SELECT id, design_json, mjml, html, text, html_b FROM templates WHERE id = ?`).bind(campaign.template_id).first<TemplateRow>()
       : null;
     return { campaign, template };
   };
@@ -160,7 +167,12 @@ export function campaignRoutes(deps: AppDeps) {
       design = null;
     }
     return c.json({
-      campaign: { ...found.campaign, project_types: parseProjectTypes(found.campaign.project_types) },
+      campaign: {
+        ...found.campaign,
+        project_types: parseProjectTypes(found.campaign.project_types),
+        ab_config: parseAbConfig(found.campaign.ab_config),
+        ab_state: parseAbState(found.campaign.ab_state),
+      },
       projectTypes: await projectTypeOptions(c.env.DB),
       progress: found.campaign.status === "draft" ? null : await campaignProgress(c.env.DB, found.campaign.id),
       queueConfigured: !!c.env.SEND_QUEUE,
@@ -187,7 +199,18 @@ export function campaignRoutes(deps: AppDeps) {
     if (!found) return c.json({ error: "not_found" }, 404);
     if (found.campaign.status !== "draft") return c.json({ error: "not_editable" }, 409);
     const body = await c.req
-      .json<{ name?: unknown; subject?: unknown; segment_id?: unknown; brand_id?: unknown; design?: unknown; mjml?: unknown; html?: unknown; text?: unknown }>()
+      .json<{
+        name?: unknown;
+        subject?: unknown;
+        segment_id?: unknown;
+        brand_id?: unknown;
+        design?: unknown;
+        mjml?: unknown;
+        html?: unknown;
+        text?: unknown;
+        ab?: unknown;
+        html_b?: unknown;
+      }>()
       .catch(() => null);
     if (!body) return c.json({ error: "invalid_json" }, 400);
 
@@ -197,6 +220,12 @@ export function campaignRoutes(deps: AppDeps) {
     const html = str(body.html, MAX_HTML + 1);
     const text = str(body.text, MAX_TEXT + 1);
     const mjml = str(body.mjml, MAX_HTML + 1);
+    // A/B-Test: undefined = unverändert, null = aus. html_b = zweite Fassung mit Vorschautext B (null = wie A).
+    const abConfig =
+      body.ab === undefined ? found.campaign.ab_config : body.ab === null ? null : JSON.stringify(normalizeAbConfig(body.ab));
+    const htmlB = body.html_b === undefined ? (found.template?.html_b ?? null) : str(body.html_b, MAX_HTML + 1);
+    if ((htmlB?.length ?? 0) > MAX_HTML) return c.json({ error: "too_large" }, 413);
+    if (htmlB !== null && !htmlB.includes(UNSUBSCRIBE_PLACEHOLDER)) return c.json({ error: "unsubscribe_link_missing" }, 400);
     if ((design?.length ?? 0) > MAX_DESIGN || (html?.length ?? 0) > MAX_HTML || (text?.length ?? 0) > MAX_TEXT || (mjml?.length ?? 0) > MAX_HTML) {
       return c.json({ error: "too_large" }, 413);
     }
@@ -226,17 +255,18 @@ export function campaignRoutes(deps: AppDeps) {
     const now = new Date().toISOString();
     const stmts = [
       db
-        .prepare(`UPDATE campaigns SET name = ?, subject = ?, segment_id = ?, brand_id = ?, updated_at = ? WHERE id = ?`)
-        .bind(name, subject, segmentId, brandId, now, found.campaign.id),
+        .prepare(`UPDATE campaigns SET name = ?, subject = ?, segment_id = ?, brand_id = ?, ab_config = ?, updated_at = ? WHERE id = ?`)
+        .bind(name, subject, segmentId, brandId, abConfig, now, found.campaign.id),
     ];
     if (found.template) {
       stmts.push(
         db
           .prepare(
-            `UPDATE templates SET name = ?, subject = ?, design_json = ?, mjml = coalesce(?, mjml), html = coalesce(?, html), text = coalesce(?, text), updated_at = ?
+            `UPDATE templates SET name = ?, subject = ?, design_json = ?, mjml = coalesce(?, mjml), html = coalesce(?, html), text = coalesce(?, text), html_b = ?,
+               updated_at = ?
              WHERE id = ?`,
           )
-          .bind(name, subject, design, mjml, html, text, now, found.template.id),
+          .bind(name, subject, design, mjml, html, text, htmlB, now, found.template.id),
       );
     }
     await db.batch(stmts);
@@ -383,13 +413,27 @@ export function campaignRoutes(deps: AppDeps) {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO templates (id, channel, name, subject, design_json, mjml, html, text, created_at, updated_at)
-           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO templates (id, channel, name, subject, design_json, mjml, html, text, html_b, created_at, updated_at)
+           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(templateId, name, found.campaign.subject, found.template?.design_json ?? null, found.template?.mjml ?? null, found.template?.html ?? null, found.template?.text ?? null, now, now),
+        .bind(
+          templateId,
+          name,
+          found.campaign.subject,
+          found.template?.design_json ?? null,
+          found.template?.mjml ?? null,
+          found.template?.html ?? null,
+          found.template?.text ?? null,
+          found.template?.html_b ?? null,
+          now,
+          now,
+        ),
       db
-        .prepare(`INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, project_types, status, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`)
-        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, found.campaign.project_types, now, now),
+        .prepare(
+          `INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, project_types, ab_config, status, created_at, updated_at)
+           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+        )
+        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, found.campaign.project_types, found.campaign.ab_config, now, now),
     ]);
     return c.json({ id }, 201);
   });
@@ -427,6 +471,14 @@ export function campaignRoutes(deps: AppDeps) {
 
     const service = new SendService(c.env, (deps.mailProvider ?? createMailProvider)(c.env));
     const audiences = audiencesOf(found.template?.design_json);
+    // A/B-Test: beide Fassungen schicken, damit beide Betreffzeilen im Posteingang geprüft werden können.
+    const ab = parseAbConfig(found.campaign.ab_config);
+    const variants = ab?.subjectB
+      ? [
+          { label: "[Test A] ", subject: found.campaign.subject, html },
+          { label: "[Test B] ", subject: ab.subjectB, html: found.template?.html_b ?? html },
+        ]
+      : [{ label: "[Test] ", subject: found.campaign.subject, html }];
     const results = [];
     for (const to of recipients) {
       const address = normalizeEmail(to);
@@ -436,16 +488,18 @@ export function campaignRoutes(deps: AppDeps) {
         .first<{ id: string; first_name: string | null; last_name: string | null }>();
       const data = await loadPersonalData(db, contact?.id, address);
       const seen = await visibleFor(db, audiences, contact?.id);
-      const outcome = await service.sendEmail({
-        to: address,
-        kind: "test",
-        contactId: contact?.id ?? null,
-        campaignId: found.campaign.id,
-        subject: `[Test] ${personalize(found.campaign.subject, data, "text")}`.slice(0, 300),
-        html: personalize(forRecipient(html, audiences, seen), data, "html"),
-        text: personalize(forRecipient(text, audiences, seen), data, "text"),
-      });
-      results.push({ to: address, status: outcome.status, ...(outcome.status === "failed" ? { error: outcome.error } : {}) });
+      for (const v of variants) {
+        const outcome = await service.sendEmail({
+          to: address,
+          kind: "test",
+          contactId: contact?.id ?? null,
+          campaignId: found.campaign.id,
+          subject: `${v.label}${personalize(v.subject, data, "text")}`.slice(0, 300),
+          html: personalize(forRecipient(v.html, audiences, seen), data, "html"),
+          text: personalize(forRecipient(text, audiences, seen), data, "text"),
+        });
+        results.push({ to: address, status: outcome.status, ...(outcome.status === "failed" ? { error: outcome.error } : {}) });
+      }
     }
     return c.json({ results });
   });
@@ -470,7 +524,16 @@ export function campaignRoutes(deps: AppDeps) {
     if (!html.includes(UNSUBSCRIBE_PLACEHOLDER) || !text.includes(UNSUBSCRIBE_PLACEHOLDER)) return c.json({ error: "unsubscribe_link_missing" }, 400);
     if (html.includes(ADDRESS_PLACEHOLDER) || text.includes(ADDRESS_PLACEHOLDER)) return c.json({ error: "address_missing" }, 400);
 
-    const body = await c.req.json<{ scheduledAt?: unknown }>().catch(() => ({}) as { scheduledAt?: unknown });
+    const body = await c.req.json<{ scheduledAt?: unknown; ab?: unknown }>().catch(() => ({}) as { scheduledAt?: unknown; ab?: unknown });
+    // A/B-Test: Testgruppe, Dauer und Kennzahl kommen aus dem Versand-Dialog, Betreff B aus dem Editor.
+    const savedAb = parseAbConfig(camp.ab_config);
+    const ab = savedAb && body.ab && typeof body.ab === "object" ? normalizeAbConfig({ ...(body.ab as object), subjectB: savedAb.subjectB, preheaderB: savedAb.preheaderB }) : savedAb;
+    if (ab) {
+      if (!ab.subjectB) return c.json({ error: "ab_subject_missing" }, 400);
+      if (ab.subjectB.toLowerCase() === camp.subject.trim().toLowerCase()) return c.json({ error: "ab_same_subject" }, 400);
+      const htmlB = found.template?.html_b;
+      if (htmlB && (htmlB.includes(ADDRESS_PLACEHOLDER) || !htmlB.includes(UNSUBSCRIBE_PLACEHOLDER))) return c.json({ error: "address_missing" }, 400);
+    }
     const now = new Date();
     let when = now;
     if (body.scheduledAt !== undefined && body.scheduledAt !== null) {
@@ -489,11 +552,15 @@ export function campaignRoutes(deps: AppDeps) {
       throw e;
     }
     if (count === 0) return c.json({ error: "no_recipients" }, 400);
+    if (ab && count < AB_LIMITS.minRecipients) return c.json({ error: "ab_too_few", recipients: count, min: AB_LIMITS.minRecipients }, 400);
 
     const iso = new Date().toISOString();
     const r = await db
-      .prepare(`UPDATE campaigns SET status = 'scheduled', scheduled_at = ?, scheduled_by = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'draft'`)
-      .bind(when.toISOString(), c.get("user").email, iso, camp.id)
+      .prepare(
+        `UPDATE campaigns SET status = 'scheduled', scheduled_at = ?, scheduled_by = ?, send_error = NULL, ab_config = ?, ab_state = NULL, updated_at = ?
+         WHERE id = ? AND status = 'draft'`,
+      )
+      .bind(when.toISOString(), c.get("user").email, ab ? JSON.stringify(ab) : null, iso, camp.id)
       .run();
     if (!r.meta.changes) return c.json({ error: "not_editable" }, 409);
 
@@ -552,7 +619,25 @@ export function campaignRoutes(deps: AppDeps) {
   app.get("/:id/stats", async (c) => {
     const found = await load(c.env.DB, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);
-    return c.json({ stats: await campaignStats(c.env.DB, found.campaign.id) });
+    const ab = parseAbConfig(found.campaign.ab_config);
+    const abState = parseAbState(found.campaign.ab_state);
+    return c.json({
+      stats: await campaignStats(c.env.DB, found.campaign.id),
+      ab: ab && abState ? { config: ab, state: abState, subjectA: found.campaign.subject, live: await abResults(c.env.DB, found.campaign.id) } : null,
+    });
+  });
+
+  /** A/B-Test vorzeitig von Hand entscheiden. Body: { winner: "a" | "b" }. */
+  app.post("/:id/ab/decide", async (c) => {
+    const body = await c.req.json<{ winner?: unknown }>().catch(() => ({}) as { winner?: unknown });
+    if (body.winner !== "a" && body.winner !== "b") return c.json({ error: "invalid_winner" }, 400);
+    try {
+      const state = await decideAbTest(c.env, c.req.param("id"), new Date(), { winner: body.winner, by: c.get("user").email });
+      return c.json({ ok: true, state });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return c.json({ error: msg }, msg === "not_found" ? 404 : msg === "queue_not_configured" ? 503 : 409);
+    }
   });
 
   /** Wer steckt hinter einer Kennzahl? filter = reached | opened | clicked | unsubscribed | bounced | link:<Nr>. Höchstens 2.000 Einträge. */
@@ -608,7 +693,10 @@ export function campaignRoutes(deps: AppDeps) {
   app.get("/:id/progress", async (c) => {
     const found = await load(c.env.DB, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);
-    return c.json({ campaign: found.campaign, progress: await campaignProgress(c.env.DB, found.campaign.id) });
+    return c.json({
+      campaign: { ...found.campaign, ab_config: parseAbConfig(found.campaign.ab_config), ab_state: parseAbState(found.campaign.ab_state) },
+      progress: await campaignProgress(c.env.DB, found.campaign.id),
+    });
   });
 
   return app;
