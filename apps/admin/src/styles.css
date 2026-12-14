@@ -397,3 +397,8 @@ label.scoring-check { white-space: normal; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: #5b6475; margin-bottom: -1px; cursor: pointer; }
 .tabs button.active { color: #1d4ed8; border-bottom-color: #1d4ed8; font-weight: 600; }
 .operator-search { margin-top: 6px; padding: 8px; border: 1px solid #e3e6eb; border-radius: 6px; background: #fafbfc; }
+.lead-edit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-bottom: 10px; }
+.lead-edit-grid label { display: flex; flex-direction: column; gap: 3px; font-size: .9rem; color: #5b6475; }
+@media (max-width: 700px) { .lead-edit-grid { grid-template-columns: 1fr; } }
+.lead-edit-full { display: flex; flex-direction: column; gap: 3px; font-size: .9rem; color: #5b6475; }
+.lead-edit-full textarea { width: 100%; font: inherit; color: #1f2937; }

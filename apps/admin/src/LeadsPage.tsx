@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { leadApi, type LeadList, type LeadRow } from "./api";
+import { ApiError, leadApi, type LeadList, type LeadRow } from "./api";
+import { ContactModal } from "./ContactsPage";
+import { LeadModal } from "./LeadModal";
 
 const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin" });
 const num = new Intl.NumberFormat("de-DE");
@@ -51,6 +53,9 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [openLead, setOpenLead] = useState<string | null>(null);
+  const [openContact, setOpenContact] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(
     async (offset = 0) => {
@@ -73,6 +78,39 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
     const t = setTimeout(() => void load(0), 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  /** Schnelles Löschen aus der Liste: nur die Anfrage; Kontakt mitlöschen nur, wenn es ihn nur bei uns gibt. */
+  async function removeLead(l: LeadRow) {
+    const parts = ["Anfrage löschen?"];
+    if (l.in_photovate) parts.push("Der Kontakt steht in Photovate und bleibt erhalten.");
+    if (!window.confirm(parts.join("\n\n"))) return;
+    const withContact =
+      !!l.contact_id &&
+      !l.in_photovate &&
+      window.confirm(
+        `Den Kontakt ${l.email ?? ""} auch löschen?\n\nNur möglich, wenn es ihn nur bei uns gibt und er keine weiteren Anfragen hat. ` +
+          (l.contact_status === "subscribed" || l.contact_status === "pending" ? "Achtung: Damit wird auch seine Newsletter-Einwilligung gelöscht. " : "") +
+          "OK = Kontakt mitlöschen, Abbrechen = nur die Anfrage löschen.",
+      );
+    setBusyId(l.id);
+    try {
+      await leadApi.remove(l.id, withContact);
+      await load(0);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.message : "";
+      setError(
+        code === "contact_has_other_leads"
+          ? "Der Kontakt hat weitere Anfragen und wurde deshalb nicht gelöscht – bitte nur die Anfrage löschen."
+          : code === "contact_in_crm"
+            ? "Der Kontakt steht in Photovate und wird hier nicht gelöscht."
+            : e instanceof Error
+              ? e.message
+              : String(e),
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const google = data?.summary.find((s) => s.source === "google_ads");
   const website = data?.summary.find((s) => s.source === "landingpage");
@@ -247,6 +285,7 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
                   <th>E-Mail / Telefon</th>
                   <th>Kampagne</th>
                   <th>Kontakt</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -259,7 +298,11 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
                         {SOURCE_LABEL[l.source] ?? l.source}
                         {l.is_test === 1 && <span className="badge warn"> Test</span>}
                       </td>
-                      <td>{name || <span className="muted">–</span>}</td>
+                      <td>
+                        <button type="button" className="linklike" onClick={() => setOpenLead(l.id)} title="Anfrage öffnen">
+                          {name || l.email || "Anfrage öffnen"}
+                        </button>
+                      </td>
                       <td className="address">
                         {l.email ?? <span className="muted">–</span>}
                         {l.phone && <div className="small muted">{l.phone}</div>}
@@ -274,11 +317,23 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
                             <span className={`badge ${l.contact_status === "subscribed" ? "ok" : "neutral"}`}>
                               {CONTACT_STATUS[l.contact_status ?? ""] ?? l.contact_status}
                             </span>
-                            <div className="muted">{l.in_photovate ? "in Photovate" : "nur bei uns"}</div>
+                            <div>
+                              <button type="button" className="linklike muted" onClick={() => setOpenContact(l.contact_id!)} title="Kontakt öffnen">
+                                {l.in_photovate ? "in Photovate" : "nur bei uns"}
+                              </button>
+                            </div>
                           </>
                         ) : (
                           <span className="muted">{l.is_test === 1 ? "Test – kein Kontakt" : "–"}</span>
                         )}
+                      </td>
+                      <td className="nowrap">
+                        <button type="button" className="secondary small-button" onClick={() => setOpenLead(l.id)}>
+                          Öffnen
+                        </button>{" "}
+                        <button type="button" className="secondary danger small-button" disabled={busyId !== null} onClick={() => void removeLead(l)}>
+                          {busyId === l.id ? "…" : "Löschen"}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -294,6 +349,18 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
         )}
       </section>
       )}
+      {openLead && (
+        <LeadModal
+          id={openLead}
+          onClose={() => setOpenLead(null)}
+          onChanged={() => void load(0)}
+          onOpenContact={(cid) => {
+            setOpenLead(null);
+            setOpenContact(cid);
+          }}
+        />
+      )}
+      {openContact && <ContactModal id={openContact} onClose={() => setOpenContact(null)} />}
     </>
   );
 }

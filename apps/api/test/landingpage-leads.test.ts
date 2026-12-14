@@ -129,3 +129,81 @@ describe("Website-Anfragen (Lead-Eingang)", () => {
     expect(res.headers.get("content-security-policy")).toContain(`frame-ancestors 'self' ${SITE}`);
   });
 });
+
+describe("Anfragen bearbeiten und löschen (Admin)", () => {
+  const devEnv = { ...leadEnv, ENVIRONMENT: "development", DEV_ACCESS_EMAIL: "team@example.test" } as typeof env;
+  const admin = (app: ReturnType<typeof createApp>, path: string, method = "GET", body?: unknown) =>
+    app.request(
+      `http://localhost/api/admin/leads${path}`,
+      { method, headers: { "cf-access-jwt-assertion": "dev", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) },
+      devEnv,
+    );
+  const leadOf = async (email: string) =>
+    (await env.DB.prepare(`SELECT l.id, l.contact_id FROM leads l JOIN contacts c ON c.id = l.contact_id WHERE c.email = ?`).bind(email).first<{ id: string; contact_id: string }>())!;
+
+  it("zeigt die Anfrage, bearbeitet Angaben und Nachricht und passt einen Kontakt nur bei uns an", async () => {
+    const { app } = setup();
+    const email = `edit-${uid()}@example.test`;
+    expect((await send(app, { email, firstName: "Agust", lastName: "Tester", postalCode: "97631", message: "Hallo" })).status).toBe(200);
+    const { id, contact_id } = await leadOf(email);
+
+    const detail = (await (await admin(app, `/${id}`)).json()) as { lead: { fields: Record<string, string | null>; message: string }; contact: { id: string } };
+    expect(detail.lead.fields).toMatchObject({ email, first_name: "Agust", postal_code: "97631" });
+    expect(detail.lead.message).toBe("Hallo");
+    expect(detail.contact.id).toBe(contact_id);
+
+    expect((await admin(app, `/${id}`, "PUT", { email: "kaputt" })).status).toBe(400);
+    expect((await admin(app, `/${id}`, "PUT", { email: null, phone: null })).status).toBe(400);
+
+    const newEmail = `edit-neu-${uid()}@example.test`;
+    const res = await admin(app, `/${id}`, "PUT", { first_name: "August", email: newEmail.toUpperCase(), phone: "0170 1234567", message: "Hallo, bitte Rückruf" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, contactUpdated: true, messageChanged: true });
+    const c = await env.DB.prepare(`SELECT first_name, email, phone FROM contacts WHERE id = ?`).bind(contact_id).first();
+    expect(c).toMatchObject({ first_name: "August", email: newEmail, phone: "+491701234567" });
+    const again = (await (await admin(app, `/${id}`)).json()) as { lead: { fields: Record<string, string>; message: string; edited: { by: string } } };
+    expect(again.lead.fields.first_name).toBe("August");
+    expect(again.lead.message).toBe("Hallo, bitte Rückruf");
+    expect(again.lead.edited.by).toBe("team@example.test");
+    expect(await countRows("events", "type = 'lead.edited' AND contact_id = ?", contact_id)).toBe(1);
+  });
+
+  it("ändert Photovate-Kontakte nicht und sperrt die E-Mail bei Einwilligung", async () => {
+    const { app } = setup();
+    const email = `pv-${uid()}@example.test`;
+    await send(app, { email, firstName: "Petra" });
+    const { id, contact_id } = await leadOf(email);
+    await env.DB.prepare(`UPDATE contacts SET photovate_id = ? WHERE id = ?`).bind(`pv-${uid()}`, contact_id).run();
+    const res = await admin(app, `/${id}`, "PUT", { first_name: "Petra-Maria" });
+    expect(await res.json()).toMatchObject({ ok: true, contactUpdated: false, contactNote: "photovate" });
+    expect(await env.DB.prepare(`SELECT first_name FROM contacts WHERE id = ?`).bind(contact_id).first()).toMatchObject({ first_name: "Petra" });
+
+    const email2 = `abo-${uid()}@example.test`;
+    await send(app, { email: email2 });
+    const l2 = await leadOf(email2);
+    await env.DB.prepare(`UPDATE contacts SET status = 'subscribed' WHERE id = ?`).bind(l2.contact_id).run();
+    expect((await admin(app, `/${l2.id}`, "PUT", { email: `anders-${uid()}@example.test` })).status).toBe(409);
+  });
+
+  it("löscht die Anfrage, auf Wunsch samt Kontakt nur bei uns", async () => {
+    const { app } = setup();
+    const email = `del-${uid()}@example.test`;
+    await send(app, { email });
+    const { id, contact_id } = await leadOf(email);
+    const res = await admin(app, `/${id}?contact=1`, "DELETE");
+    expect(await res.json()).toMatchObject({ ok: true, contactDeleted: true });
+    expect(await countRows("leads", "id = ?", id)).toBe(0);
+    expect(await countRows("contacts", "id = ?", contact_id)).toBe(0);
+    expect((await admin(app, `/${id}`)).status).toBe(404);
+
+    // Photovate-Kontakt bleibt immer, nur die Anfrage geht.
+    const email2 = `del-pv-${uid()}@example.test`;
+    await send(app, { email: email2 });
+    const l2 = await leadOf(email2);
+    await env.DB.prepare(`UPDATE contacts SET photovate_id = ? WHERE id = ?`).bind(`pv-${uid()}`, l2.contact_id).run();
+    expect((await admin(app, `/${l2.id}?contact=1`, "DELETE")).status).toBe(409);
+    expect(await (await admin(app, `/${l2.id}`, "DELETE")).json()).toMatchObject({ ok: true, contactDeleted: false });
+    expect(await countRows("contacts", "id = ?", l2.contact_id)).toBe(1);
+    expect(await countRows("events", "type = 'lead.deleted' AND contact_id = ?", l2.contact_id)).toBe(1);
+  });
+});

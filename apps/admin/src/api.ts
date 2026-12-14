@@ -394,7 +394,43 @@ export interface LeadList {
   webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string };
 }
 
+export type LeadFieldKey = "first_name" | "last_name" | "company" | "email" | "phone" | "street" | "postal_code" | "city";
+
+export interface LeadDetail {
+  lead: {
+    id: string;
+    source: string;
+    form_name: string | null;
+    campaign_id: string | null;
+    campaign_name: string | null;
+    click_id_type: string | null;
+    utm: Record<string, string>;
+    is_test: number;
+    received_at: string;
+    updated_at: string | null;
+    crm_lead_id: string | null;
+    fields: Record<LeadFieldKey, string | null>;
+    message: string | null;
+    interests: string[];
+    answers: { question: string; answer: string }[];
+    page_url: string | null;
+    newsletter_requested: boolean;
+    edited: { at: string; by: string } | null;
+  };
+  contact: { id: string; first_name: string | null; last_name: string | null; company: string | null; email: string | null; phone: string | null; status: string; photovate_id: string | null } | null;
+  otherLeads: number;
+  writes: { id: string; status: string; last_error: string | null; created_at: string }[];
+}
+
 export const leadApi = {
+  get: (id: string) => request<LeadDetail>(`/api/admin/leads/${encodeURIComponent(id)}`),
+  update: (id: string, body: Partial<Record<LeadFieldKey | "message", string | null>>) =>
+    request<{ ok: true; changed: string[]; messageChanged?: boolean; contactUpdated: boolean; contactNote?: string | null }>(`/api/admin/leads/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  remove: (id: string, withContact: boolean) =>
+    request<{ ok: true; contactDeleted: boolean; inPhotovate: boolean }>(`/api/admin/leads/${encodeURIComponent(id)}${withContact ? "?contact=1" : ""}`, { method: "DELETE" }),
   list: (opts: { q?: string; tests?: boolean; offset?: number }) => {
     const p = new URLSearchParams();
     if (opts.q) p.set("q", opts.q);
