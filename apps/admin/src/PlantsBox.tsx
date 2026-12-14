@@ -44,6 +44,7 @@ interface PlantsData {
   plants: Plant[];
   market: Market | null;
   plz: string | null;
+  operators?: { abr: string; name: string }[];
   attribution: string;
 }
 
@@ -145,6 +146,11 @@ export function PlantsBox({ contactId }: { contactId: string }) {
   return (
     <>
       <h3 className="contact-section">PV-Anlage (Marktstammdatenregister)</h3>
+      {!!data.operators?.length && (
+        <p className="small muted">
+          Anlagenbetreiber: {data.operators.map((o) => `${o.name} (${o.abr})`).join(", ")} – zugeordnet unter Einstellungen → PV-Anlagen
+        </p>
+      )}
       {linked.length === 0 && suggested.length === 0 && <p className="small muted">Keine Anlage zugeordnet.</p>}
       {linked.length > 0 && (
         <ul className="plain plant-list">

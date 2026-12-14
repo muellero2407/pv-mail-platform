@@ -394,3 +394,6 @@ label.scoring-check { white-space: normal; }
 .crm-write-box .inline-label { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; margin-bottom: 8px; }
 .crm-actions { border-top: 1px solid #e3e6ec; margin-top: 12px; padding-top: 10px; }
 .crm-actions form > input, .crm-actions form > textarea { width: 100%; box-sizing: border-box; font: inherit; margin: 6px 0; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: #5b6475; margin-bottom: -1px; cursor: pointer; }
+.tabs button.active { color: #1d4ed8; border-bottom-color: #1d4ed8; font-weight: 600; }
+.operator-search { margin-top: 6px; padding: 8px; border: 1px solid #e3e6eb; border-radius: 6px; background: #fafbfc; }

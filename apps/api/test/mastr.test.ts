@@ -195,6 +195,77 @@ describe("Register-Anlagen: Betreibernummer", () => {
   });
 });
 
+describe("Register-Anlagen: Betreiber-Import", () => {
+  it("gleicht per Name + PLZ ab, übernimmt eindeutige und verknüpft die Anlagen", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const db = env.DB;
+    const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
+    const plz = String(10000 + Math.floor(Math.random() * 89999));
+    const [abrA, abrB, abrC, abrD] = ["11", "12", "13", "14"].map((x) => `ABR8${n}${x}`) as [string, string, string, string];
+    const pvA = `SEE3${n}01`;
+    const pvD = `SEE3${n}02`;
+    const files: Record<string, unknown> = {
+      [`/data/mastr/${plz}.json.gz`]: { asOf: "2026-12-13", plz, pv: [{ n: pvA, s: "b", kwp: 9, b: abrA }, { n: pvD, s: "b", kwp: 6, b: abrD }], sp: [] },
+    };
+    for (const a of [abrA, abrD]) files[`/data/mastr/abr/${a.slice(-2)}.json.gz`] = { asOf: "2026-12-13", abr: { [a]: [plz] } };
+    const e = { ...(env as Env), ASSETS: fakeAssets(files) } as Env;
+    const call = async (path: string, method = "GET", body?: unknown) =>
+      app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, e);
+    const iso = new Date().toISOString();
+    const ins = (id: string, first: string | null, last: string | null) =>
+      db.prepare(`INSERT INTO contacts (id, email, first_name, last_name, postal_code, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'none', ?, ?)`).bind(id, `${id}@example.test`, first, last, plz, iso, iso);
+    const [ca, cb1, cb2, cc, cd] = ["a", "b1", "b2", "c", "d"].map((x) => `op${x}-${n}`) as [string, string, string, string, string];
+    await db.batch([ins(ca, "Erika", "Musterfrau"), ins(cb1, "Hans", "Doppel"), ins(cb2, "Hans", "Doppel"), ins(cc, "Jürgen", "Weiß"), ins(cd, "Otto", "Dritter")]);
+
+    const rows = [
+      { nr: abrA, name: "Erika Musterfrau", plz, city: "Ort", status: "Aktiviert" },
+      { nr: abrB, name: "Hans Doppel", plz, city: "Ort", status: "Aktiviert" },
+      { nr: abrC, name: "Anna Weiss", plz, city: "Ort", status: "Aktiviert" },
+      { nr: abrD, name: "Niemand Bekannt", plz, city: "Ort", status: "Aktiviert" },
+      { nr: "SOM1", name: "x", plz, city: null, status: null },
+    ];
+    const imp = (await (await call(`/mastr/operators/import`, "POST", { rows })).json()) as { accepted: number; counts: Record<string, number> };
+    expect(imp.accepted).toBe(4);
+    expect(imp.counts).toMatchObject({ suggested: 1, review: 2, none: 1 });
+    type List = { items: { abr: string; match_status: string; match_quality: string | null; contact_id: string | null; candidates: string[]; plants_linked: number | null }[]; contacts: Record<string, { first_name: string }> };
+    const get = async () => (await (await call(`/mastr/operators`)).json()) as List;
+    const row = (l: List, abr: string) => l.items.find((x) => x.abr === abr)!;
+    let l = await get();
+    expect(row(l, abrA)).toMatchObject({ match_status: "suggested", contact_id: ca });
+    expect(row(l, abrB)).toMatchObject({ match_status: "review", match_quality: "multiple" });
+    expect(row(l, abrB).candidates.sort()).toEqual([cb1, cb2].sort());
+    expect(row(l, abrC)).toMatchObject({ match_status: "review", match_quality: "lastname", candidates: [cc] });
+    expect(l.contacts[cc]?.first_name).toBe("Jürgen");
+
+    // Alle eindeutigen übernehmen (Schritte bis fertig) → Anlage verknüpft.
+    for (let i = 0; i < 20; i++) {
+      const r = (await (await call(`/mastr/operators/link-suggested`, "POST", {})).json()) as { done: boolean };
+      if (r.done) break;
+    }
+    l = await get();
+    expect(row(l, abrA)).toMatchObject({ match_status: "linked", plants_linked: 1 });
+    expect((await db.prepare(`SELECT source, status FROM contact_plants WHERE contact_id = ? AND mastr_nr = ?`).bind(ca, pvA).first())).toEqual({ source: "operator", status: "linked" });
+    const view = (await (await call(`/mastr/contacts/${ca}`)).json()) as { operators: { abr: string }[] };
+    expect(view.operators).toEqual([{ abr: abrA, name: "Erika Musterfrau" }]);
+
+    // Erneuter Import ändert Entscheidungen nicht.
+    const imp2 = (await (await call(`/mastr/operators/import`, "POST", { rows })).json()) as { counts: Record<string, number> };
+    expect(imp2.counts.linked).toBe(1);
+
+    // Von Hand zuordnen (anderer Kontakt), lösen, ignorieren, wieder abgleichen.
+    expect((await call(`/mastr/operators/${abrD}/link`, "POST", { contactId: "gibt-es-nicht" })).status).toBe(404);
+    expect(await (await call(`/mastr/operators/${abrD}/link`, "POST", { contactId: cd })).json()).toEqual({ ok: true, units: 1, plants: "ok" });
+    expect((await db.prepare(`SELECT plant_kwp FROM contacts WHERE id = ?`).bind(cd).first())?.plant_kwp).toBe(6);
+    expect((await call(`/mastr/operators/${abrD}/link`, "DELETE")).status).toBe(200);
+    expect((await db.prepare(`SELECT COUNT(*) AS n FROM contact_plants WHERE contact_id = ?`).bind(cd).first<{ n: number }>())?.n).toBe(0);
+    expect(row(await get(), abrD)).toMatchObject({ match_status: "review", candidates: [cd] });
+    await call(`/mastr/operators/${abrC}/ignored`, "PUT", { ignored: true });
+    expect(row(await get(), abrC).match_status).toBe("ignored");
+    await call(`/mastr/operators/${abrC}/ignored`, "PUT", { ignored: false });
+    expect(row(await get(), abrC).match_status).toBe("review");
+  });
+});
+
 describe("Register-Anlagen: Suche im Rohtext", () => {
   it("findet PV mit Speicher und Speicher mit PV ohne die Datei zu parsen", async () => {
     const { findInText } = await import("../src/mastr/plants.js");

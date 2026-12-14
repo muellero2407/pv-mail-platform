@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { germanPostalCode } from "../enrichment/engine.js";
 import { checkAddresses, linkOperatorPlants, linkPlant, loadMastrMeta, MASTR_ATTRIBUTION, MASTR_NR, nextAddressBatch, OPERATOR_NR, updatePlantSummary } from "../mastr/plants.js";
+import { importOperators, linkOperator, linkSuggestedStep, OPERATOR_STATUSES, setOperatorIgnored, unlinkOperator } from "../mastr/operators.js";
 import type { AppEnv } from "../types.js";
+import type { MastrOperatorRow } from "@pv/shared";
 
 const STATS_COLS = `plz, pv_units, pv_kwp, pv_with_storage, pv_eeg_ended, pv_eeg_ending, pv_new_12m, sp_units, sp_kwh`;
 
@@ -91,12 +93,13 @@ export function mastrRoutes() {
     if (meta && plz && contact.street && (!contact.plant_checked_at || contact.plant_checked_at < meta.asOf)) {
       await checkAddresses(db, c.env.ASSETS, plz, [{ ...contact, postal_code: plz }]);
     }
-    const [plants, market] = await Promise.all([
+    const [plants, market, operators] = await Promise.all([
       db
         .prepare(`SELECT mastr_nr, kind, plz, status, source, data, data_as_of, updated_at, updated_by FROM contact_plants WHERE contact_id = ? AND status <> 'rejected' ORDER BY kind DESC, mastr_nr`)
         .bind(id)
         .all<{ data: string }>(),
       plz ? db.prepare(`SELECT ${STATS_COLS} FROM mastr_postal_stats WHERE plz = ?`).bind(plz).first() : Promise.resolve(null),
+      db.prepare(`SELECT abr, name FROM mastr_operators WHERE contact_id = ? AND match_status = 'linked' ORDER BY abr`).bind(id).all<{ abr: string; name: string }>(),
     ]);
     return c.json({
       data: meta,
@@ -111,6 +114,7 @@ export function mastrRoutes() {
       }),
       market,
       plz,
+      operators: operators.results,
       attribution: MASTR_ATTRIBUTION,
     });
   });
@@ -165,6 +169,92 @@ export function mastrRoutes() {
     await db.prepare(`DELETE FROM contact_plants WHERE contact_id = ? AND mastr_nr = ?`).bind(id, c.req.param("nr")).run();
     await updatePlantSummary(db, id);
     return c.json({ ok: true });
+  });
+
+  // ---- Anlagenbetreiber aus dem eigenen MaStR-Zugang -------------------------------------------------------------
+
+  /** Übersicht: alle importierten Betreiber mit Zuordnung bzw. Kandidaten (eigene Liste, wenige hundert Zeilen). */
+  app.get("/operators", async (c) => {
+    const db = c.env.DB;
+    const rows = await db
+      .prepare(
+        `SELECT o.abr, o.name, o.plz, o.city, o.register_status, o.contact_id, o.match_status, o.match_quality, o.candidates, o.plants_linked,
+                o.imported_at, o.updated_at, o.updated_by
+         FROM mastr_operators o ORDER BY o.name COLLATE NOCASE, o.abr LIMIT 5000`,
+      )
+      .all<{ abr: string; contact_id: string | null; candidates: string; match_status: string }>();
+    const ids = new Set<string>();
+    const items = rows.results.map((r) => {
+      let cand: string[] = [];
+      try {
+        const v = JSON.parse(r.candidates) as unknown;
+        if (Array.isArray(v)) cand = v.filter((x): x is string => typeof x === "string");
+      } catch {
+        cand = [];
+      }
+      if (r.contact_id) ids.add(r.contact_id);
+      for (const id of cand) ids.add(id);
+      return { ...r, candidates: cand };
+    });
+    const contacts: Record<string, unknown> = {};
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += 90) {
+      const chunk = list.slice(i, i + 90);
+      const res = await db
+        .prepare(
+          `SELECT id, first_name, last_name, company, street, postal_code, city, status, plant_kwp, plant_storage_kwh FROM contacts WHERE id IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .bind(...chunk)
+        .all<{ id: string }>();
+      for (const r of res.results) contacts[r.id] = r;
+    }
+    const counts = Object.fromEntries(OPERATOR_STATUSES.map((s) => [s, 0])) as Record<string, number>;
+    for (const r of items) counts[r.match_status] = (counts[r.match_status] ?? 0) + 1;
+    return c.json({ items, contacts, counts });
+  });
+
+  /** Block der im Browser gelesenen CSV ({rows: [{nr, name, plz, city, status}]}, max. 200). */
+  app.post("/operators/import", async (c) => {
+    const body = await c.req.json<{ rows?: unknown }>().catch(() => ({}) as { rows?: unknown });
+    if (!Array.isArray(body.rows) || body.rows.length > 200) return c.json({ error: "invalid_rows" }, 400);
+    const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+    const rows: MastrOperatorRow[] = [];
+    for (const r of body.rows as Record<string, unknown>[]) {
+      const nr = str(r?.nr, 20)?.toUpperCase() ?? "";
+      const name = str(r?.name, 200);
+      const plz = str(r?.plz, 5);
+      if (!OPERATOR_NR.test(nr) || !name) continue;
+      rows.push({ nr, name, plz: plz && /^\d{5}$/.test(plz) ? plz : null, city: str(r?.city, 100), status: str(r?.status, 40) });
+    }
+    const counts = await importOperators(c.env.DB, rows, c.get("user").email);
+    return c.json({ ok: true, accepted: rows.length, counts });
+  });
+
+  /** Betreiber einem Kontakt zuordnen ({contactId}) → alle Anlagen des Betreibers werden verknüpft. */
+  app.post("/operators/:abr/link", async (c) => {
+    const body = await c.req.json<{ contactId?: unknown }>().catch(() => ({}) as { contactId?: unknown });
+    if (typeof body.contactId !== "string" || !body.contactId) return c.json({ error: "contact_required" }, 400);
+    const r = await linkOperator(c.env.DB, c.env.ASSETS, c.req.param("abr"), body.contactId, c.get("user").email);
+    if (r.result !== "ok") return c.json({ error: r.result }, 404);
+    return c.json({ ok: true, units: r.units, plants: r.plants });
+  });
+
+  app.delete("/operators/:abr/link", async (c) => {
+    const ok = await unlinkOperator(c.env.DB, c.req.param("abr"), c.get("user").email);
+    return ok ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+  });
+
+  /** Ignorieren ({ignored: true}) bzw. wieder abgleichen ({ignored: false}). */
+  app.put("/operators/:abr/ignored", async (c) => {
+    const body = await c.req.json<{ ignored?: unknown }>().catch(() => ({}) as { ignored?: unknown });
+    if (typeof body.ignored !== "boolean") return c.json({ error: "invalid" }, 400);
+    const ok = await setOperatorIgnored(c.env.DB, c.req.param("abr"), body.ignored, c.get("user").email);
+    return ok ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+  });
+
+  /** „Alle eindeutigen übernehmen“ – der Browser ruft wiederholt auf, bis done. */
+  app.post("/operators/link-suggested", async (c) => {
+    return c.json(await linkSuggestedStep(c.env.DB, c.env.ASSETS, c.get("user").email));
   });
 
   return app;
