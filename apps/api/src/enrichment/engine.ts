@@ -147,7 +147,30 @@ interface ContactRow {
   country: string | null;
   grid_operator_id: string | null;
   grid_operator_manual: number;
+  enriched_at: string | null;
+  [col: string]: unknown;
 }
+
+/** Abgeleitete Spalten in der Reihenfolge des UPDATE. Unveränderte Werte werden nicht neu geschrieben
+ *  (jede geänderte indizierte Spalte kostet in D1 zusätzliche geschriebene Zeilen). */
+const DERIVED = [
+  "lifecycle_stage",
+  "first_channel",
+  "first_seen_at",
+  "last_activity_at",
+  "email_type",
+  "phone_type",
+  "enrichment",
+  "geo_district_code",
+  "geo_district",
+  "geo_state",
+  "distance_km",
+  "drive_km",
+  "drive_min",
+  "grid_operator_id",
+  "grid_operator_share",
+  "enriched_at",
+] as const;
 
 interface LeadRow {
   contact_id: string;
@@ -174,7 +197,7 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
     const ph = part.map(() => "?").join(", ");
     const [contacts, leads, deals, activity] = await db.batch([
       db
-        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at, country, grid_operator_id, grid_operator_manual FROM contacts WHERE id IN (${ph})`)
+        .prepare(`SELECT id, photovate_id, email, phone, street, postal_code, city, company, status, source, created_at, updated_at, country, grid_operator_id, grid_operator_manual, ${DERIVED.join(", ")} FROM contacts WHERE id IN (${ph})`)
         .bind(...part),
       db
         .prepare(
@@ -279,14 +302,29 @@ export async function enrichContacts(db: D1Database, ids: string[], now = new Da
         if (sug.length) info.suggestions = sug;
       }
 
+      const values: Record<(typeof DERIVED)[number], unknown> = {
+        lifecycle_stage: stage,
+        first_channel: channel,
+        first_seen_at: firstSeen,
+        last_activity_at: last,
+        email_type: emailType(c.email),
+        phone_type: phoneType(normalizePhone(c.phone ?? "") ?? c.phone),
+        enrichment: JSON.stringify(info),
+        geo_district_code: g?.district_code ?? null,
+        geo_district: g?.district ?? null,
+        geo_state: g?.state ?? null,
+        distance_km: km,
+        drive_km: route?.drive_km ?? null,
+        drive_min: route?.drive_min ?? null,
+        grid_operator_id: gridId,
+        grid_operator_share: gridShare,
+        enriched_at: iso > c.updated_at ? iso : c.updated_at,
+      };
+      const changed = DERIVED.filter((col) => col === "enriched_at" || (values[col] ?? null) !== (c[col] ?? null));
       stmts.push(
         db
-          .prepare(
-            `UPDATE contacts SET lifecycle_stage = ?, first_channel = ?, first_seen_at = ?, last_activity_at = ?, email_type = ?, phone_type = ?,
-               enrichment = ?, enriched_at = ?, geo_district_code = ?, geo_district = ?, geo_state = ?, distance_km = ?, drive_km = ?, drive_min = ?,
-               grid_operator_id = ?, grid_operator_share = ? WHERE id = ?`,
-          )
-          .bind(stage, channel, firstSeen, last, emailType(c.email), phoneType(normalizePhone(c.phone ?? "") ?? c.phone), JSON.stringify(info), iso > c.updated_at ? iso : c.updated_at, g?.district_code ?? null, g?.district ?? null, g?.state ?? null, km, route?.drive_km ?? null, route?.drive_min ?? null, gridId, gridShare, c.id),
+          .prepare(`UPDATE contacts SET ${changed.map((col) => `${col} = ?`).join(", ")} WHERE id = ?`)
+          .bind(...changed.map((col) => values[col] ?? null), c.id),
       );
     }
     if (stmts.length) await db.batch(stmts);
@@ -354,12 +392,34 @@ export async function saveOriginPlz(db: D1Database, plz: string, by: string, now
   return true;
 }
 
+const CONTACT_CURSOR_KEY = "enrichment_contact_cursor";
+
+/**
+ * Kontakte mit veralteter Anreicherung – ohne Vollscan (D1 zählt jede gelesene Zeile):
+ * 1. enriched_at NULL (neu oder zurückgesetzt) über den Teilindex idx_contacts_enrich_due,
+ * 2. seit dem letzten Takt geänderte Kontakte über eine Lesemarke (updated_at, id) auf idx_contacts_updated.
+ */
 async function staleContacts(db: D1Database, limit: number): Promise<string[]> {
-  const r = await db
-    .prepare(`SELECT id FROM contacts WHERE enriched_at IS NULL OR updated_at > enriched_at LIMIT ?`)
-    .bind(limit)
-    .all<{ id: string }>();
-  return r.results.map((x) => x.id);
+  const ids = new Set<string>();
+  const due = await db.prepare(`SELECT id FROM contacts WHERE enriched_at IS NULL LIMIT ?`).bind(limit).all<{ id: string }>();
+  for (const r of due.results) ids.add(r.id);
+  if (ids.size >= limit) return [...ids];
+
+  const raw = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(CONTACT_CURSOR_KEY).first<{ value: string }>();
+  const [at, id] = raw ? (JSON.parse(raw.value) as [string, string]) : ["", ""];
+  const changed = await db
+    .prepare(`SELECT id, updated_at, enriched_at FROM contacts WHERE (updated_at, id) > (?, ?) ORDER BY updated_at, id LIMIT ?`)
+    .bind(at, id, limit - ids.size)
+    .all<{ id: string; updated_at: string; enriched_at: string | null }>();
+  for (const r of changed.results) if (!r.enriched_at || r.updated_at > r.enriched_at) ids.add(r.id);
+  const lastRow = changed.results[changed.results.length - 1];
+  if (lastRow) {
+    await db
+      .prepare(upsert)
+      .bind(CONTACT_CURSOR_KEY, JSON.stringify([lastRow.updated_at, lastRow.id]), new Date().toISOString())
+      .run();
+  }
+  return [...ids];
 }
 
 /** Alle Kontakte mit Projekt neu einstufen (z. B. nach Änderung des Auftragsstatus). */

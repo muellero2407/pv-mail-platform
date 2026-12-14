@@ -18,7 +18,8 @@ export function mastrRoutes() {
         .prepare(
           `SELECT (SELECT COUNT(DISTINCT contact_id) FROM contact_plants WHERE status = 'linked') AS linked,
                   (SELECT COUNT(DISTINCT contact_id) FROM contact_plants WHERE status = 'suggested') AS suggested,
-                  (SELECT COUNT(*) FROM contacts WHERE plant_storage_kwh IS NOT NULL OR plant_has_storage = 1) AS with_storage,
+                  (SELECT COUNT(*) FROM contacts WHERE id IN (SELECT contact_id FROM contact_plants WHERE status = 'linked')
+                     AND (plant_storage_kwh IS NOT NULL OR plant_has_storage = 1)) AS with_storage,
                   (SELECT COUNT(*) FROM contacts WHERE street IS NOT NULL AND street <> '' AND postal_code GLOB '[0-9][0-9][0-9][0-9][0-9]'
                      AND (plant_checked_at IS NULL OR plant_checked_at < ?)) AS to_check`,
         )
@@ -26,10 +27,12 @@ export function mastrRoutes() {
         .first<Record<string, number | null>>(),
       db
         .prepare(
-          `SELECT s.${STATS_COLS.split(", ").join(", s.")}, p.place, COUNT(c.id) AS contacts,
-                  SUM(CASE WHEN c.status = 'subscribed' THEN 1 ELSE 0 END) AS subscribed
-           FROM contacts c JOIN mastr_postal_stats s ON s.plz = c.postal_code LEFT JOIN postal_codes p ON p.plz = s.plz
-           GROUP BY s.plz ORDER BY contacts DESC LIMIT 30`,
+          // Erst je PLZ zählen (ein Durchlauf über contacts), dann nur die 30 größten mit Marktzahlen verbinden.
+          `SELECT s.${STATS_COLS.split(", ").join(", s.")}, p.place, c.contacts, c.subscribed
+           FROM (SELECT postal_code, COUNT(*) AS contacts, SUM(CASE WHEN status = 'subscribed' THEN 1 ELSE 0 END) AS subscribed
+                 FROM contacts WHERE postal_code GLOB '[0-9][0-9][0-9][0-9][0-9]' GROUP BY postal_code) c
+           JOIN mastr_postal_stats s ON s.plz = c.postal_code LEFT JOIN postal_codes p ON p.plz = s.plz
+           ORDER BY c.contacts DESC LIMIT 30`,
         )
         .all(),
     ]);

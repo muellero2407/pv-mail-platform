@@ -45,7 +45,7 @@ export async function saveScoringSettings(db: D1Database, s: ScoringSettings, by
   const iso = now.toISOString();
   const stmts = [
     db.prepare(upsert).bind(KEY, JSON.stringify(s), iso, by),
-    db.prepare(`UPDATE contacts SET score_updated_at = NULL WHERE id IN (SELECT DISTINCT contact_id FROM score_points)`),
+    db.prepare(`UPDATE contacts SET score_updated_at = '' WHERE id IN (SELECT DISTINCT contact_id FROM score_points)`),
   ];
   if (s.enabled) {
     const from = new Date(now.getTime() - s.windowDays * 86_400_000).toISOString();
@@ -215,16 +215,18 @@ export async function recomputeScores(db: D1Database, settings: ScoringSettings,
 
 /** Kontakte, deren Punktzahl veraltet ist (Verfall, geänderte Einstellungen). */
 async function staleContacts(db: D1Database, now: Date, limit = RECOMPUTE_LIMIT): Promise<string[]> {
-  const r = await db
-    .prepare(
-      `SELECT id FROM contacts
-       WHERE (score_updated_at IS NULL AND id IN (SELECT contact_id FROM score_points))
-          OR ((score <> 0 OR score_level <> 'cold') AND (score_updated_at IS NULL OR score_updated_at < ?))
-       LIMIT ?`,
-    )
-    .bind(new Date(now.getTime() - STALE_MS).toISOString(), limit)
-    .all<{ id: string }>();
-  return r.results.map((x) => x.id);
+  // Zwei Abfragen über Teilindizes statt eines Vollscans (D1 zählt jede gelesene Zeile, der Takt läuft jede Minute):
+  // '' = Neuberechnung angefordert (idx_contacts_score_marked), aktive Punktzahlen für den Verfall (idx_contacts_score_active).
+  const marked = await db.prepare(`SELECT id FROM contacts WHERE score_updated_at = '' LIMIT ?`).bind(limit).all<{ id: string }>();
+  const ids = new Set(marked.results.map((x) => x.id));
+  if (ids.size < limit) {
+    const decay = await db
+      .prepare(`SELECT id FROM contacts WHERE (score <> 0 OR score_level <> 'cold') AND score_updated_at < ? LIMIT ?`)
+      .bind(new Date(now.getTime() - STALE_MS).toISOString(), limit - ids.size)
+      .all<{ id: string }>();
+    for (const r of decay.results) ids.add(r.id);
+  }
+  return [...ids];
 }
 
 export async function runScoringTick(env: Env, now = new Date()): Promise<{ intake: number; recomputed: number }> {

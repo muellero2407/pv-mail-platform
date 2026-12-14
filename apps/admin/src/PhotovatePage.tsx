@@ -394,7 +394,7 @@ export function ContactsCard({ refreshKey, onOpen }: { refreshKey: string; onOpe
   }
 
   useEffect(() => {
-    const t = setTimeout(() => void load(0), 250);
+    const t = setTimeout(() => void load(0), 400);
     return () => clearTimeout(t);
   }, [load, refreshKey]);
 

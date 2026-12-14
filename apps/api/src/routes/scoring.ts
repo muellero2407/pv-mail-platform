@@ -13,7 +13,7 @@ export function scoringRoutes() {
     const [levels, pending, top, cursor] = await Promise.all([
       db.prepare(`SELECT score_level AS level, COUNT(*) AS n FROM contacts WHERE score_level <> 'cold' GROUP BY score_level`).all<{ level: string; n: number }>(),
       db
-        .prepare(`SELECT COUNT(*) AS n FROM contacts WHERE score_updated_at IS NULL AND id IN (SELECT contact_id FROM score_points)`)
+        .prepare(`SELECT COUNT(*) AS n FROM contacts WHERE score_updated_at = ''`)
         .first<{ n: number }>(),
       db
         .prepare(
