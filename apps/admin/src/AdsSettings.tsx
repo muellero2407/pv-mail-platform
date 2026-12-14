@@ -64,7 +64,7 @@ export function AdsSettings() {
       {(["google_ads", "meta"] as AdPlatform[]).map((p) => (
         <PlatformCard key={p} platform={p} configured={configured[p]} accounts={items.filter((a) => a.platform === p)} busy={busy} onSync={sync} onRemove={remove} onAdded={load} errText={errText} />
       ))}
-      <ConversionSettings />
+      <ConversionSettings key={items.map((a) => a.id).join(",")} />
     </>
   );
 }
