@@ -4,7 +4,7 @@
  * ist der Kunde dadurch eindeutig (orders.contact_id / deals.contact_id → unser Kontakt per photovate_id); sonst gilt die
  * normale Zuordnung (Betreibernummer, Name + Anschrift).
  *
- * Standard AUS. Eingeschaltet: einmal am Tag ab 6 Uhr (deutsche Zeit) neue Dokumente; solange ein Rückstand besteht
+ * Standard AUS. Eingeschaltet: einmal am Tag ab 3 Uhr nachts (deutsche Zeit) neue Dokumente; solange ein Rückstand besteht
  * (erster Lauf holt alle vorhandenen), jede Minute weiter. Je Takt höchstens 5 PDFs (CPU).
  */
 import { parseRegistration } from "@pv/shared";
@@ -15,7 +15,7 @@ import { berlinParts } from "../automations/anniversaries.js";
 
 const SETTINGS_KEY = "mastr_photovate";
 /** Tägliche Abholung ab dieser Stunde (deutsche Zeit). */
-export const PULL_HOUR = 6;
+export const PULL_HOUR = 3;
 const PAUSE_AFTER_ERROR_MS = 60 * 60_000;
 export const PULL_PER_TICK = 5;
 const BY = "Photovate-Dokumente";
@@ -161,7 +161,7 @@ export function pullDue(state: Pick<PhotovatePullState, "backlog" | "lastRunAt">
   return !state.lastRunAt || berlinParts(new Date(state.lastRunAt)).date !== today.date;
 }
 
-/** Minuten-Takt (nur Admin-Worker): eingeschaltet einmal am Tag ab 6 Uhr, bei Rückstand jede Minute. */
+/** Minuten-Takt (nur Admin-Worker): eingeschaltet einmal am Tag ab 3 Uhr, bei Rückstand jede Minute. */
 export async function runRegistrationPullTick(env: Env, now = new Date()): Promise<boolean> {
   if (env.WORKER_ROLE === "public" || !photovateConfigured(env)) return false;
   const state = await loadPullState(env.DB);

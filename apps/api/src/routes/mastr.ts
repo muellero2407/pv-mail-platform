@@ -303,8 +303,7 @@ export function mastrRoutes(deps: AppDeps = {}) {
   /** Abruf aus den Photovate-Dokumenten: Stand und Schalter. */
   app.get("/registrations/photovate", async (c) => {
     const state = await loadPullState(c.env.DB);
-    const base = (c.env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
-    return c.json({ configured: photovateConfigured(c.env), webhookUrl: base ? `${base}/webhooks/mastr/registration` : null, ...state });
+    return c.json({ configured: photovateConfigured(c.env), ...state });
   });
   app.put("/registrations/photovate", async (c) => {
     const body = await c.req.json<{ enabled?: unknown }>().catch(() => ({}) as { enabled?: unknown });

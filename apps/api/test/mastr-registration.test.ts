@@ -153,25 +153,7 @@ describe("MaStR-Registrierungsbestätigung (PDF)", () => {
   });
 });
 
-describe("MaStR-Bestätigungen: n8n und Photovate-Dokumente", () => {
-  it("Empfangsadresse für n8n: Schlüssel, Rohdaten und Formular-Upload, Antwort ohne Personendaten", async () => {
-    const app = createApp({ accessKeys: () => keys });
-    const key = "n8n-schluessel-1234567890";
-    const e = { ...(env as Env), MASTR_UPLOAD_KEY: key } as Env;
-    const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
-    const pdf = registrationPdf({ see: `SEE8${n}01`, abr: `ABR8${n}09`, name: "Niemand Bekannt", street: "Weg 1", plz: "01234", city: "Ort" });
-    const post = (headers: Record<string, string>, body: BodyInit) => app.request("/webhooks/mastr/registration", { method: "POST", headers, body }, e);
-    expect((await app.request("/webhooks/mastr/registration", { method: "POST", body: pdf }, env as Env)).status).toBe(503);
-    expect((await post({ "x-mastr-key": "falsch", "content-type": "application/pdf" }, pdf)).status).toBe(403);
-    const raw = await post({ "x-mastr-key": key, "content-type": "application/pdf" }, pdf);
-    expect(await raw.json()).toEqual({ see: `SEE8${n}01`, kind: "storage", status: "none", reason: null, candidates: 0, known: false });
-    const form = new FormData();
-    form.append("data", new File([pdf], `SEE8${n}01_Registrierungsbestaetigung.pdf`, { type: "application/pdf" }));
-    const multi = await post({ "x-mastr-key": key }, form);
-    expect(await multi.json()).toMatchObject({ see: `SEE8${n}01`, known: true });
-    expect(await db1(`SELECT source FROM mastr_registrations WHERE see = ?`, `SEE8${n}01`)).toEqual({ source: "bot" });
-  });
-
+describe("MaStR-Bestätigungen: Photovate-Dokumente", () => {
   it("holt SEE-PDFs aus Photovate, ordnet über den Auftrag zu und merkt sich die Lesemarke", async () => {
     const db = env.DB;
     const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
@@ -224,11 +206,11 @@ describe("MaStR-Bestätigungen: n8n und Photovate-Dokumente", () => {
     expect(r2).toMatchObject({ processed: 0, done: true });
     expect(calls.filter((c) => c.startsWith("/rest/v1/dms")).pop()).toContain("or=");
 
-    // Eingeschaltet: einmal am Tag ab 6 Uhr deutscher Zeit, Rückstand sofort
-    const ran = { backlog: false, lastRunAt: "2026-12-14T06:30:00.000Z" };
+    // Eingeschaltet: einmal am Tag ab 3 Uhr nachts deutscher Zeit, Rückstand sofort
+    const ran = { backlog: false, lastRunAt: "2026-12-14T02:05:00.000Z" };
     expect(pullDue(ran, new Date("2026-12-14T15:00:00Z"))).toBe(false); // heute schon gelaufen
-    expect(pullDue(ran, new Date("2026-12-15T04:30:00Z"))).toBe(false); // 5:30 Uhr – zu früh
-    expect(pullDue(ran, new Date("2026-12-15T05:10:00Z"))).toBe(true); // 6:10 Uhr
+    expect(pullDue(ran, new Date("2026-12-15T01:30:00Z"))).toBe(false); // 2:30 Uhr – zu früh
+    expect(pullDue(ran, new Date("2026-12-15T02:01:00Z"))).toBe(true); // 3:01 Uhr
     expect(pullDue({ ...ran, backlog: true }, new Date("2026-12-14T15:00:00Z"))).toBe(true);
 
   });

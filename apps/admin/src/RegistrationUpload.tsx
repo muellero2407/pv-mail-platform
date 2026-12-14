@@ -11,7 +11,7 @@ interface RegistrationItem extends MastrRegistration {
   contact: { id: string; name: string } | null;
   reason: string | null;
   candidates: { id: string; name: string; street: string | null; city: string | null }[];
-  source: "upload" | "contact" | "bot" | "photovate";
+  source: "upload" | "contact" | "photovate";
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -19,7 +19,6 @@ interface RegistrationItem extends MastrRegistration {
 
 interface PullState {
   configured: boolean;
-  webhookUrl: string | null;
   enabled: boolean;
   cursor: { createdAt: string; id: string } | null;
   lastRunAt: string | null;
@@ -291,7 +290,7 @@ export function RegistrationUpload({ onChanged }: { onChanged: () => void }) {
               <div className="row wrap" style={{ alignItems: "center" }}>
                 <label className="check-inline">
                   <input type="checkbox" checked={pull.enabled} onChange={(e) => void setPullEnabled(e.target.checked)} />
-                  <span>Automatisch einmal am Tag (ab 6 Uhr) neue holen</span>
+                  <span>Automatisch jede Nacht (ab 3 Uhr) neue holen</span>
                 </label>
                 {pulling ? (
                   <>
@@ -310,30 +309,6 @@ export function RegistrationUpload({ onChanged }: { onChanged: () => void }) {
               </div>
             )}
           </div>
-          <details>
-            <summary>
-              <strong>Empfang von n8n oder anderen Diensten</strong>
-            </summary>
-            <ol className="small">
-              <li>
-                Im Cloudflare-Dashboard beim Worker <code>pv-mail-public</code> unter Einstellungen → Variablen und Geheimnisse ein Geheimnis{" "}
-                <code>MASTR_UPLOAD_KEY</code> anlegen (langer Zufallswert, mindestens 16 Zeichen).
-              </li>
-              <li>
-                In n8n einen Knoten „HTTP Request“: Methode <code>POST</code>, URL <code>{pull.webhookUrl ?? "https://<öffentliche Adresse>/webhooks/mastr/registration"}</code>
-              </li>
-              <li>
-                Header <code>x-mastr-key</code> = derselbe Wert (in n8n als Zugangsdaten „Header Auth“ speichern).
-              </li>
-              <li>
-                Body: „n8n Binary File“ (die PDF, Content-Type <code>application/pdf</code>) oder „Form-Data“ mit der Datei als Feld.
-              </li>
-            </ol>
-            <p className="hint">
-              Antwort: MaStR-Nummer und Ergebnis (zugeordnet, zu prüfen, kein Kontakt) – ohne Namen oder Anschrift. Die PDF wird nicht gespeichert. Die PDF bitte
-              nicht über einen KI-Baustein laufen lassen (Personendaten).
-            </p>
-          </details>
         </div>
       )}
       {log.length > 0 && (

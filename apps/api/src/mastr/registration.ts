@@ -17,7 +17,7 @@ const MAX_PAGES = 4;
 const MAX_CANDIDATES = 5;
 
 export type RegistrationStatus = "linked" | "review" | "none" | "ignored";
-export type RegistrationSource = "upload" | "contact" | "bot" | "photovate";
+export type RegistrationSource = "upload" | "contact" | "photovate";
 
 /** Textstücke mit Position aus den ersten Seiten der PDF. Wirft bei kaputten/verschlüsselten Dateien. */
 export async function pdfTextItems(bytes: Uint8Array): Promise<PdfTextItem[]> {
