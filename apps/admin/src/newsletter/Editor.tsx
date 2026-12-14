@@ -485,6 +485,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           ) : (
             <NewsletterSettings
               id={id}
+              ctx={ctx}
               subject={subject}
               setSubject={(s) => (setSubject(s), setDirty(true))}
               design={design}
@@ -549,7 +550,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           }}
         />
       )}
-      {preview && compiled && <PreviewModal campaignId={id} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
+      {preview && compiled && <PreviewModal campaignId={id} sender={data.companyName} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(null)}
@@ -1035,6 +1036,7 @@ function PlaceholderHint() {
 
 function NewsletterSettings({
   id,
+  ctx,
   subject,
   setSubject,
   design,
@@ -1051,6 +1053,7 @@ function NewsletterSettings({
 }: {
   automationMail?: boolean;
   id: string;
+  ctx: BrandContext;
   subject: string;
   setSubject: (s: string) => void;
   design: Design;
@@ -1088,47 +1091,146 @@ function NewsletterSettings({
     }
   }
 
+  const problems = [...hints, ...compileErrors];
   return (
     <>
       <h3>{automationMail ? "E-Mail der Automation" : "Newsletter"}</h3>
-      {!automationMail && <Recipients campaignId={id} editable={editable} />}
-      {projectPicker}
-      {brandPicker}
-      <Field label="Betreff">
-        <input ref={subjectRef} value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
-        {editable && <PlaceholderMenu className="linklike" label="Platzhalter einfügen" onInsert={(t) => insertIntoInput(subjectRef, subject, t, setSubject)} />}
-      </Field>
-      <Field label="Vorschautext" hint="Erscheint im Posteingang neben dem Betreff.">
-        <input value={design.preheader} onChange={(e) => update((d) => ({ ...d, preheader: e.target.value }), false)} disabled={!editable} maxLength={200} />
-      </Field>
-      <label className="check-inline" style={{ marginBottom: 12 }}>
-        <input type="checkbox" checked={design.header} onChange={(e) => update((d) => ({ ...d, header: e.target.checked }))} disabled={!editable} />
-        Logo-Kopf anzeigen
-      </label>
-      <PlaceholderHint />
-      <p className="hint">
-        Farben, Schriften, Logo und Fußzeile kommen aus der gewählten <a href="#/einstellungen/marke">Markenvorlage</a>.
-      </p>
-
-      {(hints.length > 0 || compileErrors.length > 0) && (
-        <ul className="msg warn nl-hints">
-          {hints.map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-          {compileErrors.map((h) => (
+      {problems.length > 0 ? (
+        <ul className="msg warn nl-hints nl-check" aria-label="Noch zu erledigen">
+          {problems.map((h) => (
             <li key={h}>{h}</li>
           ))}
         </ul>
+      ) : (
+        <p className="nl-ready">✓ Alles ausgefüllt – bereit für Testmail und Versand.</p>
       )}
 
-      <h3 style={{ marginTop: 20 }}>Testversand</h3>
-      <input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="leer = an dich selbst" />
-      <button type="button" style={{ marginTop: 8, width: "100%" }} onClick={() => void sendTest()} disabled={testing}>
-        {testing ? "Sende …" : "Testmail senden"}
-      </button>
-      <p className="hint">Bis zu 5 Adressen, mit Komma getrennt. Betreff mit „[Test]“. Ungespeicherte Änderungen werden vorher gespeichert.</p>
-      <p className="hint">Klick auf einen Baustein im Newsletter, um ihn zu bearbeiten.</p>
+      <SideSection id="inbox" title="Betreff & Posteingang">
+        <Field label="Betreff">
+          <input ref={subjectRef} value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
+          <div className="nl-field-foot">
+            {editable ? <PlaceholderMenu className="linklike" label="Platzhalter einfügen" onInsert={(t) => insertIntoInput(subjectRef, subject, t, setSubject)} /> : <span />}
+            <LengthHint text={subject} good={50} max={70} />
+          </div>
+        </Field>
+        <Field label="Vorschautext">
+          <input
+            value={design.preheader}
+            onChange={(e) => update((d) => ({ ...d, preheader: e.target.value }), false)}
+            disabled={!editable}
+            maxLength={200}
+            placeholder="z. B. Jetzt Förderung sichern – nur bis 31. März"
+          />
+          <div className="nl-field-foot">
+            <span className="hint">Kurzer Satz, der neben dem Betreff erscheint.</span>
+            <LengthHint text={design.preheader} good={90} max={140} />
+          </div>
+        </Field>
+        <InboxPreview subject={subject} preheader={design.preheader} fallbackText={toText(design, ctx)} sender={ctx.companyName} />
+      </SideSection>
+
+      {(!automationMail || projectPicker) && (
+        <SideSection id="audience" title={automationMail ? "Einordnung" : "Empfänger"}>
+          {!automationMail && <Recipients campaignId={id} editable={editable} />}
+          {projectPicker}
+        </SideSection>
+      )}
+
+      <SideSection id="design" title="Gestaltung" defaultOpen={false}>
+        {brandPicker}
+        <label className="check-inline" style={{ marginBottom: 8 }}>
+          <input type="checkbox" checked={design.header} onChange={(e) => update((d) => ({ ...d, header: e.target.checked }))} disabled={!editable} />
+          Logo-Kopf anzeigen
+        </label>
+        <p className="hint">
+          Farben, Schriften, Logo und Fußzeile kommen aus der gewählten <a href="#/einstellungen/marke">Markenvorlage</a>.
+        </p>
+      </SideSection>
+
+      <SideSection id="test" title="Testversand">
+        <input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="leer = an Ihre eigene Adresse" aria-label="Testadressen" />
+        <button type="button" style={{ marginTop: 8, width: "100%" }} onClick={() => void sendTest()} disabled={testing}>
+          {testing ? "Sende …" : "Testmail senden"}
+        </button>
+        <p className="hint">Bis zu 5 Adressen, mit Komma getrennt. Betreff mit „[Test]“. Ungespeicherte Änderungen werden vorher gespeichert.</p>
+      </SideSection>
+
+      <SideSection id="help" title="Tipps" defaultOpen={false}>
+        <p className="hint">Klicken Sie auf einen Baustein im Newsletter, um ihn zu bearbeiten.</p>
+        <PlaceholderHint />
+      </SideSection>
     </>
+  );
+}
+
+/** Aufklappbarer Abschnitt der rechten Spalte; offen/zu wird im Browser gemerkt. */
+function SideSection({ id, title, defaultOpen = true, children }: { id: string; title: string; defaultOpen?: boolean; children: ReactNode }) {
+  const key = `pv.nleSection.${id}`;
+  const [open, setOpen] = useState(() => {
+    const v = localStorage.getItem(key);
+    return v === null ? defaultOpen : v === "1";
+  });
+  return (
+    <details
+      className="nle-section"
+      open={open}
+      onToggle={(e) => {
+        const now = (e.currentTarget as HTMLDetailsElement).open;
+        setOpen(now);
+        localStorage.setItem(key, now ? "1" : "0");
+      }}
+    >
+      <summary>{title}</summary>
+      <div className="nle-section-body">{children}</div>
+    </details>
+  );
+}
+
+/** Zeichenzähler mit Ampel: bis `good` gut, bis `max` wird am Handy evtl. gekürzt, darüber sicher gekürzt. */
+function LengthHint({ text, good, max }: { text: string; good: number; max: number }) {
+  const n = previewPersonalize(text).length;
+  if (!n) return null;
+  const level = n <= good ? "ok" : n <= max ? "mid" : "long";
+  const title =
+    level === "ok" ? "Gute Länge – wird auch am Handy meist vollständig angezeigt." : level === "mid" ? "Am Handy wird das Ende wahrscheinlich abgeschnitten." : "Zu lang – wird in fast allen Postfächern gekürzt.";
+  return (
+    <span className={`nl-len len-${level}`} title={title}>
+      {n} Zeichen{level === "ok" ? "" : level === "mid" ? " · am Handy evtl. gekürzt" : " · wird gekürzt"}
+    </span>
+  );
+}
+
+/** So erscheint die Mail in der Liste des Posteingangs (Beispieldaten für Platzhalter). */
+function InboxPreview({ subject, preheader, fallbackText, sender }: { subject: string; preheader: string; fallbackText: string; sender: string }) {
+  const subj = previewPersonalize(subject).trim();
+  const pre = previewPersonalize(preheader).trim();
+  // Ohne Vorschautext zeigen Postfächer den Anfang des Mailtextes.
+  const auto = previewPersonalize(fallbackText)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^https?:\/\//.test(l) && !/^-+$/.test(l))
+    .join(" ")
+    .slice(0, 160);
+  const now = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className="inbox-preview" aria-label="Vorschau im Posteingang">
+      <div className="inbox-label">So sieht es im Posteingang aus (Handy)</div>
+      <div className="inbox-row">
+        <div className="inbox-avatar" aria-hidden>
+          {(sender.trim()[0] ?? "M").toUpperCase()}
+        </div>
+        <div className="inbox-main">
+          <div className="inbox-top">
+            <strong>{sender}</strong>
+            <span>{now}</span>
+          </div>
+          <div className={`inbox-subject ${subj ? "" : "empty"}`}>{subj || "(kein Betreff)"}</div>
+          <div className={`inbox-pre ${pre ? "" : "auto"}`}>{pre || auto || "…"}</div>
+        </div>
+      </div>
+      {!pre && auto && <div className="hint">Ohne Vorschautext zeigt das Postfach den Anfang des Textes – ein eigener Satz wirkt meist besser.</div>}
+      <div className="hint">Platzhalter mit Beispieldaten (Erika).</div>
+    </div>
   );
 }
 

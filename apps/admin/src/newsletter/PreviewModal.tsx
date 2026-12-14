@@ -25,8 +25,10 @@ export function PreviewModal({
   html,
   subject,
   preheader,
+  sender,
   onClose,
 }: {
+  sender: string;
   campaignId: string;
   html: string;
   subject: string;
@@ -192,13 +194,15 @@ export function PreviewModal({
         {error && <p className="msg error">{error}</p>}
 
         <div className="pv-inbox">
-          <span className="pv-from">Müller systems GmbH</span>
+          <span className="pv-from">{sender}</span>
           <strong>{previewPersonalize(subject, data) || "(ohne Betreff)"}</strong>
           {preheader && <span className="muted"> – {previewPersonalize(preheader, data)}</span>}
         </div>
 
         <div className="pv-body">
-          <iframe title="Vorschau" className="nl-preview" style={{ width: mobile ? 375 : "100%" }} sandbox="" srcDoc={previewPersonalize(html, data)} />
+          <div className={`pv-frame ${mobile ? "mobile" : ""}`}>
+            <iframe title="Vorschau" className="nl-preview" sandbox="" srcDoc={previewPersonalize(html, data)} />
+          </div>
           {usedKeys.length > 0 && (
             <aside className="pv-side">
               <h4>Platzhalter in dieser Mail</h4>
