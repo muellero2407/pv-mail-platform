@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import { marketLine, type Market } from "./PlantsBox";
+import { MarketUnitsModal, type UnitFilter } from "./MarketUnits";
 
 interface Overview {
   data: { asOf: string; originPostalCode: string; radiusKm: number; shards: number; unitsWithAddress: number } | null;
@@ -17,6 +18,7 @@ export function PlantsSettings() {
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<{ checked: number; found: number } | null>(null);
   const stop = useRef(false);
+  const [units, setUnits] = useState<{ plz: string; place: string | null; filter: UnitFilter } | null>(null);
 
   const load = () =>
     request<Overview>("/api/admin/mastr")
@@ -48,6 +50,12 @@ export function PlantsSettings() {
     setRun(null);
     await load();
   }
+
+  const unitLink = (m: { plz: string; place: string | null }, filter: UnitFilter, label: string) => (
+    <button type="button" className="linklike" title="Anlagen aus dem Register anzeigen" onClick={() => setUnits({ plz: m.plz, place: m.place, filter })}>
+      {label}
+    </button>
+  );
 
   if (!data) return <p>{error ?? "Lade …"}</p>;
   const k = data.counts;
@@ -132,22 +140,28 @@ export function PlantsSettings() {
                   <td>
                     {m.plz} {m.place ?? ""}
                   </td>
-                  <td>{num.format(m.contacts)}</td>
-                  <td>{num.format(m.pv_units)}</td>
-                  <td>{m.pv_units ? `${Math.round((m.pv_with_storage * 100) / m.pv_units)} %` : "–"}</td>
-                  <td>{num.format(m.pv_eeg_ended + m.pv_eeg_ending)}</td>
-                  <td>{num.format(m.pv_new_12m)}</td>
+                  <td>
+                    <a href={`#/kontakte?plz=${m.plz}&plzName=${encodeURIComponent(`${m.plz} ${m.place ?? ""}`.trim())}`} title="Kontakte in dieser PLZ anzeigen">
+                      {num.format(m.contacts)}
+                    </a>
+                  </td>
+                  <td>{unitLink(m, "all", num.format(m.pv_units))}</td>
+                  <td>{m.pv_units ? unitLink(m, "storage", `${Math.round((m.pv_with_storage * 100) / m.pv_units)} %`) : "–"}</td>
+                  <td>{unitLink(m, "eeg", num.format(m.pv_eeg_ended + m.pv_eeg_ending))}</td>
+                  <td>{unitLink(m, "new", num.format(m.pv_new_12m))}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
         <p className="hint">
+          Zahlen anklicken: Kontaktzahl → Kontaktliste der PLZ, Anlagenzahlen → Anlagen aus dem Register (nur PLZ im Umkreis des Firmensitzes).
           „EEG läuft aus“ = Anlagen, deren Vergütung bereits ausgelaufen ist oder in den nächsten zwei Jahren endet – interessant für Speicher und Eigenverbrauch.
           In Zielgruppen: „PLZ: Speicherquote unter“ und „PLZ: Anlagen mit auslaufender EEG-Vergütung“.
         </p>
       </section>
       <p className="small muted">{data.attribution}</p>
+      {units && <MarketUnitsModal {...units} onClose={() => setUnits(null)} />}
     </>
   );
 }

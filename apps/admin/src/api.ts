@@ -226,9 +226,10 @@ export const crmApi = {
   startSync: (kind: "full" | "incremental") =>
     request<SyncStepResult>("/api/admin/crm/sync", { method: "POST", body: JSON.stringify({ kind }) }),
   step: () => request<SyncStepResult>("/api/admin/crm/sync/step", { method: "POST", body: "{}" }),
-  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string; stage?: string; grid?: string }) => {
+  contacts: (params: { q?: string; offset?: number; status?: string; scope?: string; level?: string; stage?: string; grid?: string; plz?: string }) => {
     const qs = new URLSearchParams();
     if (params.grid) qs.set("grid", params.grid);
+    if (params.plz) qs.set("plz", params.plz);
     if (params.stage) qs.set("stage", params.stage);
     if (params.level) {
       qs.set("level", params.level);

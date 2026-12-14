@@ -177,6 +177,12 @@ export function crmRoutes(deps: AppDeps) {
       where.push("grid_operator_id = ?");
       binds.push(grid);
     }
+    const plz = c.req.query("plz") ?? "";
+    if (plz) {
+      if (!/^\d{5}$/.test(plz)) return c.json({ error: "invalid_postal_code" }, 400);
+      where.push("postal_code = ?");
+      binds.push(plz);
+    }
     const stage = c.req.query("stage") ?? "";
     if (stage) {
       if (!(LIFECYCLE_STAGES as readonly string[]).includes(stage)) return c.json({ error: "invalid_stage" }, 400);

@@ -380,3 +380,7 @@ label.scoring-check { white-space: normal; }
 .plant-add { flex-wrap: wrap; align-items: center; margin: 6px 0; }
 .plant-add input { max-width: 260px; }
 .eeg-soon { color: #b45309; font-weight: 600; }
+.units-filters { flex-wrap: wrap; align-items: center; gap: 6px; }
+.units-filters input { flex: 1; min-width: 200px; }
+.units-table td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
+.units-table td:nth-child(-n+4) { white-space: nowrap; }

@@ -107,6 +107,11 @@ describe("Netzbetreiber: Kontakte", () => {
     expect(found.items.map((x) => x.mastr_id).slice(0, 2)).toEqual([b, a]); // Netzbetreiber der PLZ zuerst
     const list = (await (await call(`/crm/contacts?grid=${b}`)).json()) as { total: number };
     expect(list.total).toBe(1);
+    const byPlz = (await (await call(`/crm/contacts?plz=${plz}`)).json()) as { total: number };
+    expect(byPlz.total).toBeGreaterThanOrEqual(3);
+    const both = (await (await call(`/crm/contacts?plz=${plz}&grid=${b}`)).json()) as { total: number };
+    expect(both.total).toBe(1);
+    expect((await call(`/crm/contacts?plz=1234`)).status).toBe(400);
 
     // Zurück auf automatisch.
     await call(`/grid/contacts/${ids[2]}`, "PUT", { mastrId: null });
