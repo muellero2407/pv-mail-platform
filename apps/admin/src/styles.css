@@ -578,3 +578,11 @@ label.scoring-check { white-space: normal; }
 .ab-subj { flex: 1; overflow-wrap: anywhere; font-size: .9rem; }
 .ab-nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: .82rem; color: #555; }
 .ab-nums .ab-metric { color: #1d2a12; background: #e8f5dc; border-radius: 4px; padding: 0 4px; }
+
+/* Registrierungsbestätigungen (PDF) */
+.pdf-drop { border: 2px dashed #c9d2db; border-radius: 10px; padding: 22px; text-align: center; cursor: pointer; color: #444; background: #fafbfc; margin: 8px 0; }
+.pdf-drop:hover, .pdf-drop.over { border-color: #6fc724; background: #f3faec; }
+.pdf-log li { margin: 2px 0; }
+.pdf-log li.ok { color: #2f6b0e; }
+.pdf-log li.warn { color: #8a5a00; }
+.pdf-log li.error { color: #b91c1c; }

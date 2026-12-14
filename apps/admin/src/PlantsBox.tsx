@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "./api";
+import { registrationError, unitSummary, uploadRegistration } from "./RegistrationUpload";
 
 interface Unit {
   s?: "b" | "p" | "v";
@@ -22,7 +23,7 @@ export interface Plant {
   kind: "pv" | "storage";
   plz: string;
   status: "linked" | "suggested";
-  source: "manual" | "address" | "operator";
+  source: "manual" | "address" | "operator" | "registration";
   data: Unit;
   data_as_of: string | null;
   updated_by: string;
@@ -99,6 +100,21 @@ export function PlantsBox({ contactId }: { contactId: string }) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
+
+  async function uploadPdf(file: File) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await uploadRegistration(file, contactId);
+      setMsg({ kind: "ok", text: `${unitSummary(r.registration)} zugeordnet (${r.registration.see}).` });
+      await load();
+    } catch (e) {
+      setMsg({ kind: "error", text: registrationError(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(
     () =>
@@ -163,7 +179,13 @@ export function PlantsBox({ contactId }: { contactId: string }) {
                   {STATUS[p.data.s ?? ""] ?? ""}
                   {p.data.d && ` seit ${date(p.data.d)}`}
                   {eeg && <span className={eeg.soon ? "eeg-soon" : ""}> · {eeg.label}</span>} · {p.mastr_nr}
-                  {p.source === "address" ? " · aus Adressabgleich" : p.source === "operator" ? " · über Betreibernummer" : ""}
+                  {p.source === "address"
+                    ? " · aus Adressabgleich"
+                    : p.source === "operator"
+                      ? " · über Betreibernummer"
+                      : p.source === "registration"
+                        ? " · aus Registrierungsbestätigung"
+                        : ""}
                   {" · "}
                   <button type="button" className="linklike" disabled={busy} onClick={() => void act(() => request(`${base}/${p.mastr_nr}`, { method: "DELETE" }))}>
                     entfernen
@@ -220,6 +242,21 @@ export function PlantsBox({ contactId }: { contactId: string }) {
           >
             Anlage per MaStR-Nummer zuordnen
           </button>
+          {" · "}
+          <button type="button" className="linklike" disabled={busy} title="Registrierungsbestätigung der Bundesnetzagentur als PDF – die Anlage wird diesem Kontakt zugeordnet." onClick={() => pdfInput.current?.click()}>
+            Registrierungsbestätigung (PDF) hochladen
+          </button>
+          <input
+            ref={pdfInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void uploadPdf(f);
+            }}
+          />
         </p>
       )}
       {msg && <p className={`msg ${msg.kind} small`}>{msg.text}</p>}

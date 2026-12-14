@@ -3,7 +3,17 @@ import { germanPostalCode } from "../enrichment/engine.js";
 import { checkAddresses, linkOperatorPlants, linkPlant, loadMastrMeta, MASTR_ATTRIBUTION, MASTR_NR, nextAddressBatch, OPERATOR_NR, updatePlantSummary } from "../mastr/plants.js";
 import { importOperators, linkOperator, linkSuggestedStep, OPERATOR_STATUSES, setOperatorIgnored, unlinkOperator } from "../mastr/operators.js";
 import type { AppEnv } from "../types.js";
-import type { MastrOperatorRow } from "@pv/shared";
+import { parseRegistration, type MastrOperatorRow } from "@pv/shared";
+import {
+  linkRegistration,
+  listRegistrations,
+  loadRegistrationRow,
+  MAX_PDF_BYTES,
+  pdfTextItems,
+  processRegistration,
+  registrationFromRow,
+  type RegistrationStatus,
+} from "../mastr/registration.js";
 
 const STATS_COLS = `plz, pv_units, pv_kwp, pv_with_storage, pv_eeg_ended, pv_eeg_ending, pv_new_12m, sp_units, sp_kwh`;
 
@@ -255,6 +265,69 @@ export function mastrRoutes() {
   /** „Alle eindeutigen übernehmen“ – der Browser ruft wiederholt auf, bis done. */
   app.post("/operators/link-suggested", async (c) => {
     return c.json(await linkSuggestedStep(c.env.DB, c.env.ASSETS, c.get("user").email));
+  });
+
+  // ---- Registrierungsbestätigungen (PDF) ---------------------------------------------------------------------------
+
+  /**
+   * PDF hochladen (Rohdaten, Content-Type application/pdf, Header x-pv-upload: 1). ?contact=<id> ordnet fest diesem
+   * Kontakt zu (Upload im Kontaktfenster). Die PDF wird nur ausgelesen, nicht gespeichert.
+   */
+  app.post("/registrations", async (c) => {
+    const db = c.env.DB;
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (!bytes.length) return c.json({ error: "empty" }, 400);
+    if (bytes.length > MAX_PDF_BYTES) return c.json({ error: "too_large" }, 413);
+    if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") return c.json({ error: "not_pdf" }, 400);
+    const contactId = c.req.query("contact") || undefined;
+    if (contactId && !(await db.prepare(`SELECT 1 FROM contacts WHERE id = ?`).bind(contactId).first())) return c.json({ error: "contact_not_found" }, 404);
+    let reg;
+    try {
+      reg = parseRegistration(await pdfTextItems(bytes));
+    } catch (e) {
+      console.error("PDF nicht lesbar:", e instanceof Error ? e.message : e);
+      return c.json({ error: "pdf_unreadable" }, 400);
+    }
+    if (!reg) return c.json({ error: "not_registration" }, 400);
+    const r = await processRegistration(db, c.env.ASSETS, reg, { by: c.get("user").email, source: contactId ? "contact" : "upload", contactId });
+    return c.json(r);
+  });
+
+  app.get("/registrations", async (c) => {
+    const q = c.req.query("status") ?? "all";
+    const status = (["linked", "review", "none", "ignored"] as const).includes(q as RegistrationStatus) ? (q as RegistrationStatus) : "all";
+    return c.json(await listRegistrations(c.env.DB, status));
+  });
+
+  /** Von Hand einem Kontakt zuordnen (Kandidat oder gesuchter Kontakt). */
+  app.post("/registrations/:see/link", async (c) => {
+    const db = c.env.DB;
+    const body = await c.req.json<{ contactId?: unknown }>().catch(() => ({}) as { contactId?: unknown });
+    if (typeof body.contactId !== "string") return c.json({ error: "invalid" }, 400);
+    const row = await loadRegistrationRow(db, c.req.param("see"));
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (!(await db.prepare(`SELECT 1 FROM contacts WHERE id = ?`).bind(body.contactId).first())) return c.json({ error: "contact_not_found" }, 404);
+    const plant = await linkRegistration(db, c.env.ASSETS, registrationFromRow(row), body.contactId, "confirmed", c.get("user").email);
+    return c.json({ ok: true, plant });
+  });
+
+  /** Ignorieren ({ignored: true}) bzw. wieder zur Prüfung ({ignored: false}). */
+  app.put("/registrations/:see/ignored", async (c) => {
+    const body = await c.req.json<{ ignored?: unknown }>().catch(() => ({}) as { ignored?: unknown });
+    if (typeof body.ignored !== "boolean") return c.json({ error: "invalid" }, 400);
+    const r = await c.env.DB.prepare(
+      `UPDATE mastr_registrations SET status = CASE WHEN ? THEN 'ignored' WHEN candidates <> '[]' THEN 'review' ELSE 'none' END, updated_at = ?, updated_by = ?
+       WHERE see = ? AND status <> 'linked'`,
+    )
+      .bind(body.ignored ? 1 : 0, new Date().toISOString(), c.get("user").email, c.req.param("see"))
+      .run();
+    return r.meta.changes ? c.json({ ok: true }) : c.json({ error: "not_found" }, 404);
+  });
+
+  /** Eintrag aus der Liste entfernen (verknüpfte Anlagen bleiben am Kontakt). */
+  app.delete("/registrations/:see", async (c) => {
+    await c.env.DB.prepare(`DELETE FROM mastr_registrations WHERE see = ?`).bind(c.req.param("see")).run();
+    return c.json({ ok: true });
   });
 
   return app;

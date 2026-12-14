@@ -350,7 +350,7 @@ function ContactCell({ c, onOpen, children }: { c: ContactInfo; onOpen: () => vo
   );
 }
 
-function ContactSearch({ initial, onPick, onCancel }: { initial: string; onPick: (id: string) => void; onCancel: () => void }) {
+export function ContactSearch({ initial, onPick, onCancel }: { initial: string; onPick: (id: string) => void; onCancel: () => void }) {
   const [q, setQ] = useState(initial.split(" ").slice(-1)[0] ?? "");
   const [items, setItems] = useState<ContactInfo[]>([]);
   useEffect(() => {

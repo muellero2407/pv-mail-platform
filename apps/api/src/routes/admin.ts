@@ -33,7 +33,10 @@ export function adminRoutes(deps: AppDeps) {
     if (["POST", "PUT", "PATCH"].includes(c.req.method)) {
       const type = c.req.header("content-type") ?? "";
       // Ausnahme: Bild-Upload als Rohdaten – nur mit eigenem Header (erzwingt bei fremden Origins einen CORS-Preflight).
-      const upload = c.req.path === "/api/admin/assets" && c.req.header("x-pv-upload") === "1" && /^image\//i.test(type);
+      const upload =
+        c.req.header("x-pv-upload") === "1" &&
+        ((c.req.path === "/api/admin/assets" && /^image\//i.test(type)) ||
+          (c.req.path === "/api/admin/mastr/registrations" && /^application\/pdf/i.test(type)));
       if (!upload && !type.toLowerCase().startsWith("application/json")) return c.json({ error: "json_required" }, 415);
     }
     return next();

@@ -4,6 +4,7 @@ import { marketLine, type Market } from "./PlantsBox";
 import { MarketUnitsModal, type UnitFilter } from "./MarketUnits";
 import { PlantSuggestions, type Suggestion } from "./PlantSuggestions";
 import { OperatorImport } from "./OperatorImport";
+import { RegistrationUpload } from "./RegistrationUpload";
 
 interface Overview {
   data: { asOf: string; originPostalCode: string; radiusKm: number; shards: number; unitsWithAddress: number } | null;
@@ -126,6 +127,7 @@ export function PlantsSettings() {
         <p className="hint">Neue Kontakte werden beim Öffnen des Kontaktfensters automatisch abgeglichen. Die Seite muss während des Abgleichs geöffnet bleiben.</p>
       </section>
 
+      <RegistrationUpload onChanged={() => void load()} />
       <OperatorImport onChanged={() => void load()} />
 
       {k.suggested > 0 && (

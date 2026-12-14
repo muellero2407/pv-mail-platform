@@ -17,7 +17,8 @@
     "aws4fetch": "^1.0.20",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
-    "ulidx": "^2.4.1"
+    "ulidx": "^2.4.1",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.0",

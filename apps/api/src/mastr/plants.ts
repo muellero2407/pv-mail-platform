@@ -230,7 +230,7 @@ export async function updatePlantSummary(db: D1Database, contactId: string): Pro
     .run();
 }
 
-export type PlantSource = "manual" | "address" | "operator";
+export type PlantSource = "manual" | "address" | "operator" | "registration";
 
 function upsertPlant(db: D1Database, contactId: string, kind: PlantKind, plz: string, unit: PvUnit | StorageUnit, asOf: string, status: PlantStatus, source: PlantSource, by: string, now: string) {
   return db
@@ -266,6 +266,41 @@ export async function linkPlant(
   await db.batch(stmts);
   await updatePlantSummary(db, contactId);
   return "ok";
+}
+
+/**
+ * Anlage aus einer Registrierungsbestätigung verknüpfen: bevorzugt mit dem Stand aus den Registerdaten
+ * (inkl. gemeinsam registriertem Speicher bzw. PV); ist die Einheit dort (noch) nicht enthalten – z. B. neuer als der
+ * letzte Export –, mit den Angaben aus dem Dokument.
+ */
+export async function linkPlantFromDocument(
+  db: D1Database,
+  assets: Fetcher | undefined,
+  contactId: string,
+  kind: PlantKind | null,
+  plz: string | null,
+  unit: PvUnit | StorageUnit,
+  asOf: string,
+  by: string,
+  now = new Date().toISOString(),
+): Promise<"register" | "document" | "unknown_kind"> {
+  if (plz) {
+    const text = await loadShardText(assets, plz);
+    const hit = text ? findInText(text, unit.n) : null;
+    if (text && hit) {
+      const registerAsOf = asOfOf(text);
+      const stmts = [upsertPlant(db, contactId, hit.kind, plz, hit.unit, registerAsOf, "linked", "registration", by, now)];
+      for (const s of hit.storages) stmts.push(upsertPlant(db, contactId, "storage", plz, s, registerAsOf, "linked", "registration", by, now));
+      if (hit.pv) stmts.push(upsertPlant(db, contactId, "pv", plz, hit.pv, registerAsOf, "linked", "registration", by, now));
+      await db.batch(stmts);
+      await updatePlantSummary(db, contactId);
+      return "register";
+    }
+  }
+  if (!kind) return "unknown_kind";
+  await upsertPlant(db, contactId, kind, plz ?? "", unit, asOf, "linked", "registration", by, now).run();
+  await updatePlantSummary(db, contactId);
+  return "document";
 }
 
 /** PLZ, in denen ein Betreiber (ABR…) Anlagen hat – aus /data/mastr/abr/<letzte zwei Ziffern>.json.gz. null = Datei fehlt. */
