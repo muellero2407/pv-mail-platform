@@ -3,11 +3,16 @@
  * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
-import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SocialNetwork } from "@pv/shared";
+import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SegmentDefinition, type SocialNetwork, AUDIENCE_ID, audienceStart, audienceEnd, MAX_AUDIENCE_BLOCKS } from "@pv/shared";
 
 export type Align = "left" | "center" | "right";
 
-export type Block =
+/** Bedingung „nur für bestimmte Empfänger“ (gleiche Regeln wie Zielgruppen); fehlt sie, sehen alle den Baustein. */
+export interface BlockAudienceProp {
+  audience?: SegmentDefinition | null;
+}
+
+export type Block = BlockAudienceProp & (
   | { id: string; type: "heading"; text: string; align: Align; size: "large" | "medium"; color: string | null }
   | { id: string; type: "text"; html: string; align: Align }
   | { id: string; type: "image"; src: string; alt: string; href: string; width: number; align: Align; interest?: string }
@@ -15,7 +20,16 @@ export type Block =
   | { id: string; type: "video"; url: string; thumb: string; title: string }
   | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right"; interest?: string }
   | { id: string; type: "divider" }
-  | { id: string; type: "spacer"; height: number };
+  | { id: string; type: "spacer"; height: number }
+);
+
+/** Hat der Baustein eine wirksame Bedingung? */
+export const hasAudience = (b: Block): b is Block & { audience: SegmentDefinition } => !!b.audience && b.audience.rules.length > 0 && AUDIENCE_ID.test(b.id);
+
+/** Bausteine mit Bedingung (für Prüfung, Zählung und Vorschau). */
+export function designAudiences(design: Design): Record<string, SegmentDefinition> {
+  return Object.fromEntries(design.blocks.filter(hasAudience).map((b) => [b.id, b.audience]));
+}
 
 export type BlockType = Block["type"];
 
@@ -314,6 +328,10 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
   const headingText = (t: string) => esc(b.headingUppercase ? t.toUpperCase() : t);
 
   const parts = design.blocks.map((blk) => {
+    const out = blockMjml(blk);
+    return out && hasAudience(blk) ? `<mj-raw>${audienceStart(blk.id)}</mj-raw>${out}<mj-raw>${audienceEnd(blk.id)}</mj-raw>` : out;
+  });
+  function blockMjml(blk: Block): string {
     switch (blk.type) {
       case "heading":
         return section(`<mj-text ${headingAttrs(blk.size)} color="${hex(blk.color, headingColor)}" align="${blk.align}" padding="14px ${PAD}px 6px">${headingText(blk.text)}</mj-text>`);
@@ -351,7 +369,7 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
       case "spacer":
         return section(`<mj-spacer height="${Math.max(4, Math.min(120, Math.round(blk.height) || 24))}px" />`);
     }
-  });
+  }
 
   const logo = logoUrl(ctx);
   const headerBg = hex(b.headerBackground, contentBg);
@@ -395,6 +413,14 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
 export function toText(design: Design, ctx: BrandContext): string {
   const out: string[] = [];
   for (const b of design.blocks) {
+    const before = out.length;
+    blockText(b);
+    if (hasAudience(b) && out.length > before) {
+      out.splice(before, 0, audienceStart(b.id));
+      out.push(audienceEnd(b.id));
+    }
+  }
+  function blockText(b: Block) {
     switch (b.type) {
       case "heading":
         out.push(b.text.toUpperCase());
@@ -436,6 +462,10 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
     if (b.type === "image" && safeImageUrl(b.src) && !b.alt.trim()) w.push("Bild: Bildbeschreibung fehlt (wird angezeigt, wenn Bilder blockiert sind).");
     if (b.type === "video" && (!safeImageUrl(b.thumb) || !safeUrl(b.url))) w.push("Video: noch kein Video-Link übernommen (wird sonst weggelassen).");
   }
+  const conditional = design.blocks.filter(hasAudience).length;
+  if (conditional > MAX_AUDIENCE_BLOCKS) w.push(`Höchstens ${MAX_AUDIENCE_BLOCKS} Bausteine mit „nur für bestimmte Empfänger“ – weitere werden allen gezeigt.`);
+  if (design.blocks.some((b) => b.audience && b.audience.rules.length === 0))
+    w.push("Ein Baustein ist auf „nur für bestimmte Empfänger“ gestellt, hat aber noch keine Bedingung – er wird allen gezeigt.");
   const unknown = unknownPlaceholders(`${subject}\n${JSON.stringify(design)}`);
   if (unknown.length)
     w.push(`Unbekannter Platzhalter: ${unknown.map((k) => `{{${k}}}`).join(", ")} – bleibt so in der Mail stehen (Liste: Einstellungen → Platzhalter).`);

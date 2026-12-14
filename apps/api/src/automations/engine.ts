@@ -8,6 +8,7 @@
  *    „Warten“ setzt next_run_at in die Zukunft. Gestoppt wird bei Abmeldung, Bounce, Beschwerde oder Sperrliste.
  * Free-Tarif (10 ms CPU): wenige Schritte je Takt, Rest im nächsten Takt.
  */
+import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import {
   activationProblems,
   buildFlow,
@@ -620,11 +621,13 @@ async function sendStepEmail(
     html = forMessage(prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)), await trackingToken(env.UNSUBSCRIBE_SECRET!, messageId));
   }
   const person = await loadPersonalData(db, contact.id, contact.email);
+  const audiences = audiencesOf(c.design_json);
+  const seen = (await visibleFor(db, audiences, contact.id)) ?? new Set<string>();
   const r = await new SendService(env, provider).sendEmail({
     to: contact.email,
     subject: personalize(c.subject, person, "text"),
-    html: personalize(html, person, "html"),
-    text: personalize(c.text, person, "text"),
+    html: personalize(forRecipient(html, audiences, seen), person, "html"),
+    text: personalize(forRecipient(c.text, audiences, seen), person, "text"),
     kind,
     contactId: contact.id,
     campaignId: c.id,

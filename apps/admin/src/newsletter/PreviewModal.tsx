@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { EXAMPLE_PERSON, PLACEHOLDER_RE, PLACEHOLDERS } from "@pv/shared";
+import { applyAudience, EXAMPLE_PERSON, PLACEHOLDER_RE, PLACEHOLDERS, type SegmentDefinition } from "@pv/shared";
 import { newsletterApi, type PreviewPerson } from "./api";
 import { previewPersonalize } from "./design";
 
@@ -26,9 +26,13 @@ export function PreviewModal({
   subject,
   preheader,
   sender,
+  audiences,
+  audienceLabels,
   onClose,
 }: {
   sender: string;
+  audiences: Record<string, SegmentDefinition>;
+  audienceLabels: Record<string, string>;
   campaignId: string;
   html: string;
   subject: string;
@@ -43,6 +47,29 @@ export function PreviewModal({
   const [error, setError] = useState<string | null>(null);
   const [coverage, setCoverage] = useState<{ total: number; missing: Record<string, number> } | null>(null);
   const searchBox = useRef<HTMLDivElement>(null);
+  const audienceIds = Object.keys(audiences);
+  const audKey = JSON.stringify(audiences);
+  const [audCounts, setAudCounts] = useState<{ total: number; counts: Record<string, number> } | null>(null);
+  const [audVisible, setAudVisible] = useState<Record<string, boolean> | null>(null);
+
+  // Bedingte Bausteine: Zählung je Baustein und – bei echtem Kontakt – ob er sie sieht.
+  useEffect(() => {
+    if (!audienceIds.length) return;
+    let stale = false;
+    setAudVisible(null);
+    newsletterApi
+      .audienceCheck(campaignId, audiences, person?.id)
+      .then((r) => {
+        if (stale) return;
+        setAudCounts({ total: r.total, counts: r.counts });
+        setAudVisible(r.visible ?? null);
+      })
+      .catch((e: unknown) => !stale && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- audKey fasst audiences zusammen
+  }, [campaignId, audKey, person?.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && (results ? setResults(null) : onClose());
@@ -113,6 +140,9 @@ export function PreviewModal({
   };
 
   const data = person?.data ?? EXAMPLE_PERSON;
+  // Beispieldaten: alle Bausteine zeigen. Echter Kontakt: nur seine Fassung (bis die Prüfung da ist, ebenfalls alle).
+  const shownHtml = applyAudience(html, person && audVisible ? (id) => audVisible[id] ?? true : null);
+  const hiddenHere = person && audVisible ? audienceIds.filter((id) => audVisible[id] === false) : [];
   const who = scope === "recipients" ? "Empfänger" : "Kontakte";
   const missingHere = usedKeys.filter((k) => !PLACEHOLDERS.find((p) => p.key === k)!.value(data));
 
@@ -201,11 +231,43 @@ export function PreviewModal({
 
         <div className="pv-body">
           <div className={`pv-frame ${mobile ? "mobile" : ""}`}>
-            <iframe title="Vorschau" className="nl-preview" sandbox="" srcDoc={previewPersonalize(html, data)} />
+            <iframe title="Vorschau" className="nl-preview" sandbox="" srcDoc={previewPersonalize(shownHtml, data)} />
           </div>
-          {usedKeys.length > 0 && (
+          {(usedKeys.length > 0 || audienceIds.length > 0) && (
             <aside className="pv-side">
-              <h4>Platzhalter in dieser Mail</h4>
+              {audienceIds.length > 0 && (
+                <div className="pv-aud">
+                  <h4>Nur für bestimmte Empfänger</h4>
+                  {!person ? (
+                    <p className="small muted">Mit Beispieldaten werden alle Bausteine gezeigt. Wählen Sie oben einen echten Empfänger, um seine Fassung zu sehen.</p>
+                  ) : audVisible ? (
+                    <p className="pv-note">
+                      {hiddenHere.length
+                        ? `${person.name} sieht ${hiddenHere.length === 1 ? "einen Baustein" : `${hiddenHere.length} Bausteine`} nicht: ${hiddenHere.map((id) => audienceLabels[id] ?? id).join(", ")}.`
+                        : `${person.name} sieht alle Bausteine.`}
+                    </p>
+                  ) : null}
+                  <ul className="pv-cov">
+                    {audienceIds.map((id) => {
+                      const n = audCounts?.counts[id];
+                      return (
+                        <li key={id}>
+                          <div className="pv-cov-head">
+                            <strong>{audienceLabels[id] ?? id}</strong>
+                            {n !== undefined && audCounts && <span className="pv-ok">sehen {nf.format(n)}</span>}
+                          </div>
+                          {n !== undefined && audCounts && audCounts.total > 0 && (
+                            <div className="pv-meter" title={`${nf.format(n)} von ${nf.format(audCounts.total)} ${who}`}>
+                              <span style={{ width: `${(n / audCounts.total) * 100}%` }} />
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+              {usedKeys.length > 0 && <h4>Platzhalter in dieser Mail</h4>}
               {person && missingHere.length > 0 && (
                 <p className="pv-note">
                   Bei {person.name} fehlt: {missingHere.map((k) => LABEL.get(k)).join(", ")} – dort steht der Ersatztext.

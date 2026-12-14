@@ -15,6 +15,8 @@ import {
   newBlockId,
   normalizeLink,
   previewPersonalize,
+  hasAudience,
+  designAudiences,
   safeImageUrl,
   safeUrl,
   toMjml,
@@ -31,6 +33,8 @@ import { PlainEditable, RichText } from "./RichText";
 import { insertIntoInput, PlaceholderMenu } from "./PlaceholderMenu";
 import { SendDialog, SendStatus } from "./Sending";
 import { PreviewModal } from "./PreviewModal";
+import { AudienceEditor, audienceSummary, loadSegmentOptions } from "./AudienceEditor";
+import type { SegmentOptions } from "./api";
 import { CampaignStatsPanel } from "./Stats";
 
 const ERRORS: Record<string, string> = {
@@ -52,7 +56,7 @@ const MIME_NEW = "application/x-pv-new-block";
 const MIME_MOVE = "application/x-pv-move-block";
 const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "divider", "spacer"];
 
-type Compiled = { html: string; errors: string[] };
+type Compiled = { html: string; errors: string[]; mjml: string };
 type Msg = { kind: "ok" | "error" | "warn"; text: string } | null;
 
 const hasType = (e: DragEvent, t: string) => Array.from(e.dataTransfer.types).includes(t);
@@ -73,9 +77,13 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState(false);
+  const [segOptions, setSegOptions] = useState<SegmentOptions | null>(null);
   const [library, setLibrary] = useState<((url: string) => void) | null>(null);
   const history = useRef<Design[]>([]);
   const [sendOpen, setSendOpen] = useState(false);
+  const [autoSave, setAutoSave] = useState<{ at: Date | null; error: string | null }>({ at: null, error: null });
+  const rev = useRef(0);
+  const saveRef = useRef<(opts?: { quiet?: boolean }) => Promise<boolean>>(async () => false);
 
   const reload = useCallback(() => {
     newsletterApi
@@ -99,6 +107,12 @@ export function NewsletterEditor({ id }: { id: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  // Optionen (Namen) für die Kennzeichen „Nur für …“, sobald ein Baustein eine Bedingung hat.
+  const anyAudience = !!design?.blocks.some(hasAudience);
+  useEffect(() => {
+    if (anyAudience && !segOptions) loadSegmentOptions().then(setSegOptions, () => {});
+  }, [anyAudience, segOptions]);
+
   const ctx: BrandContext | null = useMemo(
     () => (data ? { brand: data.brand, builtinLogoUrl: data.builtinLogoUrl, companyName: data.companyName } : null),
     [data],
@@ -113,7 +127,7 @@ export function NewsletterEditor({ id }: { id: string }) {
       void import("mjml-browser").then(({ default: mjml2html }) => {
         if (cancelled) return;
         const r = mjml2html(mjml, { validationLevel: "soft" });
-        setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage) });
+        setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage), mjml });
       });
     }, 300);
     return () => {
@@ -121,6 +135,19 @@ export function NewsletterEditor({ id }: { id: string }) {
       clearTimeout(t);
     };
   }, [mjml]);
+
+  // Jede Änderung zählt mit (für „während des Speicherns geändert“).
+  useEffect(() => {
+    rev.current++;
+  }, [design, subject, name]);
+
+  // Automatisch speichern: 2,5 s nach der letzten Änderung, sobald das HTML zur aktuellen Fassung passt.
+  const editableNow = data?.campaign.status === "draft";
+  useEffect(() => {
+    if (!dirty || saving || !compiled || compiled.mjml !== mjml || !editableNow) return;
+    const t = window.setTimeout(() => void saveRef.current({ quiet: true }), 2500);
+    return () => window.clearTimeout(t);
+  }, [dirty, saving, compiled, mjml, editableNow]);
 
   const editable = data?.campaign.status === "draft";
 
@@ -227,26 +254,34 @@ export function NewsletterEditor({ id }: { id: string }) {
     }
   };
 
-  async function save(): Promise<boolean> {
+  /**
+   * Speichern. `quiet` = automatisches Speichern: keine Erfolgsmeldung, Fehler nur im Kennzeichen oben.
+   * Änderungen, die während des Speicherns passieren, bleiben „nicht gespeichert“ und werden beim nächsten Mal mitgenommen.
+   */
+  async function save(opts: { quiet?: boolean } = {}): Promise<boolean> {
     if (!design || !compiled || !ctx) return false;
     if (Object.keys(busy).length) {
-      setMessage({ kind: "warn", text: "Bitte warten, bis alle Bilder hochgeladen sind." });
+      if (!opts.quiet) setMessage({ kind: "warn", text: "Bitte warten, bis alle Bilder hochgeladen sind." });
       return false;
     }
+    const startRev = rev.current;
     setSaving(true);
-    setMessage(null);
+    if (!opts.quiet) setMessage(null);
     try {
       await newsletterApi.save(id, { name, subject, design, mjml, html: compiled.html, text: toText(design, ctx) });
-      setDirty(false);
-      setMessage({ kind: "ok", text: "Gespeichert." });
+      if (rev.current === startRev) setDirty(false);
+      setAutoSave({ at: new Date(), error: null });
+      if (!opts.quiet) setMessage({ kind: "ok", text: "Gespeichert." });
       return true;
     } catch (e) {
-      setMessage({ kind: "error", text: errorText(e) });
+      if (opts.quiet) setAutoSave({ at: null, error: errorText(e) });
+      else setMessage({ kind: "error", text: errorText(e) });
       return false;
     } finally {
       setSaving(false);
     }
   }
+  saveRef.current = save;
 
   if (loadError) return <p className="msg error">{loadError}</p>;
   if (!data || !design || !ctx) return <p>Lade …</p>;
@@ -276,7 +311,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           aria-label="Name (intern)"
           title="Name (nur intern sichtbar)"
         />
-        <span className={`badge ${dirty ? "warn" : "ok"}`}>{dirty ? "nicht gespeichert" : "gespeichert"}</span>
+        <SaveBadge dirty={dirty} saving={saving} autoSave={autoSave} editable={editable} />
         <span className="spacer" />
         {editable && (
           <button type="button" className="secondary" onClick={undo} disabled={!history.current.length} title="Rückgängig (Strg+Z)">
@@ -371,12 +406,17 @@ export function NewsletterEditor({ id }: { id: string }) {
               <div key={b.id}>
                 <DropZone active={dragging} onDrop={(e) => onDropAt(i, e)} />
                 <div
-                  className={`nle-block ${selected === b.id ? "selected" : ""}`}
+                  className={`nle-block ${selected === b.id ? "selected" : ""} ${hasAudience(b) ? "conditional" : ""}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelected(b.id);
                   }}
                 >
+                  {hasAudience(b) && (
+                    <div className="nle-aud-badge" title="Diesen Baustein sehen nur Empfänger, auf die die Bedingung zutrifft. Klicken zum Bearbeiten.">
+                      👥 Nur für: {audienceSummary(b.audience, segOptions)}
+                    </div>
+                  )}
                   {editable && selected === b.id && (
                     <div className="nle-block-tools" onClick={(e) => e.stopPropagation()}>
                       <span
@@ -481,6 +521,14 @@ export function NewsletterEditor({ id }: { id: string }) {
                 onUpload={(f) => void uploadInto(sel.id, f)}
                 onLibrary={() => setLibrary(() => (url: string) => updateBlock(sel.id, { src: url } as Partial<Block>, true))}
               />
+              <AudienceEditor
+                campaignId={id}
+                blockId={sel.id}
+                value={sel.audience}
+                disabled={!editable}
+                automationMail={!!data.automation}
+                onChange={(v) => updateBlock(sel.id, { audience: v } as Partial<Block>, true)}
+              />
             </>
           ) : (
             <NewsletterSettings
@@ -550,7 +598,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           }}
         />
       )}
-      {preview && compiled && <PreviewModal campaignId={id} sender={data.companyName} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
+      {preview && compiled && <PreviewModal campaignId={id} audiences={designAudiences(design)} audienceLabels={Object.fromEntries(design.blocks.map((b, i) => [b.id, `${i + 1}. ${BLOCK_LABEL[b.type]}`]))} sender={data.companyName} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(null)}
@@ -562,6 +610,21 @@ export function NewsletterEditor({ id }: { id: string }) {
       )}
     </div>
   );
+}
+
+/** Kennzeichen oben: speichert … / gespeichert 14:32 / Fehler beim automatischen Speichern. */
+function SaveBadge({ dirty, saving, autoSave, editable }: { dirty: boolean; saving: boolean; autoSave: { at: Date | null; error: string | null }; editable: boolean }) {
+  if (!editable) return null;
+  if (saving) return <span className="badge neutral">speichert …</span>;
+  if (autoSave.error)
+    return (
+      <span className="badge danger" title={autoSave.error}>
+        ⚠ Automatisch speichern fehlgeschlagen – {autoSave.error}
+      </span>
+    );
+  if (dirty) return <span className="badge warn">Änderungen werden gleich gespeichert …</span>;
+  const time = autoSave.at?.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return <span className="badge ok">✓ gespeichert{time ? ` ${time}` : ""}</span>;
 }
 
 function swap<T>(arr: T[], a: number, b: number): T[] {

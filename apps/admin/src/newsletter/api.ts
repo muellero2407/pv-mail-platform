@@ -133,6 +133,11 @@ export const newsletterApi = {
     request<{ scope: "recipients" | "contacts"; items: PreviewPerson[] }>(
       `${base}/${encodeURIComponent(id)}/preview-people?${new URLSearchParams({ ...(opts.q ? { q: opts.q } : {}), ...(opts.random ? { random: "1" } : {}) })}`,
     ),
+  audienceCheck: (id: string, audiences: Record<string, SegmentDefinition>, contactId?: string) =>
+    request<{ scope: "recipients" | "contacts"; total: number; counts: Record<string, number>; visible?: Record<string, boolean> }>(
+      `${base}/${encodeURIComponent(id)}/audience-check`,
+      { method: "POST", body: JSON.stringify({ audiences, contactId }) },
+    ),
   placeholderCoverage: (id: string, keys: string[]) =>
     request<{ scope: "recipients" | "contacts"; total: number; missing: Record<string, number> }>(
       `${base}/${encodeURIComponent(id)}/placeholder-coverage?keys=${encodeURIComponent(keys.join(","))}`,

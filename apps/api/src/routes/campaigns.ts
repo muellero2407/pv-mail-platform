@@ -1,9 +1,10 @@
 import { Hono } from "hono";
-import { isValidEmail, normalizeEmail, PLACEHOLDER_KEYS, placeholderValue } from "@pv/shared";
+import { AUDIENCE_ID, isValidEmail, MAX_AUDIENCE_BLOCKS, normalizeEmail, normalizeSegment, PLACEHOLDER_KEYS, placeholderValue } from "@pv/shared";
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
-import { countRecipients, segmentWhere, SegmentTooComplexError } from "../segments/query.js";
+import { conditionWhere, countRecipients, segmentWhere, SegmentTooComplexError } from "../segments/query.js";
+import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import { parseDefinition } from "./segments.js";
 import {
   ADDRESS_PLACEHOLDER,
@@ -313,6 +314,41 @@ export function campaignRoutes(deps: AppDeps) {
     }
   });
 
+  /**
+   * Bausteine „nur für bestimmte Empfänger“: wie viele Empfänger sehen jeden Baustein, und (mit contactId) sieht ihn dieser Kontakt?
+   * Die Bedingungen kommen aus dem Editor (auch ungespeichert) und werden wie Zielgruppen geprüft.
+   */
+  app.post("/:id/audience-check", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const body = await c.req.json<{ audiences?: unknown; contactId?: unknown }>().catch(() => ({}) as { audiences?: unknown; contactId?: unknown });
+    const raw = body.audiences && typeof body.audiences === "object" ? Object.entries(body.audiences as Record<string, unknown>) : [];
+    const defs = raw
+      .filter(([id]) => AUDIENCE_ID.test(id))
+      .map(([id, d]) => [id, normalizeSegment(d)] as const)
+      .filter(([, d]) => d.rules.length > 0)
+      .slice(0, MAX_AUDIENCE_BLOCKS);
+    try {
+      const scope = await previewScope(db, found.campaign);
+      const total = (await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${scope.sql}`).bind(...scope.params).first<{ n: number }>())?.n ?? 0;
+      const counts: Record<string, number> = {};
+      const visible: Record<string, boolean> = {};
+      const contactId = typeof body.contactId === "string" ? body.contactId : null;
+      for (const [id, def] of defs) {
+        const w = conditionWhere(def);
+        counts[id] =
+          (await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${scope.sql} AND (${w.sql})`).bind(...scope.params, ...w.params).first<{ n: number }>())?.n ?? 0;
+        if (contactId)
+          visible[id] = !!(await db.prepare(`SELECT 1 AS x FROM contacts c WHERE c.id = ? AND (${w.sql})`).bind(contactId, ...w.params).first());
+      }
+      return c.json({ scope: scope.scope, total, counts, ...(contactId ? { visible } : {}) });
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
+  });
+
   /** Wie viele Empfänger haben für die genannten Platzhalter keinen Wert (→ Ersatztext)? Höchstens 10.000 Empfänger. */
   app.get("/:id/placeholder-coverage", async (c) => {
     const db = c.env.DB;
@@ -390,6 +426,7 @@ export function campaignRoutes(deps: AppDeps) {
     if (recipients.some((r) => !isValidEmail(r))) return c.json({ error: "invalid_email" }, 400);
 
     const service = new SendService(c.env, (deps.mailProvider ?? createMailProvider)(c.env));
+    const audiences = audiencesOf(found.template?.design_json);
     const results = [];
     for (const to of recipients) {
       const address = normalizeEmail(to);
@@ -398,14 +435,15 @@ export function campaignRoutes(deps: AppDeps) {
         .bind(address)
         .first<{ id: string; first_name: string | null; last_name: string | null }>();
       const data = await loadPersonalData(db, contact?.id, address);
+      const seen = await visibleFor(db, audiences, contact?.id);
       const outcome = await service.sendEmail({
         to: address,
         kind: "test",
         contactId: contact?.id ?? null,
         campaignId: found.campaign.id,
         subject: `[Test] ${personalize(found.campaign.subject, data, "text")}`.slice(0, 300),
-        html: personalize(html, data, "html"),
-        text: personalize(text, data, "text"),
+        html: personalize(forRecipient(html, audiences, seen), data, "html"),
+        text: personalize(forRecipient(text, audiences, seen), data, "text"),
       });
       results.push({ to: address, status: outcome.status, ...(outcome.status === "failed" ? { error: outcome.error } : {}) });
     }

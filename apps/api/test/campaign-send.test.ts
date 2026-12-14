@@ -185,3 +185,50 @@ describe("Newsletter-Versand", () => {
     expect(queue.take().flatMap((j) => j.messageIds).length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("Bausteine nur für bestimmte Empfänger", () => {
+  it("zeigt den Baustein nur Empfängern, die die Bedingung erfüllen – im Versand, in Testmails und in der Zählung", async () => {
+    const { call, queue, testEnv, camp, id } = await setup();
+    await env.DB.prepare(`UPDATE contacts SET plant_kwp = 9.8 WHERE id = ?`).bind(id("anna")).run();
+    const html = `${HTML}<!--pv-if:pv1--><p>Nur mit Anlage</p><!--/pv-if:pv1--><p>Für alle</p>`;
+    const text = `${TEXT}\n\n<!--pv-if:pv1-->\nNur mit Anlage\n<!--/pv-if:pv1-->\n\nFür alle`;
+    const design = { version: 2, blocks: [{ id: "pv1", type: "text", html: "<p>Nur mit Anlage</p>", align: "left", audience: { match: "all", rules: [{ field: "has_plant", op: "yes", values: [] }] } }] };
+    const campaign = (await (await call(`/campaigns/${camp.id}`)).json()) as { campaign: { segment_id: string } };
+    expect((await call(`/campaigns/${camp.id}`, "PUT", { subject: "Hallo", segment_id: campaign.campaign.segment_id, html, text, design })).status).toBe(200);
+
+    // Zählung im Editor (auch für ungespeicherte Bedingungen)
+    const check = (await (
+      await call(`/campaigns/${camp.id}/audience-check`, "POST", { audiences: { pv1: design.blocks[0]!.audience, "bad id!": design.blocks[0]!.audience }, contactId: id("clara") })
+    ).json()) as { total: number; counts: Record<string, number>; visible: Record<string, boolean> };
+    expect(check).toMatchObject({ total: 3, counts: { pv1: 1 }, visible: { pv1: false } });
+    expect(Object.keys(check.counts)).toEqual(["pv1"]);
+
+    // Testmail: bekannte Kontakte sehen ihre Fassung, fremde Adressen alles
+    const tp = new RecordingMailProvider();
+    const testApp = createApp({ accessKeys: () => keys, mailProvider: () => tp });
+    const testRes = await testApp.request(
+      `/api/admin/campaigns/${camp.id}/test`,
+      { method: "POST", headers: await auth(), body: JSON.stringify({ to: [`${id("clara")}@example.test`, "fremd@example.test"] }) },
+      testEnv,
+    );
+    expect(((await testRes.json()) as { results: { status: string }[] }).results.map((r) => r.status)).toEqual(["sent", "sent"]);
+    expect(tp.sent[0]!.html).not.toContain("Nur mit Anlage");
+    expect(tp.sent[1]!.html).toContain("Nur mit Anlage");
+    expect(tp.sent.every((m) => !m.html.includes("pv-if"))).toBe(true);
+
+    expect((await call(`/campaigns/${camp.id}/send`, "POST", {})).status).toBe(200);
+    const provider = new RecordingMailProvider();
+    for (const j of queue.take()) await processSendJob(testEnv, j, provider);
+    const anna = provider.sent.find((m) => m.to.startsWith(id("anna")))!;
+    const clara = provider.sent.find((m) => m.to.startsWith(id("clara")))!;
+    expect(anna.html).toContain("Nur mit Anlage");
+    expect(anna.text).toContain("Nur mit Anlage");
+    expect(clara.html).not.toContain("Nur mit Anlage");
+    expect(clara.text).not.toContain("Nur mit Anlage");
+    for (const m of [anna, clara]) {
+      expect(m.html).toContain("Für alle");
+      expect(m.html).not.toContain("pv-if");
+      expect(m.text).not.toContain("pv-if");
+    }
+  });
+});

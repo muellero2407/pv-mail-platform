@@ -10,6 +10,7 @@
  * 4. Sind keine wartenden Nachrichten mehr übrig, ist der Newsletter „versendet“.
  * Ein Wächter im Minuten-Takt stellt hängengebliebene Nachrichten erneut in die Queue.
  */
+import { audiencesOf, forRecipient, visibleBlocks } from "./audience.js";
 import type { Env, SendJob } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
 import { PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
@@ -221,6 +222,10 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
     .bind(...ids, job.campaignId)
     .all<PersonalData & { id: string; contact_id: string | null; address: string; email: string | null }>();
 
+  // Bausteine „nur für bestimmte Empfänger“: einmal je Päckchen für alle Empfänger prüfen.
+  const audiences = audiencesOf(c.design_json);
+  const visible = await visibleBlocks(db, audiences, rows.results.map((r) => r.contact_id ?? ""));
+
   for (const m of rows.results) {
     const iso = now().toISOString();
     const stale = new Date(now().getTime() - CLAIM_TIMEOUT_MS).toISOString();
@@ -234,11 +239,13 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
     let outcome;
     try {
       const html = tracked ? forMessage(preparedHtml, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;
+      // Empfänger ohne Kontakt (sollte bei Newslettern nicht vorkommen): bedingte Bausteine weglassen.
+      const seen = m.contact_id ? (visible.get(m.contact_id) ?? new Set<string>()) : new Set<string>();
       outcome = await service.sendEmail({
         to: m.email ?? m.address,
         subject: personalize(c.subject ?? "", person, "text"),
-        html: personalize(html, person, "html"),
-        text: personalize(c.text, person, "text"),
+        html: personalize(forRecipient(html, audiences, seen), person, "html"),
+        text: personalize(forRecipient(c.text, audiences, seen), person, "text"),
         kind: "campaign",
         contactId: m.contact_id,
         campaignId: c.id,

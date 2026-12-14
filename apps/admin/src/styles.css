@@ -514,3 +514,16 @@ label.scoring-check { white-space: normal; }
 .inbox-subject.empty { color: #b91c1c; font-weight: 400; font-style: italic; }
 .inbox-pre { font-size: .8rem; color: #5b6475; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .inbox-pre.auto { font-style: italic; }
+
+/* Bausteine nur für bestimmte Empfänger */
+.nle-block.conditional { outline: 2px dashed #9cc97a; outline-offset: -2px; }
+.nle-aud-badge { position: relative; z-index: 2; display: inline-block; margin: 6px 8px 0; padding: 2px 8px; border-radius: 999px; background: #e8f3dc; color: #2f5d0e;
+  font-family: system-ui, sans-serif; font-size: .75rem; font-weight: 600; max-width: calc(100% - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aud { border-top: 1px solid #eceef2; margin-top: 14px; padding-top: 12px; }
+.aud.on { background: #f6faf2; border: 1px solid #cfe5bb; border-radius: 10px; padding: 10px; }
+.aud .seg-rule { background: #fff; }
+.aud-add { width: 100%; margin-top: 6px; padding: 6px 8px; font-size: .88rem; }
+.aud-count { margin: 8px 0 0; font-size: .9rem; color: #2f5d0e; }
+.pv-aud { margin-bottom: 14px; }
+.pv-aud h4 { margin: 0 0 8px; }
+.badge.danger { background: #fdecec; color: #8a1c1c; max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

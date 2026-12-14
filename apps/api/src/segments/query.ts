@@ -124,6 +124,15 @@ export function segmentWhere(def: SegmentDefinition | null): { sql: string; para
   return { sql: `${RECIPIENT_BASE} AND (${joined})`, params };
 }
 
+/** Nur die Regeln (ohne Empfänger-Grundbedingung) – für Bedingungen an Newsletter-Bausteinen. */
+export function conditionWhere(def: SegmentDefinition): { sql: string; params: unknown[] } {
+  const parts = def.rules.map(segmentRuleSql);
+  const params = parts.flatMap((p) => p.params);
+  if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
+  if (!parts.length) return { sql: "1", params: [] };
+  return { sql: parts.map((p) => `(${p.sql})`).join(def.match === "any" ? " OR " : " AND "), params };
+}
+
 export async function countRecipients(db: D1Database, def: SegmentDefinition | null): Promise<number> {
   const w = segmentWhere(def);
   const row = await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${w.sql}`).bind(...w.params).first<{ n: number }>();
