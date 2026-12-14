@@ -9,6 +9,7 @@ import { runAdsTick } from "./ads/sync.js";
 import { runConversionTick } from "./ads/conversions.js";
 import { runScoringTick } from "./scoring/engine.js";
 import { runEnrichmentTick } from "./enrichment/engine.js";
+import { runWebVisitCleanupTick } from "./web/visits.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -49,6 +50,10 @@ export default {
         // Schreiben nach Photovate (Standard aus) vor dem Abgleich: so liest der Abgleich die Änderungen gleich zurück.
         await runCrmWriteTick(env).catch((e: unknown) => {
           console.error("Photovate-Schreiben fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Alte Website-Besuche löschen (Aufbewahrungsfrist aus den Einstellungen).
+        await runWebVisitCleanupTick(env).catch((e: unknown) => {
+          console.error("Website-Besuche aufräumen fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));

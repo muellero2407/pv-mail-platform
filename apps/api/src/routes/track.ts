@@ -5,6 +5,7 @@ import { verifyTrackingToken, withUtm } from "../tracking/links.js";
 import type { Env } from "../env.js";
 import { recordClick, recordOpen } from "../tracking/service.js";
 import { regionOf } from "../tracking/ua.js";
+import { visitorTokenIfEnabled, withVisitorParam } from "../web/visits.js";
 
 /** 1×1 transparentes GIF. */
 const PIXEL = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (ch) => ch.charCodeAt(0));
@@ -51,6 +52,11 @@ export function trackRoutes() {
       try {
         const r = await recordClick(c.env.DB, id, idx, requestInfo(c.req.raw));
         target = r ? (c.env.UTM_TAGGING === "off" ? r.url : withUtm(r.url, ownHosts(c.env), r.campaignName, r.medium)) : null;
+        // Website-Besuche: Kennung für die eigene Website anhängen (wirkt nur mit Einwilligung im Cookie-Banner).
+        if (target && r?.contactId && c.req.method === "GET") {
+          const vt = await visitorTokenIfEnabled(c.env, r.contactId).catch(() => null);
+          if (vt) target = withVisitorParam(target, ownHosts(c.env), vt);
+        }
       } catch (e) {
         console.error("Klick nicht gespeichert:", e instanceof Error ? e.message : e);
         // Ziel trotzdem ermitteln, damit der Leser ankommt.

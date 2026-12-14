@@ -14,3 +14,4 @@ export * from "./audience.js";
 export * from "./testimonials.js";
 export * from "./abtest.js";
 export * from "./mastr-registration.js";
+export * from "./web-visits.js";

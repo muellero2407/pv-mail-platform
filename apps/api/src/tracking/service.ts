@@ -58,6 +58,7 @@ export interface ClickResult {
   url: string;
   campaignName: string | null;
   medium: "newsletter" | "automation";
+  contactId: string | null;
 }
 
 /** Liefert das Ziel des Links (nur aus campaign_links – kein offener Redirect) oder null. */
@@ -70,7 +71,7 @@ export async function recordClick(db: D1Database, messageId: string, idx: number
     .first<{ url: string; interest: string | null }>();
   if (!link) return null;
   // HEAD-Anfragen (Scanner prüfen nur das Ziel) nicht speichern, nur weiterleiten.
-  const result: ClickResult = { url: link.url, campaignName: m.campaign_name, medium: m.kind === "automation" ? "automation" : "newsletter" };
+  const result: ClickResult = { url: link.url, campaignName: m.campaign_name, medium: m.kind === "automation" ? "automation" : "newsletter", contactId: m.contact_id ?? null };
   if (info.method === "HEAD") return result;
 
   const iso = now.toISOString();

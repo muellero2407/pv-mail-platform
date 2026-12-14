@@ -8,6 +8,7 @@ import { notifyTeam } from "../leads/notify.js";
 import { ingestLead } from "../leads/service.js";
 import { escapeHtml } from "../lib/encoding.js";
 import { newId } from "../lib/ids.js";
+import { visitorTokenIfEnabled } from "../web/visits.js";
 import { createMailProvider } from "../mail/factory.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { allowedOrigin, originsOf, page, setCors } from "./forms.js";
@@ -53,7 +54,9 @@ async function handleLead(c: Context<AppEnv>, deps: AppDeps, body: Record<string
     }
   }
   await notifyTeam(c.env, provider, lead);
-  return c.json({ ok: true });
+  // Website-Besuche: Kennung an die einbettende Seite (das Skript speichert sie nur mit Einwilligung).
+  const visitor = await visitorTokenIfEnabled(c.env, result.contactId).catch(() => null);
+  return c.json(visitor ? { ok: true, visitor } : { ok: true });
 }
 
 async function readJson(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
@@ -131,7 +134,7 @@ export function leadFormRoutes(deps: AppDeps) {
     if (!env.TURNSTILE_SITE_KEY) return c.html(page("Anfrage", "<p>Das Anfrageformular ist noch nicht eingerichtet.</p>", embed), 503);
     const privacy = env.PRIVACY_POLICY_URL?.trim();
     const interests = ["Photovoltaik", "Stromspeicher", "Wallbox", "Wärmepumpe"];
-    const config = JSON.stringify({ source, tracking, pageUrl }).replace(/</g, "\\u003c");
+    const config = JSON.stringify({ source, tracking, pageUrl, origins: originsOf(env) }).replace(/</g, "\\u003c");
     return c.html(
       page(
         "Unverbindliche Anfrage",
@@ -194,6 +197,7 @@ export function leadFormRoutes(deps: AppDeps) {
           turnstileToken, formName: cfg.source, pageUrl: cfg.pageUrl || document.referrer || location.href, tracking: cfg.tracking }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) { f.querySelectorAll("input,button,textarea").forEach((x) => x.disabled = true);
+        if (data.visitor && parent !== window) (cfg.origins || []).forEach((o) => { try { parent.postMessage({ type: "pv-visitor", token: data.visitor }, o); } catch {} });
         return show("Vielen Dank! Ihre Anfrage ist bei uns eingegangen. Wir melden uns schnellstmöglich bei Ihnen." +
           (f.newsletter.checked ? " Für den Newsletter haben wir Ihnen eine Bestätigungs-E-Mail geschickt." : ""), "ok"); }
       show(data.message || (data.error === "turnstile_failed" ? "Die Sicherheitsprüfung ist fehlgeschlagen. Bitte versuchen Sie es erneut."

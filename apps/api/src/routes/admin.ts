@@ -21,6 +21,7 @@ import { scoringRoutes } from "./scoring.js";
 import { geoRoutes } from "./geo.js";
 import { gridRoutes } from "./grid.js";
 import { mastrRoutes } from "./mastr.js";
+import { webVisitAdminRoutes } from "./web-visits.js";
 import { savedBlockRoutes } from "./saved-blocks.js";
 import { testimonialRoutes } from "./testimonials.js";
 
@@ -55,6 +56,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/geo", geoRoutes());
   app.route("/grid", gridRoutes());
   app.route("/mastr", mastrRoutes(deps));
+  app.route("/web-visits", webVisitAdminRoutes());
   app.route("/backup", backupRoutes());
   app.route("/ads", adsRoutes(deps));
   app.route("/automations", automationRoutes(deps));

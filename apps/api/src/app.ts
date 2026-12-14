@@ -4,6 +4,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { leadFormRoutes } from "./routes/lead-form.js";
 import { formRoutes } from "./routes/forms.js";
 import { trackRoutes } from "./routes/track.js";
+import { webVisitPublicRoutes } from "./routes/web-visits.js";
 import { unsubscribeRoutes } from "./routes/unsubscribe.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import type { AppDeps, AppEnv } from "./types.js";
@@ -37,6 +38,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/t", trackRoutes());
   app.route("/f", formRoutes(deps));
   app.route("/f", leadFormRoutes(deps));
+  app.route("/f", webVisitPublicRoutes());
 
   // Admin-API: nur mit Cloudflare-Access-Login
   app.use("/api/admin/*", requireAccess);
