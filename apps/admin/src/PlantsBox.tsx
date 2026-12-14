@@ -206,21 +206,17 @@ export function PlantsBox({ contactId }: { contactId: string }) {
         </form>
       ) : (
         <p className="small">
-          <button type="button" className="linklike" onClick={() => setAdding(true)}>
+          <button
+            type="button"
+            className="linklike"
+            title="Die Nummer der Einheit (beginnt mit SEE) steht in der Registrierungsbestätigung bzw. bei der Netzanmeldung."
+            onClick={() => setAdding(true)}
+          >
             Anlage per MaStR-Nummer zuordnen
           </button>
-          <span className="muted"> – steht in der Registrierungsbestätigung bzw. bei der Netzanmeldung (Einheit, beginnt mit SEE)</span>
         </p>
       )}
       {msg && <p className={`msg ${msg.kind} small`}>{msg.text}</p>}
-      {data.market && data.plz && (
-        <p className="small">
-          <strong>Markt in PLZ {data.plz}:</strong> {marketLine(data.market)}
-        </p>
-      )}
-      <p className="small muted">
-        Datenstand {date(data.data.asOf)}. Private Kleinanlagen stehen ohne Anschrift im Register und lassen sich nur über die MaStR-Nummer zuordnen.
-      </p>
     </>
   );
 }
