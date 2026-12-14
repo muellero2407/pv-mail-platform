@@ -61,6 +61,8 @@ export const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.messa
 const MIME_NEW = "application/x-pv-new-block";
 const MIME_MOVE = "application/x-pv-move-block";
 const MIME_SAVED = "application/x-pv-saved-block";
+/** Automatisch speichern höchstens alle 15 Sekunden (Wunsch des Nutzers). */
+const AUTOSAVE_MS = 15_000;
 const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "cards", "infobox", "quote", "event", "social", "divider", "spacer"];
 
 /** Bild in einen Baustein eintragen (bei „Spalten“ in Karte `card`). */
@@ -166,11 +168,21 @@ export function NewsletterEditor({ id }: { id: string }) {
     rev.current++;
   }, [design, subject, name]);
 
-  // Automatisch speichern: 2,5 s nach der letzten Änderung, sobald das HTML zur aktuellen Fassung passt.
+  // Automatisch speichern: höchstens alle 15 s – 15 s nach der ersten ungespeicherten Änderung (Weitertippen verschiebt das nicht),
+  // sobald das HTML zur aktuellen Fassung passt.
   const editableNow = data?.campaign.status === "draft";
+  const dirtySince = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dirty) dirtySince.current = null;
+    else if (dirtySince.current === null) dirtySince.current = Date.now();
+  }, [dirty]);
   useEffect(() => {
     if (!dirty || saving || !compiled || compiled.mjml !== mjml || !editableNow) return;
-    const t = window.setTimeout(() => void saveRef.current({ quiet: true }), 2500);
+    const due = (dirtySince.current ?? Date.now()) + AUTOSAVE_MS;
+    const t = window.setTimeout(() => {
+      dirtySince.current = Date.now(); // falls währenddessen weiter geändert wird: nächste Runde wieder in 15 s
+      void saveRef.current({ quiet: true });
+    }, Math.max(500, due - Date.now()));
     return () => window.clearTimeout(t);
   }, [dirty, saving, compiled, mjml, editableNow]);
 
@@ -792,7 +804,7 @@ function SaveBadge({ dirty, saving, autoSave, editable }: { dirty: boolean; savi
         ⚠ Automatisch speichern fehlgeschlagen – {autoSave.error}
       </span>
     );
-  if (dirty) return <span className="badge warn">Änderungen werden gleich gespeichert …</span>;
+  if (dirty) return <span className="badge warn" title="Wird automatisch spätestens 15 Sekunden nach der ersten Änderung gespeichert.">● ungespeichert</span>;
   const time = autoSave.at?.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   return <span className="badge ok">✓ gespeichert{time ? ` ${time}` : ""}</span>;
 }
