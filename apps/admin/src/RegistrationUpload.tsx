@@ -291,7 +291,7 @@ export function RegistrationUpload({ onChanged }: { onChanged: () => void }) {
               <div className="row wrap" style={{ alignItems: "center" }}>
                 <label className="check-inline">
                   <input type="checkbox" checked={pull.enabled} onChange={(e) => void setPullEnabled(e.target.checked)} />
-                  <span>Automatisch alle 15 Minuten neue holen</span>
+                  <span>Automatisch einmal am Tag (ab 6 Uhr) neue holen</span>
                 </label>
                 {pulling ? (
                   <>

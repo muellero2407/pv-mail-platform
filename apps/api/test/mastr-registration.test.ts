@@ -3,7 +3,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyG
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
-import { pullRegistrationStep, runRegistrationPullTick, loadPullState } from "../src/mastr/photovate-docs.js";
+import { pullDue, pullRegistrationStep, runRegistrationPullTick, loadPullState } from "../src/mastr/photovate-docs.js";
 
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
@@ -223,6 +223,14 @@ describe("MaStR-Bestätigungen: n8n und Photovate-Dokumente", () => {
     const r2 = await pullRegistrationStep(e, { max: 3, fetch: fakeFetch });
     expect(r2).toMatchObject({ processed: 0, done: true });
     expect(calls.filter((c) => c.startsWith("/rest/v1/dms")).pop()).toContain("or=");
+
+    // Eingeschaltet: einmal am Tag ab 6 Uhr deutscher Zeit, Rückstand sofort
+    const ran = { backlog: false, lastRunAt: "2026-12-14T06:30:00.000Z" };
+    expect(pullDue(ran, new Date("2026-12-14T15:00:00Z"))).toBe(false); // heute schon gelaufen
+    expect(pullDue(ran, new Date("2026-12-15T04:30:00Z"))).toBe(false); // 5:30 Uhr – zu früh
+    expect(pullDue(ran, new Date("2026-12-15T05:10:00Z"))).toBe(true); // 6:10 Uhr
+    expect(pullDue({ ...ran, backlog: true }, new Date("2026-12-14T15:00:00Z"))).toBe(true);
+
   });
 });
 
