@@ -631,7 +631,7 @@ function AutomationEditor({ id }: { id: string }) {
                     : trigger === "contact.birthday"
                     ? `Startet jedes Jahr am Geburtstag um ${ANNIVERSARY_HOUR} Uhr (29. Februar: in anderen Jahren am 28.). Geburtsdatum kommt aus Photovate bzw. dem HubSpot-Import – nur Kontakte mit gepflegtem Geburtsdatum. Glückwunsch-Mails sind Werbung: sie gehen nur an Abonnenten. Je Kontakt einmal im Jahr.`
                     : trigger === "plant.anniversary"
-                    ? `Startet jedes Jahr am Tag der Inbetriebnahme um ${ANNIVERSARY_HOUR} Uhr, erstmals ein Jahr danach. Das Datum stammt derzeit aus dem Marktstammdatenregister – nur Kontakte mit zugeordneter PV-Anlage (Einstellungen → PV-Anlagen). Photovate erhält ein eigenes Feld für die Inbetriebnahme; sobald es da ist, wird es übernommen und hat Vorrang. Platzhalter {{anlage_jahre}} = Jahre in Betrieb. Mails nur an Abonnenten; je Kontakt einmal im Jahr.`
+                    ? `Startet jedes Jahr am Tag der Inbetriebnahme um ${ANNIVERSARY_HOUR} Uhr, erstmals ein Jahr danach. Das Datum stammt aus dem Marktstammdatenregister bzw. den Registrierungsbestätigungen (PDF) – nur Kontakte mit zugeordneter PV-Anlage (Einstellungen → PV-Anlagen). Platzhalter {{anlage_jahre}} = Jahre in Betrieb. Mails nur an Abonnenten; je Kontakt einmal im Jahr.`
                     : trigger === "contact.score_hot"
                     ? "Startet, wenn ein Kontakt durch eine neue Aktion die Schwelle „heiß“ erreicht (Einstellungen → Lead-Scoring). Ideal mit „Team benachrichtigen“ – die Mail enthält den aktuellen Score. Je Kontakt einmal."
                     : trigger === "crm.deal.status_changed"
