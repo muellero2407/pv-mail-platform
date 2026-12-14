@@ -11,10 +11,23 @@ interface RegistrationItem extends MastrRegistration {
   contact: { id: string; name: string } | null;
   reason: string | null;
   candidates: { id: string; name: string; street: string | null; city: string | null }[];
-  source: "upload" | "contact" | "bot";
+  source: "upload" | "contact" | "bot" | "photovate";
   createdAt: string;
   createdBy: string;
   updatedAt: string;
+}
+
+interface PullState {
+  configured: boolean;
+  webhookUrl: string | null;
+  enabled: boolean;
+  cursor: { createdAt: string; id: string } | null;
+  lastRunAt: string | null;
+  lastError: string | null;
+  processed: number;
+  linked: number;
+  review: number;
+  skipped: number;
 }
 
 interface UploadResult {
@@ -37,6 +50,7 @@ const ERRORS: Record<string, string> = {
 };
 const REASON: Record<string, string> = {
   manual: "im Kontakt hochgeladen",
+  photovate_order: "über den Auftrag in Photovate",
   plant: "Einheit war schon verknüpft",
   operator: "Betreibernummer bekannt",
   name_address: "Name und Anschrift stimmen überein",
@@ -89,6 +103,63 @@ export function RegistrationUpload({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [pull, setPull] = useState<PullState | null>(null);
+  const [pulling, setPulling] = useState<{ processed: number; linked: number; review: number; skipped: number } | null>(null);
+  const stopPull = useRef(false);
+  const loadPull = () => request<PullState>("/api/admin/mastr/registrations/photovate").then(setPull, () => {});
+  useEffect(() => {
+    void loadPull();
+    return () => {
+      stopPull.current = true;
+    };
+  }, []);
+
+  async function setPullEnabled(enabled: boolean) {
+    try {
+      await request("/api/admin/mastr/registrations/photovate", { method: "PUT", body: JSON.stringify({ enabled }) });
+    } catch {
+      setError("Einstellung konnte nicht gespeichert werden.");
+    }
+    await loadPull();
+  }
+
+  async function pullNow() {
+    stopPull.current = false;
+    const sum = { processed: 0, linked: 0, review: 0, skipped: 0 };
+    setPulling({ ...sum });
+    setError(null);
+    try {
+      for (let i = 0; i < 400 && !stopPull.current; i++) {
+        const r = await request<{ processed: number; linked: number; review: number; skipped: number; done: boolean; error: string | null }>(
+          "/api/admin/mastr/registrations/photovate/step",
+          { method: "POST", body: "{}" },
+        );
+        sum.processed += r.processed;
+        sum.linked += r.linked;
+        sum.review += r.review;
+        sum.skipped += r.skipped;
+        setPulling({ ...sum });
+        if (r.error) {
+          setError(`Photovate: ${r.error} – später erneut versuchen.`);
+          break;
+        }
+        if (r.done) break;
+      }
+    } catch {
+      setError("Abruf unterbrochen – bitte erneut starten (bereits geholte werden nicht doppelt geholt).");
+    }
+    setPulling(null);
+    setLog((l) => [
+      ...l,
+      {
+        file: "Photovate",
+        kind: "ok",
+        text: `${num.format(sum.processed)} Bestätigungen gelesen: ${num.format(sum.linked)} zugeordnet, ${num.format(sum.review)} zu prüfen, ${num.format(sum.skipped)} übersprungen (keine Bestätigung)`,
+      },
+    ]);
+    await Promise.all([load(), loadPull()]);
+    onChanged();
+  }
 
   const load = () =>
     request<{ items: RegistrationItem[]; counts: Partial<Record<State, number>> }>("/api/admin/mastr/registrations")
@@ -198,6 +269,73 @@ export function RegistrationUpload({ onChanged }: { onChanged: () => void }) {
           }}
         />
       </div>
+      {pull && (
+        <div className="pdf-sources">
+          <div>
+            <strong>Aus Photovate holen</strong>
+            <p className="hint">
+              PDFs in den Photovate-Dokumenten, deren Dateiname mit <code>SEE</code> beginnt (z. B. unter Dokumente → EVU). Nur lesend. Hängt das Dokument an einem
+              Auftrag, wird es dem Kunden dieses Auftrags zugeordnet.
+              {pull.lastRunAt && (
+                <>
+                  {" "}
+                  Zuletzt {new Date(pull.lastRunAt).toLocaleString("de-DE")} · bisher {num.format(pull.processed)} gelesen, {num.format(pull.linked)} zugeordnet
+                  {pull.skipped ? `, ${num.format(pull.skipped)} übersprungen` : ""}.
+                </>
+              )}
+            </p>
+            {pull.lastError && <p className="msg warn small">Letzter Fehler: {pull.lastError}</p>}
+            {!pull.configured ? (
+              <p className="small muted">Photovate-Zugang ist nicht eingerichtet.</p>
+            ) : (
+              <div className="row wrap" style={{ alignItems: "center" }}>
+                <label className="check-inline">
+                  <input type="checkbox" checked={pull.enabled} onChange={(e) => void setPullEnabled(e.target.checked)} />
+                  <span>Automatisch alle 15 Minuten neue holen</span>
+                </label>
+                {pulling ? (
+                  <>
+                    <span className="small">
+                      Hole … {num.format(pulling.processed)} gelesen, {num.format(pulling.linked)} zugeordnet
+                    </span>
+                    <button type="button" className="secondary" onClick={() => (stopPull.current = true)}>
+                      Anhalten
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="secondary" onClick={() => void pullNow()}>
+                    {pull.cursor ? "Neue jetzt holen" : "Jetzt alle holen"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <details>
+            <summary>
+              <strong>Empfang von n8n oder anderen Diensten</strong>
+            </summary>
+            <ol className="small">
+              <li>
+                Im Cloudflare-Dashboard beim Worker <code>pv-mail-public</code> unter Einstellungen → Variablen und Geheimnisse ein Geheimnis{" "}
+                <code>MASTR_UPLOAD_KEY</code> anlegen (langer Zufallswert, mindestens 16 Zeichen).
+              </li>
+              <li>
+                In n8n einen Knoten „HTTP Request“: Methode <code>POST</code>, URL <code>{pull.webhookUrl ?? "https://<öffentliche Adresse>/webhooks/mastr/registration"}</code>
+              </li>
+              <li>
+                Header <code>x-mastr-key</code> = derselbe Wert (in n8n als Zugangsdaten „Header Auth“ speichern).
+              </li>
+              <li>
+                Body: „n8n Binary File“ (die PDF, Content-Type <code>application/pdf</code>) oder „Form-Data“ mit der Datei als Feld.
+              </li>
+            </ol>
+            <p className="hint">
+              Antwort: MaStR-Nummer und Ergebnis (zugeordnet, zu prüfen, kein Kontakt) – ohne Namen oder Anschrift. Die PDF wird nicht gespeichert. Die PDF bitte
+              nicht über einen KI-Baustein laufen lassen (Personendaten).
+            </p>
+          </details>
+        </div>
+      )}
       {log.length > 0 && (
         <ul className="plain small pdf-log">
           {log.map((l, i) => (

@@ -6,6 +6,8 @@ import { sameSecret } from "../leads/google-ads.js";
 import { notifyTeam } from "../leads/notify.js";
 import { createMailProvider } from "../mail/factory.js";
 import { leadWebhookHandler } from "./lead-form.js";
+import { parseRegistration } from "@pv/shared";
+import { MAX_PDF_BYTES, pdfTextItems, processRegistration } from "../mastr/registration.js";
 import { handleSesEvent } from "../sns/ses-events.js";
 import { parseSnsMessage, SnsVerificationError, verifySnsMessage } from "../sns/verify.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -156,6 +158,43 @@ export function webhookRoutes(deps: AppDeps) {
 
   /** Website-Anfragen von Servern (z. B. Formular-Plugin der Website), Schlüssel im Header x-lead-key. */
   app.post("/leads", leadWebhookHandler(deps));
+
+  /**
+   * Registrierungsbestätigung (PDF) von n8n o. Ä.: Header x-mastr-key = MASTR_UPLOAD_KEY; Body entweder die PDF als
+   * Rohdaten (Content-Type application/pdf) oder multipart/form-data mit der Datei im ersten Dateifeld.
+   * Antwort ohne Personendaten. Die PDF wird nicht gespeichert.
+   */
+  app.post("/mastr/registration", async (c) => {
+    const keys = (c.env.MASTR_UPLOAD_KEY ?? "").split(",").map((k) => k.trim()).filter((k) => k.length >= 16);
+    if (!keys.length) return c.json({ error: "not_configured" }, 503);
+    const given = c.req.header("x-mastr-key") ?? "";
+    let ok = false;
+    for (const k of keys) if (await sameSecret(given, k)) ok = true;
+    if (!ok) return c.json({ error: "invalid_key" }, 403);
+    const len = Number(c.req.header("content-length") ?? "0");
+    if (len > MAX_PDF_BYTES + 64 * 1024) return c.json({ error: "too_large" }, 413);
+    const type = (c.req.header("content-type") ?? "").toLowerCase();
+    let bytes: Uint8Array;
+    if (type.startsWith("multipart/form-data")) {
+      const form = await c.req.formData().catch(() => null);
+      const file = form ? [...form.values()].find((v): v is File => typeof v === "object" && v !== null && "arrayBuffer" in v) : undefined;
+      if (!file) return c.json({ error: "file_missing" }, 400);
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } else {
+      bytes = new Uint8Array(await c.req.arrayBuffer());
+    }
+    if (bytes.length > MAX_PDF_BYTES) return c.json({ error: "too_large" }, 413);
+    if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") return c.json({ error: "not_pdf" }, 400);
+    let reg;
+    try {
+      reg = parseRegistration(await pdfTextItems(bytes));
+    } catch {
+      return c.json({ error: "pdf_unreadable" }, 400);
+    }
+    if (!reg) return c.json({ error: "not_registration" }, 400);
+    const r = await processRegistration(c.env.DB, c.env.ASSETS, reg, { by: "n8n", source: "bot" });
+    return c.json({ see: reg.see, kind: reg.kind, status: r.status, reason: r.reason, candidates: r.candidates.length, known: r.known });
+  });
 
   return app;
 }

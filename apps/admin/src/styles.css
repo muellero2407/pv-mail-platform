@@ -586,3 +586,6 @@ label.scoring-check { white-space: normal; }
 .pdf-log li.ok { color: #2f6b0e; }
 .pdf-log li.warn { color: #8a5a00; }
 .pdf-log li.error { color: #b91c1c; }
+.pdf-sources { display: grid; gap: 10px; margin: 10px 0; padding: 10px 12px; background: #f6f8fa; border-radius: 8px; }
+.pdf-sources details summary { cursor: pointer; }
+.pdf-sources code { overflow-wrap: anywhere; }

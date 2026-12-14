@@ -3,6 +3,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyG
 import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
+import { pullRegistrationStep, runRegistrationPullTick, loadPullState } from "../src/mastr/photovate-docs.js";
 
 let privateKey: CryptoKey;
 let keys: JWTVerifyGetKey;
@@ -151,3 +152,80 @@ describe("MaStR-Registrierungsbestätigung (PDF)", () => {
     expect(r5).toMatchObject({ status: "linked", contactId: ids.twin, reason: "manual" });
   });
 });
+
+describe("MaStR-Bestätigungen: n8n und Photovate-Dokumente", () => {
+  it("Empfangsadresse für n8n: Schlüssel, Rohdaten und Formular-Upload, Antwort ohne Personendaten", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const key = "n8n-schluessel-1234567890";
+    const e = { ...(env as Env), MASTR_UPLOAD_KEY: key } as Env;
+    const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
+    const pdf = registrationPdf({ see: `SEE8${n}01`, abr: `ABR8${n}09`, name: "Niemand Bekannt", street: "Weg 1", plz: "01234", city: "Ort" });
+    const post = (headers: Record<string, string>, body: BodyInit) => app.request("/webhooks/mastr/registration", { method: "POST", headers, body }, e);
+    expect((await app.request("/webhooks/mastr/registration", { method: "POST", body: pdf }, env as Env)).status).toBe(503);
+    expect((await post({ "x-mastr-key": "falsch", "content-type": "application/pdf" }, pdf)).status).toBe(403);
+    const raw = await post({ "x-mastr-key": key, "content-type": "application/pdf" }, pdf);
+    expect(await raw.json()).toEqual({ see: `SEE8${n}01`, kind: "storage", status: "none", reason: null, candidates: 0, known: false });
+    const form = new FormData();
+    form.append("data", new File([pdf], `SEE8${n}01_Registrierungsbestaetigung.pdf`, { type: "application/pdf" }));
+    const multi = await post({ "x-mastr-key": key }, form);
+    expect(await multi.json()).toMatchObject({ see: `SEE8${n}01`, known: true });
+    expect(await db1(`SELECT source FROM mastr_registrations WHERE see = ?`, `SEE8${n}01`)).toEqual({ source: "bot" });
+  });
+
+  it("holt SEE-PDFs aus Photovate, ordnet über den Auftrag zu und merkt sich die Lesemarke", async () => {
+    const db = env.DB;
+    const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
+    const now = new Date().toISOString();
+    const pvContact = crypto.randomUUID();
+    const orderId = crypto.randomUUID();
+    const contactId = `pvdoc-${n}`;
+    await db.prepare(`INSERT INTO contacts (id, photovate_id, first_name, last_name, postal_code, status, created_at, updated_at) VALUES (?, ?, 'Ganz', 'Anders', '01234', 'none', ?, ?)`)
+      .bind(contactId, pvContact, now, now)
+      .run();
+    const base = "https://pv.example.supabase.co";
+    const docs = [
+      { id: crypto.randomUUID(), file_name: `SEE7${n}01_Registrierungsbestaetigung.pdf`, file_url: `${base}/storage/v1/object/public/dms/a.pdf`, file_size: 2000, order_id: orderId, deal_id: null, created_at: "2026-12-01T10:00:00+00:00" },
+      { id: crypto.randomUUID(), file_name: `SEE7${n}02_Foto.pdf`, file_url: `${base}/storage/v1/object/public/dms/b.pdf`, file_size: 100, order_id: null, deal_id: null, created_at: "2026-12-02T10:00:00+00:00" },
+      { id: crypto.randomUUID(), file_name: `SEE7${n}03.pdf`, file_url: "https://boese.example/datei.pdf", file_size: 100, order_id: null, deal_id: null, created_at: "2026-12-03T10:00:00+00:00" },
+    ];
+    const calls: string[] = [];
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      calls.push(url.pathname + url.search);
+      if (url.pathname === "/rest/v1/dms") {
+        const after = url.searchParams.get("or");
+        const list = after ? docs.filter((d) => after.includes(d.created_at) === false && d.created_at > "2026-12-03") : docs.slice(0, Number(url.searchParams.get("limit")));
+        return Response.json(list);
+      }
+      if (url.pathname === "/rest/v1/orders") return Response.json([{ contact_id: pvContact }]);
+      if (url.pathname.endsWith("/a.pdf")) return new Response(registrationPdf({ see: `SEE7${n}01`, abr: `ABR7${n}09`, name: "Erika Muster", street: "Weg 1", plz: "01234", city: "Ort" }));
+      if (url.pathname.endsWith("/b.pdf")) return new Response(makePdf([[50, 50, "Foto"]]));
+      throw new Error(`unerwartet: ${url}`);
+    }) as typeof fetch;
+    const e = { ...(env as Env), PHOTOVATE_REST_URL: `${base}/rest/v1`, PHOTOVATE_ANON_KEY: "anon", PHOTOVATE_API_TOKEN: "token" } as Env;
+
+    // Ausgeschaltet: der Takt tut nichts
+    expect(await runRegistrationPullTick(e)).toBe(false);
+
+    const r = await pullRegistrationStep(e, { max: 3, fetch: fakeFetch });
+    expect(r).toMatchObject({ processed: 1, linked: 1, skipped: 2, error: null, done: false });
+    expect(calls.some((c) => c.includes("boese.example"))).toBe(false); // fremde Adresse nie abgerufen
+    expect(await db1(`SELECT status, contact_id, match_reason, source, photovate_dms_id FROM mastr_registrations WHERE see = ?`, `SEE7${n}01`)).toEqual({
+      status: "linked",
+      contact_id: contactId,
+      match_reason: "photovate_order",
+      source: "photovate",
+      photovate_dms_id: docs[0]!.id,
+    });
+    const state = await loadPullState(db);
+    expect(state.cursor).toEqual({ createdAt: docs[2]!.created_at, id: docs[2]!.id });
+    expect(state.backlog).toBe(true);
+    const r2 = await pullRegistrationStep(e, { max: 3, fetch: fakeFetch });
+    expect(r2).toMatchObject({ processed: 0, done: true });
+    expect(calls.filter((c) => c.startsWith("/rest/v1/dms")).pop()).toContain("or=");
+  });
+});
+
+async function db1(sql: string, ...binds: unknown[]) {
+  return env.DB.prepare(sql).bind(...binds).first();
+}

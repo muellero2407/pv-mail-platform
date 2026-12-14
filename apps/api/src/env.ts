@@ -75,6 +75,8 @@ export interface Env {
   GOOGLE_ADS_LEAD_KEY?: string;
   /** Schlüssel für Website-Anfragen von Servern (Header x-lead-key), mehrere kommagetrennt. Nur Public-Worker. */
   LANDINGPAGE_LEAD_KEY?: string;
+  /** Schlüssel für Registrierungsbestätigungen (PDF) von n8n/Bots (Header x-mastr-key), mehrere kommagetrennt. Nur Public-Worker. */
+  MASTR_UPLOAD_KEY?: string;
   /** Meta Lead Ads: App-Geheimnis (Signatur X-Hub-Signature-256), mehrere kommagetrennt. Nur Public-Worker. */
   META_APP_SECRET?: string;
   /** Meta Lead Ads: selbst gewählter Prüftext („Verifizierungstoken“ im Webhook-Setup). Nur Public-Worker. */

@@ -13,6 +13,7 @@ TURNSTILE_SECRET_KEY=
 GOOGLE_ADS_LEAD_KEY=
 # Website-Anfragen von Servern (Header x-lead-key), optional
 LANDINGPAGE_LEAD_KEY=
+MASTR_UPLOAD_KEY=
 # Meta Lead Ads: App-Geheimnis, selbst gewählter Prüftext, Zugriffstoken mit leads_retrieval
 META_APP_SECRET=
 META_VERIFY_TOKEN=

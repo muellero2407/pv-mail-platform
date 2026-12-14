@@ -4,6 +4,7 @@ import { runAutomationTick } from "./automations/engine.js";
 import { runAnniversaryTick } from "./automations/anniversaries.js";
 import { runCrmTick } from "./crm/run.js";
 import { runCrmWriteTick } from "./crm/writes.js";
+import { runRegistrationPullTick } from "./mastr/photovate-docs.js";
 import { runAdsTick } from "./ads/sync.js";
 import { runConversionTick } from "./ads/conversions.js";
 import { runScoringTick } from "./scoring/engine.js";
@@ -40,6 +41,10 @@ export default {
         });
         await runConversionTick(env).catch((e: unknown) => {
           console.error("Conversion-Rückmeldung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Registrierungsbestätigungen aus den Photovate-Dokumenten (Standard aus, nur lesend).
+        await runRegistrationPullTick(env).catch((e: unknown) => {
+          console.error("MaStR-Dokumente aus Photovate fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         // Schreiben nach Photovate (Standard aus) vor dem Abgleich: so liest der Abgleich die Änderungen gleich zurück.
         await runCrmWriteTick(env).catch((e: unknown) => {

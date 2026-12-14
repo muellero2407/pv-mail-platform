@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import { germanPostalCode } from "../enrichment/engine.js";
 import { checkAddresses, linkOperatorPlants, linkPlant, loadMastrMeta, MASTR_ATTRIBUTION, MASTR_NR, nextAddressBatch, OPERATOR_NR, updatePlantSummary } from "../mastr/plants.js";
 import { importOperators, linkOperator, linkSuggestedStep, OPERATOR_STATUSES, setOperatorIgnored, unlinkOperator } from "../mastr/operators.js";
-import type { AppEnv } from "../types.js";
+import type { AppDeps, AppEnv } from "../types.js";
 import { parseRegistration, type MastrOperatorRow } from "@pv/shared";
+import { loadPullState, photovateConfigured, pullRegistrationStep, savePullState } from "../mastr/photovate-docs.js";
 import {
   linkRegistration,
   listRegistrations,
@@ -18,7 +19,7 @@ import {
 const STATS_COLS = `plz, pv_units, pv_kwp, pv_with_storage, pv_eeg_ended, pv_eeg_ending, pv_new_12m, sp_units, sp_kwh`;
 
 /** PV-Anlagen und Speicher aus dem Marktstammdatenregister: Kontakt-Anlagen, Adressabgleich, Marktzahlen je PLZ. */
-export function mastrRoutes() {
+export function mastrRoutes(deps: AppDeps = {}) {
   const app = new Hono<AppEnv>();
 
   /** Einstellungen → PV-Anlagen (Register): Stand, Zähler, PLZ der Kontakte mit Marktzahlen. */
@@ -297,6 +298,27 @@ export function mastrRoutes() {
     const q = c.req.query("status") ?? "all";
     const status = (["linked", "review", "none", "ignored"] as const).includes(q as RegistrationStatus) ? (q as RegistrationStatus) : "all";
     return c.json(await listRegistrations(c.env.DB, status));
+  });
+
+  /** Abruf aus den Photovate-Dokumenten: Stand und Schalter. */
+  app.get("/registrations/photovate", async (c) => {
+    const state = await loadPullState(c.env.DB);
+    const base = (c.env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
+    return c.json({ configured: photovateConfigured(c.env), webhookUrl: base ? `${base}/webhooks/mastr/registration` : null, ...state });
+  });
+  app.put("/registrations/photovate", async (c) => {
+    const body = await c.req.json<{ enabled?: unknown }>().catch(() => ({}) as { enabled?: unknown });
+    if (typeof body.enabled !== "boolean") return c.json({ error: "invalid" }, 400);
+    if (body.enabled && !photovateConfigured(c.env)) return c.json({ error: "photovate_not_configured" }, 400);
+    const now = new Date().toISOString();
+    const state = await loadPullState(c.env.DB);
+    await savePullState(c.env.DB, { ...state, enabled: body.enabled, pausedUntil: null, ...(body.enabled ? { backlog: true } : {}) }, now);
+    return c.json({ ok: true });
+  });
+  /** Ein Schritt von Hand („Jetzt abrufen“) – der Browser ruft wiederholt auf, bis done. */
+  app.post("/registrations/photovate/step", async (c) => {
+    if (!photovateConfigured(c.env)) return c.json({ error: "photovate_not_configured" }, 400);
+    return c.json(await pullRegistrationStep(c.env, { max: 3, fetch: deps.crmFetch as typeof fetch | undefined }));
   });
 
   /** Von Hand einem Kontakt zuordnen (Kandidat oder gesuchter Kontakt). */

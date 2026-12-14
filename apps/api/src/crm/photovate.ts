@@ -67,6 +67,16 @@ export interface PhotovateConfig {
   sleep?: (ms: number) => Promise<void>;
 }
 
+export interface RegistrationDocument {
+  id: string;
+  fileName: string;
+  fileUrl: string | null;
+  fileSize: number | null;
+  orderId: string | null;
+  dealId: string | null;
+  createdAt: string;
+}
+
 export class PhotovateApiError extends Error {
   constructor(
     readonly status: number,
@@ -124,6 +134,66 @@ export class PhotovateAdapter implements CrmAdapter {
       tags: tags.map((r) => lookup(r, "name")),
       projectTypes: types.map((r) => lookup(r, "name", { deleted: r.is_deleted === true })),
     };
+  }
+
+  /**
+   * Registrierungsbestätigungen im Photovate-Dokumentenspeicher (Tabelle dms, dokumentiert): PDFs, deren Dateiname mit SEE
+   * beginnt, aufsteigend nach Anlagezeit (Lesemarke created_at + id).
+   */
+  async listRegistrationDocuments(after: { createdAt: string; id: string } | null, limit: number): Promise<RegistrationDocument[]> {
+    const query: Record<string, string> = {
+      select: "id,file_name,file_url,file_size,order_id,deal_id,created_at",
+      file_name: "like.SEE*",
+      mime_type: "eq.application/pdf",
+      order: "created_at.asc,id.asc",
+      limit: String(Math.min(Math.max(limit, 1), 50)),
+    };
+    if (after) {
+      if (!UUID_RE.test(after.id) || Number.isNaN(Date.parse(after.createdAt))) throw new Error("Ungültige Lesemarke");
+      query.or = `(created_at.gt.${after.createdAt},and(created_at.eq.${after.createdAt},id.gt.${after.id}))`;
+    }
+    const rows = await this.get("dms", query);
+    return rows.map((r) => ({
+      id: String(r.id),
+      fileName: String(r.file_name ?? ""),
+      fileUrl: typeof r.file_url === "string" ? r.file_url : null,
+      fileSize: typeof r.file_size === "number" ? r.file_size : null,
+      orderId: typeof r.order_id === "string" ? r.order_id : null,
+      dealId: typeof r.deal_id === "string" ? r.deal_id : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  /** Photovate-Kontakt eines Auftrags bzw. Projekts (orders.contact_id / deals.contact_id). */
+  async ownerContactId(table: "orders" | "deals", id: string): Promise<string | null> {
+    if (!UUID_RE.test(id)) return null;
+    const rows = await this.get(table, { select: "contact_id", id: `eq.${id}`, limit: "1" });
+    const v = rows[0]?.contact_id;
+    return typeof v === "string" ? v : null;
+  }
+
+  /** Datei aus dem Photovate-Speicher laden – nur Adressen im Speicher desselben Projekts (file_url aus dms). */
+  async downloadDocument(fileUrl: string, maxBytes: number): Promise<Uint8Array> {
+    const own = new URL(this.config.restUrl);
+    let url: URL;
+    try {
+      url = new URL(fileUrl);
+    } catch {
+      throw new PhotovateApiError(0, "Ungültige Datei-Adresse", false);
+    }
+    if (url.protocol !== "https:" || url.host !== own.host || !url.pathname.startsWith("/storage/v1/object/")) {
+      throw new PhotovateApiError(0, "Datei liegt nicht im Photovate-Speicher", false);
+    }
+    const res = await this.fetchImpl(url.toString(), {
+      headers: { apikey: this.config.anonKey, authorization: `Bearer ${this.config.apiToken}` },
+      redirect: "manual",
+    });
+    if (!res.ok) throw new PhotovateApiError(res.status, `Photovate-Datei: HTTP ${res.status}`, res.status === 429 || res.status >= 500);
+    const len = Number(res.headers.get("content-length") ?? "0");
+    if (len > maxBytes) throw new PhotovateApiError(413, "Datei zu groß", false);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > maxBytes) throw new PhotovateApiError(413, "Datei zu groß", false);
+    return bytes;
   }
 
   /** Blättern per Schlüssel (id aufsteigend) – stabil, auch wenn sich Daten währenddessen ändern. */
@@ -185,11 +255,12 @@ export function createPhotovateAdapter(env: {
   PHOTOVATE_REST_URL?: string;
   PHOTOVATE_ANON_KEY?: string;
   PHOTOVATE_API_TOKEN?: string;
-}): PhotovateAdapter {
+}, fetchImpl?: typeof fetch): PhotovateAdapter {
   return new PhotovateAdapter({
     restUrl: env.PHOTOVATE_REST_URL ?? "",
     anonKey: env.PHOTOVATE_ANON_KEY ?? "",
     apiToken: env.PHOTOVATE_API_TOKEN ?? "",
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
   });
 }
 

@@ -17,7 +17,7 @@ const MAX_PAGES = 4;
 const MAX_CANDIDATES = 5;
 
 export type RegistrationStatus = "linked" | "review" | "none" | "ignored";
-export type RegistrationSource = "upload" | "contact" | "bot";
+export type RegistrationSource = "upload" | "contact" | "bot" | "photovate";
 
 /** Textstücke mit Position aus den ersten Seiten der PDF. Wirft bei kaputten/verschlüsselten Dateien. */
 export async function pdfTextItems(bytes: Uint8Array): Promise<PdfTextItem[]> {
@@ -145,7 +145,7 @@ export async function processRegistration(
   db: D1Database,
   assets: Fetcher | undefined,
   reg: MastrRegistration,
-  opts: { by: string; source: RegistrationSource; contactId?: string },
+  opts: { by: string; source: RegistrationSource; contactId?: string; reason?: string; photovateDmsId?: string },
   now = new Date().toISOString(),
 ): Promise<RegistrationResult> {
   const prev = await db
@@ -166,16 +166,18 @@ export async function processRegistration(
   };
   await db
     .prepare(
-      `INSERT INTO mastr_registrations (see, abr, kind, operator_name, street, plz, city, data, status, contact_id, match_reason, candidates, source, created_at, created_by, updated_at, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, NULL, '[]', ?, ?, ?, ?, ?)
+      `INSERT INTO mastr_registrations (see, abr, kind, operator_name, street, plz, city, data, status, contact_id, match_reason, candidates, source, photovate_dms_id,
+         created_at, created_by, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'none', NULL, NULL, '[]', ?, ?, ?, ?, ?, ?)
        ON CONFLICT (see) DO UPDATE SET abr = excluded.abr, kind = excluded.kind, operator_name = excluded.operator_name, street = excluded.street,
-         plz = excluded.plz, city = excluded.city, data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+         plz = excluded.plz, city = excluded.city, data = excluded.data, photovate_dms_id = coalesce(excluded.photovate_dms_id, mastr_registrations.photovate_dms_id),
+         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     )
-    .bind(reg.see, reg.abr, reg.kind, reg.operatorName, reg.street, reg.plz, reg.city, JSON.stringify(data), opts.source, now, opts.by, now, opts.by)
+    .bind(reg.see, reg.abr, reg.kind, reg.operatorName, reg.street, reg.plz, reg.city, JSON.stringify(data), opts.source, opts.photovateDmsId ?? null, now, opts.by, now, opts.by)
     .run();
 
   let target: { contactId: string | null; reason: string | null; candidates: string[] };
-  if (opts.contactId) target = { contactId: opts.contactId, reason: "manual", candidates: [] };
+  if (opts.contactId) target = { contactId: opts.contactId, reason: opts.reason ?? "manual", candidates: [] };
   else if (prev?.status === "linked" && prev.contact_id) target = { contactId: prev.contact_id, reason: "plant", candidates: [] };
   else if (prev?.status === "ignored") {
     return { registration: reg, status: "ignored", contactId: null, reason: null, candidates: [], plant: null, known: true };

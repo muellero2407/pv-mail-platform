@@ -54,7 +54,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/scoring", scoringRoutes());
   app.route("/geo", geoRoutes());
   app.route("/grid", gridRoutes());
-  app.route("/mastr", mastrRoutes());
+  app.route("/mastr", mastrRoutes(deps));
   app.route("/backup", backupRoutes());
   app.route("/ads", adsRoutes(deps));
   app.route("/automations", automationRoutes(deps));
