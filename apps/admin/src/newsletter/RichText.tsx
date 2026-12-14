@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { normalizeLink, safeUrl, sanitizeHtml } from "./design";
 import { PlaceholderMenu } from "./PlaceholderMenu";
+import { buildToken, chipify, makeChip, fillChip, parseToken, tokensHtml, unchipify } from "./placeholderChips";
 
 /* eslint-disable @typescript-eslint/no-deprecated -- execCommand ist für contentEditable weiterhin der robusteste Weg. */
 
@@ -99,6 +100,38 @@ function toggleList(root: HTMLElement, type: "ul" | "ol") {
   if (caretTarget) placeCaret(caretTarget);
 }
 
+/** Platzhalter-Kästchen an der Cursor-Stelle einfügen (ohne execCommand: Chrome legt sonst einen neuen Absatz an). */
+function insertChip(root: HTMLElement, token: string) {
+  const sel = window.getSelection();
+  let range: Range;
+  if (sel && sel.rangeCount && root.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+    range = sel.getRangeAt(0);
+    range.deleteContents();
+  } else {
+    // Kein Cursor im Text: ans Ende des letzten Absatzes
+    range = document.createRange();
+    const lastBlock = root.lastElementChild && isBlock(root.lastElementChild) ? root.lastElementChild : root;
+    range.selectNodeContents(lastBlock);
+    range.collapse(false);
+  }
+  const chip = makeChip(token);
+  const after = document.createTextNode("\u00a0"); // Leerzeichen danach, damit der Cursor hinter dem Kästchen stehen kann
+  range.insertNode(after);
+  range.insertNode(chip);
+  root.focus();
+  const caret = document.createRange();
+  caret.setStart(after, 1);
+  caret.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(caret);
+}
+
+/** HTML in den Editor setzen, Platzhalter als Kästchen. */
+function show(el: HTMLElement, html: string) {
+  el.innerHTML = html;
+  chipify(el);
+}
+
 function placeCaret(node: Node) {
   const sel = window.getSelection();
   if (!sel) return;
@@ -132,7 +165,7 @@ export function RichText({
   useEffect(() => {
     const el = ref.current;
     if (el && value !== last.current && document.activeElement !== el) {
-      el.innerHTML = value;
+      show(el, value);
       last.current = value;
     }
   }, [value]);
@@ -140,7 +173,7 @@ export function RichText({
   const emit = () => {
     const el = ref.current;
     if (!el) return;
-    const clean = sanitizeHtml(el.innerHTML);
+    const clean = sanitizeHtml(tokensHtml(el));
     last.current = clean;
     onChange(clean);
   };
@@ -202,7 +235,7 @@ export function RichText({
           <span className="rt-sep" />
           <PlaceholderMenu
             onInsert={(token) => {
-              exec("insertText", token);
+              if (ref.current) insertChip(ref.current, token);
               emit();
             }}
           />
@@ -218,14 +251,32 @@ export function RichText({
         onInput={emit}
         onBlur={() => {
           emit();
-          if (ref.current) ref.current.innerHTML = last.current;
+          if (ref.current) show(ref.current, last.current);
+        }}
+        onClick={(e) => {
+          const chip = (e.target as HTMLElement).closest<HTMLElement>(".ph-chip");
+          if (!chip || disabled || !ref.current?.contains(chip)) return;
+          const p = parseToken(chip.dataset.ph ?? "");
+          if (!p) return;
+          const fb = window.prompt("Ersatztext, falls die Angabe beim Empfänger fehlt (leer lassen = Stelle bleibt leer):", p.fallback ?? "");
+          if (fb === null) return;
+          fillChip(chip, buildToken(p.key, fb));
+          emit();
         }}
         onPaste={(e) => {
           e.preventDefault();
           const html = e.clipboardData.getData("text/html");
           const text = e.clipboardData.getData("text/plain");
-          if (html) exec("insertHTML", sanitizeHtml(html));
-          else exec("insertText", text);
+          if (html) {
+            // Kopierte Kästchen (aus diesem Editor) wieder als {{…}} übernehmen, dann bereinigen.
+            const box = document.createElement("div");
+            box.innerHTML = html;
+            unchipify(box);
+            const tmp = document.createElement("div");
+            tmp.innerHTML = sanitizeHtml(box.innerHTML);
+            chipify(tmp);
+            exec("insertHTML", tmp.innerHTML);
+          } else exec("insertText", text);
           emit();
         }}
         onKeyDown={(e) => {

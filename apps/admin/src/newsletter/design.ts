@@ -3,7 +3,7 @@
  * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
-import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type SocialNetwork } from "@pv/shared";
+import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SocialNetwork } from "@pv/shared";
 
 export type Align = "left" | "center" | "right";
 
@@ -442,7 +442,7 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
   return [...new Set(w)];
 }
 
-/** Vorschau: Platzhalter mit Beispieldaten füllen. */
-export function previewPersonalize(html: string): string {
-  return personalize(html, EXAMPLE_PERSON, "html").replace(/\{\{unsubscribe_url\}\}/g, "#");
+/** Vorschau: Platzhalter mit Beispieldaten (oder den Daten eines echten Kontakts) füllen. */
+export function previewPersonalize(html: string, data: PersonalData = EXAMPLE_PERSON): string {
+  return personalize(html, data, "html").replace(/\{\{unsubscribe_url\}\}/g, "#");
 }

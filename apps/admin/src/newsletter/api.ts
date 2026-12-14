@@ -1,4 +1,4 @@
-import type { Brand, SegmentDefinition } from "@pv/shared";
+import type { Brand, PersonalData, SegmentDefinition } from "@pv/shared";
 import { ApiError, request } from "../api";
 import type { Design } from "./design";
 
@@ -122,7 +122,21 @@ export interface AssetItem {
 
 const base = "/api/admin/campaigns";
 
+export interface PreviewPerson {
+  id: string;
+  name: string;
+  data: PersonalData;
+}
+
 export const newsletterApi = {
+  previewPeople: (id: string, opts: { q?: string; random?: boolean }) =>
+    request<{ scope: "recipients" | "contacts"; items: PreviewPerson[] }>(
+      `${base}/${encodeURIComponent(id)}/preview-people?${new URLSearchParams({ ...(opts.q ? { q: opts.q } : {}), ...(opts.random ? { random: "1" } : {}) })}`,
+    ),
+  placeholderCoverage: (id: string, keys: string[]) =>
+    request<{ scope: "recipients" | "contacts"; total: number; missing: Record<string, number> }>(
+      `${base}/${encodeURIComponent(id)}/placeholder-coverage?keys=${encodeURIComponent(keys.join(","))}`,
+    ),
   list: () => request<{ items: CampaignListItem[]; projectTypes?: { id: string; name: string }[] }>(base),
   setProjectTypes: (id: string, ids: string[]) =>
     request<{ ok: true; project_types: string[] }>(`${base}/${encodeURIComponent(id)}/project-types`, { method: "PUT", body: JSON.stringify({ ids }) }),

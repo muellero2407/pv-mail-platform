@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { isValidEmail, normalizeEmail } from "@pv/shared";
+import { isValidEmail, normalizeEmail, PLACEHOLDER_KEYS, placeholderValue } from "@pv/shared";
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
-import { loadPersonalData, personalize } from "../lib/personalize.js";
-import { countRecipients, SegmentTooComplexError } from "../segments/query.js";
+import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
+import { countRecipients, segmentWhere, SegmentTooComplexError } from "../segments/query.js";
 import { parseDefinition } from "./segments.js";
 import {
   ADDRESS_PLACEHOLDER,
@@ -272,6 +272,64 @@ export function campaignRoutes(deps: AppDeps) {
     try {
       const count = await countRecipients(db, seg ? parseDefinition(seg.definition) : null);
       return c.json({ segment: seg ? { id: seg.id, name: seg.name } : null, count });
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
+  });
+
+  /**
+   * Personenkreis für die Vorschau: Newsletter = aktuelle Zielgruppe, Automations-Mail = alle Kontakte mit E-Mail
+   * (wer sie bekommt, entscheidet erst der Auslöser).
+   */
+  const previewScope = async (db: D1Database, campaign: CampaignRow) => {
+    if (campaign.automation_id) return { sql: `c.email IS NOT NULL AND c.email <> ''`, params: [] as unknown[], scope: "contacts" as const };
+    const seg = campaign.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(campaign.segment_id).first<{ definition: string }>() : null;
+    return { ...segmentWhere(seg ? parseDefinition(seg.definition) : null), scope: "recipients" as const };
+  };
+
+  /** Echte Kontakte für die Vorschau: Suche (Name, E-Mail, Firma) oder `random=1`; je höchstens 10. */
+  app.get("/:id/preview-people", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    try {
+      const w = await previewScope(db, found.campaign);
+      const q = (c.req.query("q") ?? "").trim().toLowerCase().slice(0, 100);
+      const random = c.req.query("random") === "1";
+      const filter = q ? ` AND instr(lower(coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'') || ' ' || c.email || ' ' || coalesce(c.company,'')), ?) > 0` : "";
+      const order = random ? "random()" : "c.last_name COLLATE NOCASE, c.first_name COLLATE NOCASE, c.email";
+      const rows = await db
+        .prepare(`SELECT c.id, c.email, ${PERSONAL_COLUMNS} FROM contacts c ${PERSONAL_JOIN} WHERE ${w.sql}${filter} ORDER BY ${order} LIMIT ?`)
+        .bind(...w.params, ...(q ? [q] : []), random ? 1 : 10)
+        .all<PersonalData & { id: string }>();
+      return c.json({
+        scope: w.scope,
+        items: rows.results.map(({ id, ...data }) => ({ id, name: [data.first_name, data.last_name].filter(Boolean).join(" ") || data.company || data.email, data })),
+      });
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
+  });
+
+  /** Wie viele Empfänger haben für die genannten Platzhalter keinen Wert (→ Ersatztext)? Höchstens 10.000 Empfänger. */
+  app.get("/:id/placeholder-coverage", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    const known = new Set(PLACEHOLDER_KEYS);
+    const keys = [...new Set((c.req.query("keys") ?? "").toLowerCase().split(",").map((k) => k.trim()))].filter((k) => known.has(k)).slice(0, 30);
+    try {
+      const w = await previewScope(db, found.campaign);
+      if (!keys.length) return c.json({ scope: w.scope, total: 0, missing: {} });
+      const rows = await db
+        .prepare(`SELECT c.email, ${PERSONAL_COLUMNS} FROM contacts c ${PERSONAL_JOIN} WHERE ${w.sql} LIMIT 10000`)
+        .bind(...w.params)
+        .all<PersonalData>();
+      const missing: Record<string, number> = Object.fromEntries(keys.map((k) => [k, 0]));
+      for (const r of rows.results) for (const k of keys) if (!placeholderValue(k, r)) missing[k]!++;
+      return c.json({ scope: w.scope, total: rows.results.length, missing });
     } catch (e) {
       if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
       throw e;

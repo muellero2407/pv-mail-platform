@@ -26,6 +26,8 @@ async function auth(): Promise<Record<string, string>> {
   return { "cf-access-jwt-assertion": t, "content-type": "application/json" };
 }
 
+const app = () => createApp({ accessKeys: () => keys });
+
 function setup() {
   const provider = new RecordingMailProvider();
   const app = createApp({ accessKeys: () => keys, mailProvider: () => provider });
@@ -115,6 +117,38 @@ describe("Newsletter (Admin)", () => {
 
     expect((await call(`/${id}/test`, "POST", { to: ["kaputt"] })).status).toBe(400);
     expect((await call(`/${id}/test`, "POST", { to: ["a@x.de", "b@x.de", "c@x.de", "d@x.de", "e@x.de", "f@x.de"] })).status).toBe(400);
+  });
+});
+
+describe("Vorschau mit echten Kontakten", () => {
+  it("liefert Empfänger der Zielgruppe und zählt fehlende Angaben", async () => {
+    const { call } = setup();
+    const now = new Date().toISOString();
+    const plz = `9${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+    const tag = crypto.randomUUID().slice(0, 8);
+    for (const [first, status] of [["Anna", "subscribed"], [null, "subscribed"], ["Bernd", "none"]] as const)
+      await env.DB.prepare(`INSERT INTO contacts (id, email, first_name, last_name, postal_code, plant_kwp, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(`c-${crypto.randomUUID()}`, `pv-${tag}-${first ?? "x"}@example.test`, first, `Vorschau${tag}`, plz, first === "Anna" ? 9.8 : null, status, now, now)
+        .run();
+    const seg = await app().request(
+      "/api/admin/segments",
+      { method: "POST", headers: await auth(), body: JSON.stringify({ name: `Vorschau ${tag}`, definition: { match: "all", rules: [{ field: "postal_code", op: "any", values: [plz] }] } }) },
+      env,
+    );
+    const segId = ((await seg.json()) as { id: string }).id;
+    const { id } = (await (await call("", "POST", { name: `Vorschau ${tag}` })).json()) as { id: string };
+    expect((await call(`/${id}`, "PUT", { segment_id: segId })).status).toBe(200);
+
+    const people = (await (await call(`/${id}/preview-people?q=vorschau${tag}`)).json()) as { scope: string; items: { name: string; data: { first_name: string | null; plant_kwp: number | null } }[] };
+    expect(people.scope).toBe("recipients");
+    expect(people.items).toHaveLength(2); // Bernd ist kein Abonnent
+    expect(people.items.find((p) => p.data.first_name === "Anna")?.data.plant_kwp).toBe(9.8);
+    const random = (await (await call(`/${id}/preview-people?random=1`)).json()) as { items: unknown[] };
+    expect(random.items).toHaveLength(1);
+
+    const cov = (await (await call(`/${id}/placeholder-coverage?keys=vorname,anlage_kwp,gibtsnicht`)).json()) as { total: number; missing: Record<string, number> };
+    expect(cov.total).toBe(2);
+    expect(cov.missing).toEqual({ vorname: 1, anlage_kwp: 1 });
   });
 });
 

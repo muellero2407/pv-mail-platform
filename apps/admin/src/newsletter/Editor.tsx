@@ -30,6 +30,7 @@ import { createVideoThumbnail, uploadImage, UPLOAD_ERRORS } from "./images";
 import { PlainEditable, RichText } from "./RichText";
 import { insertIntoInput, PlaceholderMenu } from "./PlaceholderMenu";
 import { SendDialog, SendStatus } from "./Sending";
+import { PreviewModal } from "./PreviewModal";
 import { CampaignStatsPanel } from "./Stats";
 
 const ERRORS: Record<string, string> = {
@@ -548,7 +549,7 @@ export function NewsletterEditor({ id }: { id: string }) {
           }}
         />
       )}
-      {preview && compiled && <PreviewModal html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
+      {preview && compiled && <PreviewModal campaignId={id} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(null)}
@@ -1206,34 +1207,6 @@ function Recipients({ campaignId, editable }: { campaignId: string; editable: bo
         </div>
       )}
       {error && <div className="small" style={{ color: "#b91c1c" }}>{error}</div>}
-    </div>
-  );
-}
-
-function PreviewModal({ html, subject, preheader, onClose }: { html: string; subject: string; preheader: string; onClose: () => void }) {
-  const [mobile, setMobile] = useState(false);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-box wide" onClick={(e) => e.stopPropagation()}>
-        <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
-          <div style={{ flex: 1 }}>
-            <strong>{previewPersonalize(subject) || "(ohne Betreff)"}</strong>
-            {preheader && <div className="hint">{previewPersonalize(preheader)}</div>}
-          </div>
-          <div className="seg">
-            <button type="button" className={!mobile ? "on" : ""} onClick={() => setMobile(false)}>Desktop</button>
-            <button type="button" className={mobile ? "on" : ""} onClick={() => setMobile(true)}>Handy</button>
-          </div>
-          <button type="button" className="secondary" onClick={onClose}>Schließen</button>
-        </div>
-        <iframe title="Vorschau" className="nl-preview" style={{ width: mobile ? 375 : "100%" }} sandbox="" srcDoc={previewPersonalize(html)} />
-        <p className="hint">So sieht die fertige Mail aus – mit Beispieldaten (Vorname „Erika“).</p>
-      </div>
     </div>
   );
 }
