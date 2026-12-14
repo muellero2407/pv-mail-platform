@@ -185,3 +185,25 @@ describe("Projektart-Kennzeichnung", () => {
     expect((await call(`/${id}/project-types`, "PUT", { ids: [] })).status).toBe(200);
   });
 });
+
+describe("Eigene Bausteine", () => {
+  it("speichert, benennt um, verhindert Dubletten und löscht", async () => {
+    const a = app();
+    const call = async (path: string, method = "GET", body?: unknown) =>
+      a.request(`/api/admin/saved-blocks${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, env);
+    const blocks = [{ id: "x1", type: "infobox", html: "<p>Hinweis</p>", color: null, audience: { match: "all", rules: [{ field: "has_plant", op: "yes" }] } }];
+    const r = await call("", "POST", { name: "  Wärmepumpen-Angebot ", blocks });
+    expect(r.status).toBe(201);
+    const { item } = (await r.json()) as { item: { id: string; name: string; blocks: Record<string, unknown>[] } };
+    expect(item.name).toBe("Wärmepumpen-Angebot");
+    expect(item.blocks[0]).not.toHaveProperty("audience");
+    expect((await call("", "POST", { name: "wärmepumpen-angebot", blocks })).status).toBe(409);
+    expect((await call("", "POST", { name: "Leer", blocks: [] })).status).toBe(400);
+    expect((await call("", "POST", { name: "Kaputt", blocks: [{ html: "x" }] })).status).toBe(400);
+    expect((await call(`/${item.id}`, "PUT", { name: "WP-Angebot" })).status).toBe(200);
+    const list = (await (await call("")).json()) as { items: { id: string; name: string }[] };
+    expect(list.items.find((x) => x.id === item.id)?.name).toBe("WP-Angebot");
+    expect((await call(`/${item.id}`, "DELETE")).status).toBe(200);
+    expect((await call(`/${item.id}`, "DELETE")).status).toBe(404);
+  });
+});

@@ -545,3 +545,9 @@ label.scoring-check { white-space: normal; }
 .nle-card-settings { border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
 .nle-card-settings summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .nle-card-settings[open] summary { margin-bottom: 8px; }
+.nle-tile.saved { cursor: grab; }
+.nle-tile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nle-tile-x { background: transparent; color: #6b7280; padding: 0 4px; font-size: .8rem; display: none; }
+.nle-tile:hover .nle-tile-x { display: inline-block; }
+.nle-tile-x:hover { color: #b91c1c; background: transparent; }
+.nle-save-list { margin: 6px 0 12px; padding-left: 22px; color: #404040; font-size: .92rem; }

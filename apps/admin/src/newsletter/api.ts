@@ -1,6 +1,6 @@
 import type { Brand, PersonalData, SegmentDefinition } from "@pv/shared";
 import { ApiError, request } from "../api";
-import type { Design } from "./design";
+import type { Block, Design } from "./design";
 
 export interface CampaignListItem {
   id: string;
@@ -185,13 +185,27 @@ export const brandApi = {
   remove: (id: string) => request<{ ok: true }>(`/api/admin/brand/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
+export interface SavedBlockItem {
+  id: string;
+  name: string;
+  blocks: Block[];
+  createdAt: string;
+  createdBy: string;
+}
+export const savedBlocksApi = {
+  list: () => request<{ items: SavedBlockItem[] }>("/api/admin/saved-blocks"),
+  create: (name: string, blocks: Block[]) => request<{ item: SavedBlockItem }>("/api/admin/saved-blocks", { method: "POST", body: JSON.stringify({ name, blocks }) }),
+  rename: (id: string, name: string) => request<{ item: SavedBlockItem }>(`/api/admin/saved-blocks/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  remove: (id: string) => request<{ ok: true }>(`/api/admin/saved-blocks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
 export const assetsApi = {
   /** Löschen; bei Nutzung kommt { error, drafts, sent, brand } zurück. */
-  async remove(id: string, force = false): Promise<{ ok: true } | { error: string; drafts?: number; sent?: number; brand?: boolean }> {
+  async remove(id: string, force = false): Promise<{ ok: true } | { error: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean }> {
     const res = await fetch(`/api/admin/assets/${encodeURIComponent(id)}${force ? "?force=1" : ""}`, { method: "DELETE", credentials: "same-origin" });
-    const body = (await res.json().catch(() => ({}))) as { ok?: true; error?: string; drafts?: number; sent?: number; brand?: boolean };
+    const body = (await res.json().catch(() => ({}))) as { ok?: true; error?: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean };
     if (res.ok) return { ok: true };
-    if (res.status === 409 && body.error) return { error: body.error, drafts: body.drafts, sent: body.sent, brand: body.brand };
+    if (res.status === 409 && body.error) return { error: body.error, drafts: body.drafts, sent: body.sent, brand: body.brand, savedBlock: body.savedBlock };
     throw new ApiError(res.status, body.error ?? res.statusText);
   },
   list: () => request<{ configured: boolean; items: AssetItem[] }>("/api/admin/assets"),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { ProjectTypePicker } from "./ProjectTypePicker";
-import { assetsApi, newsletterApi, segmentsApi, type AssetItem, type CampaignDetail, type SegmentListItem } from "./api";
+import { assetsApi, newsletterApi, savedBlocksApi, segmentsApi, type AssetItem, type CampaignDetail, type SavedBlockItem, type SegmentListItem } from "./api";
 import {
   BLOCK_ICON,
   BLOCK_LABEL,
@@ -60,6 +60,7 @@ export const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.messa
 
 const MIME_NEW = "application/x-pv-new-block";
 const MIME_MOVE = "application/x-pv-move-block";
+const MIME_SAVED = "application/x-pv-saved-block";
 const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "cards", "infobox", "quote", "event", "social", "divider", "spacer"];
 
 /** Bild in einen Baustein eintragen (bei „Spalten“ in Karte `card`). */
@@ -76,7 +77,10 @@ type Compiled = { html: string; errors: string[]; mjml: string };
 type Msg = { kind: "ok" | "error" | "warn"; text: string } | null;
 
 const hasType = (e: DragEvent, t: string) => Array.from(e.dataTransfer.types).includes(t);
-const isOurDrag = (e: DragEvent) => hasType(e, MIME_NEW) || hasType(e, MIME_MOVE) || hasType(e, "Files");
+const isOurDrag = (e: DragEvent) => hasType(e, MIME_NEW) || hasType(e, MIME_MOVE) || hasType(e, MIME_SAVED) || hasType(e, "Files");
+
+/** Kopie gespeicherter Bausteine mit neuen IDs (ohne Bedingungen). */
+const cloneSaved = (blocks: Block[]): Block[] => blocks.map((b) => ({ ...structuredClone(b), id: newBlockId(), audience: undefined }) as Block);
 const imageFiles = (e: DragEvent) => Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
 
 export function NewsletterEditor({ id }: { id: string }) {
@@ -97,6 +101,8 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [library, setLibrary] = useState<((url: string) => void) | null>(null);
   const history = useRef<Design[]>([]);
   const [sendOpen, setSendOpen] = useState(false);
+  const [saved, setSaved] = useState<SavedBlockItem[]>([]);
+  const [saveBlockFrom, setSaveBlockFrom] = useState<number | null>(null);
   const [autoSave, setAutoSave] = useState<{ at: Date | null; error: string | null }>({ at: null, error: null });
   const rev = useRef(0);
   const saveRef = useRef<(opts?: { quiet?: boolean }) => Promise<boolean>>(async () => false);
@@ -114,6 +120,9 @@ export function NewsletterEditor({ id }: { id: string }) {
       .catch((e: unknown) => setLoadError(errorText(e)));
   }, [id]);
   useEffect(reload, [reload]);
+  useEffect(() => {
+    savedBlocksApi.list().then((r) => setSaved(r.items), () => {});
+  }, []);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -250,7 +259,11 @@ export function NewsletterEditor({ id }: { id: string }) {
     if (!editable) return;
     const moveId = e.dataTransfer.getData(MIME_MOVE);
     const newType = e.dataTransfer.getData(MIME_NEW) as BlockType;
-    if (moveId) {
+    const savedId = e.dataTransfer.getData(MIME_SAVED);
+    const savedItem = savedId ? saved.find((x) => x.id === savedId) : undefined;
+    if (savedItem) {
+      insertAt(index, cloneSaved(savedItem.blocks));
+    } else if (moveId) {
       update((d) => {
         const from = d.blocks.findIndex((b) => b.id === moveId);
         if (from < 0) return d;
@@ -386,6 +399,65 @@ export function NewsletterEditor({ id }: { id: string }) {
               {BLOCK_LABEL[t]}
             </div>
           ))}
+          <h3 style={{ marginTop: 18 }}>Eigene Bausteine</h3>
+          {saved.length === 0 ? (
+            <p className="hint">Noch keine. Einen Baustein im Newsletter anklicken und am Rand auf ★ klicken, um ihn hier abzulegen.</p>
+          ) : (
+            saved.map((x) => (
+              <div
+                key={x.id}
+                className={`nle-tile saved ${editable ? "" : "disabled"}`}
+                draggable={editable}
+                title={`${x.blocks.length} Baustein(e) – gespeichert von ${x.createdBy}`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(MIME_SAVED, x.id);
+                  e.dataTransfer.effectAllowed = "copy";
+                  setDragging(true);
+                }}
+                onClick={() => editable && insertAt(sel ? design.blocks.indexOf(sel) + 1 : design.blocks.length, cloneSaved(x.blocks))}
+                role="button"
+                tabIndex={0}
+              >
+                <span className="nle-tile-icon">★</span>
+                <span className="nle-tile-name">{x.name}</span>
+                <button
+                  type="button"
+                  className="nle-tile-x"
+                  title="Umbenennen"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    const name = window.prompt("Neuer Name:", x.name)?.trim();
+                    if (!name || name === x.name) return;
+                    try {
+                      const r = await savedBlocksApi.rename(x.id, name);
+                      setSaved((l) => l.map((y) => (y.id === x.id ? r.item : y)));
+                    } catch (err) {
+                      setMessage({ kind: "error", text: errorText(err) });
+                    }
+                  }}
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  className="nle-tile-x"
+                  title="Aus der Liste löschen"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    if (!window.confirm(`Eigenen Baustein „${x.name}“ löschen? Newsletter, in die er schon eingefügt wurde, bleiben unverändert.`)) return;
+                    try {
+                      await savedBlocksApi.remove(x.id);
+                      setSaved((l) => l.filter((y) => y.id !== x.id));
+                    } catch (err) {
+                      setMessage({ kind: "error", text: errorText(err) });
+                    }
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))
+          )}
           <p className="hint" style={{ marginTop: 12 }}>
             Tipp: Bilder können Sie auch direkt vom Computer in den Newsletter ziehen.
           </p>
@@ -453,6 +525,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                       <button type="button" title="nach oben" disabled={i === 0} onClick={() => update((d) => ({ ...d, blocks: swap(d.blocks, i, i - 1) }))}>↑</button>
                       <button type="button" title="nach unten" disabled={i === design.blocks.length - 1} onClick={() => update((d) => ({ ...d, blocks: swap(d.blocks, i, i + 1) }))}>↓</button>
                       <button type="button" title="Duplizieren" onClick={() => insertAt(i + 1, [{ ...structuredClone(b), id: newBlockId() }])}>⧉</button>
+                      <button type="button" title="Als eigenen Baustein speichern (für andere Newsletter)" onClick={() => setSaveBlockFrom(i)}>★</button>
                       <button
                         type="button"
                         title="Löschen (Entf)"
@@ -617,6 +690,18 @@ export function NewsletterEditor({ id }: { id: string }) {
         />
       )}
       {preview && compiled && <PreviewModal campaignId={id} audiences={designAudiences(design)} audienceLabels={Object.fromEntries(design.blocks.map((b, i) => [b.id, `${i + 1}. ${BLOCK_LABEL[b.type]}`]))} sender={data.companyName} html={compiled.html} subject={subject} preheader={design.preheader} onClose={() => setPreview(false)} />}
+      {saveBlockFrom !== null && (
+        <SaveBlockDialog
+          blocks={design.blocks}
+          from={saveBlockFrom}
+          onClose={() => setSaveBlockFrom(null)}
+          onSaved={(item) => {
+            setSaved((l) => [...l, item]);
+            setSaveBlockFrom(null);
+            setMessage({ kind: "ok", text: `„${item.name}“ steht jetzt links unter „Eigene Bausteine“ – in jedem Newsletter.` });
+          }}
+        />
+      )}
       {library && (
         <MediaLibrary
           onClose={() => setLibrary(null)}
@@ -626,6 +711,73 @@ export function NewsletterEditor({ id }: { id: string }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Fenster „Als eigenen Baustein speichern“: Name und Umfang (dieser und ggf. die folgenden Bausteine). */
+function SaveBlockDialog({ blocks, from, onClose, onSaved }: { blocks: Block[]; from: number; onClose: () => void; onSaved: (item: SavedBlockItem) => void }) {
+  const [name, setName] = useState("");
+  const [count, setCount] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const max = Math.min(20, blocks.length - from);
+  const chosen = blocks.slice(from, from + count);
+  const label = (b: Block) => {
+    const t = b.type === "heading" ? b.text : b.type === "text" || b.type === "infobox" ? b.html.replace(/<[^>]+>/g, " ") : b.type === "button" ? b.label : b.type === "event" ? b.title : b.type === "quote" ? b.name : "";
+    return `${BLOCK_LABEL[b.type]}${t.trim() ? ` – ${t.replace(/\s+/g, " ").trim().slice(0, 40)}` : ""}`;
+  };
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box" style={{ width: "min(520px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>Als eigenen Baustein speichern</h3>
+        <p className="hint">Danach steht er links unter „Eigene Bausteine“ und lässt sich in jeden Newsletter und jede Automations-Mail einfügen. Bedingungen „nur für bestimmte Empfänger“ werden nicht mitgespeichert.</p>
+        <div className="sfield">
+          <div className="sfield-label">Name</div>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="z. B. Wärmepumpen-Angebot" />
+        </div>
+        {max > 1 && (
+          <div className="sfield">
+            <div className="sfield-label">Umfang</div>
+            <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
+              {Array.from({ length: max }, (_, k) => k + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? "nur dieser Baustein" : `dieser und die nächsten ${n - 1} (zusammen ${n})`}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <ol className="nle-save-list">
+          {chosen.map((b) => (
+            <li key={b.id}>{label(b)}</li>
+          ))}
+        </ol>
+        {error && <p className="msg error">{error}</p>}
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="secondary" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            disabled={busy || !name.trim()}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                const r = await savedBlocksApi.create(name.trim(), chosen);
+                onSaved(r.item);
+              } catch (e) {
+                setError(e instanceof ApiError && e.message === "name_taken" ? "Diesen Namen gibt es schon." : e instanceof ApiError && e.message === "too_many" ? "Höchstens 60 eigene Bausteine – bitte zuerst alte löschen." : errorText(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Speichere …" : "Speichern"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1747,6 +1899,8 @@ export function MediaLibrary({ onClose, onPick, inline }: { onClose?: () => void
                           r.error === "in_use_locked"
                             ? r.brand
                               ? "Dieses Bild wird in einer Markenvorlage verwendet (z. B. als Logo) und kann nicht gelöscht werden."
+                              : r.savedBlock
+                              ? "Dieses Bild steckt in einem eigenen Baustein – zuerst den Baustein links unter „Eigene Bausteine“ löschen."
                               : `Dieses Bild steckt in ${r.sent} geplanten oder versendeten Newsletter(n) – es bleibt erhalten, damit es in verschickten Mails weiter angezeigt wird.`
                             : r.error,
                         );

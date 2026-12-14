@@ -225,9 +225,10 @@ export function assetRoutes(deps: AppDeps) {
       .bind(id, id)
       .first<{ drafts: number | null; sent: number | null }>();
     const brand = await db.prepare(`SELECT 1 AS x FROM settings WHERE key IN ('brand', 'brand_templates') AND instr(value, ?) > 0`).bind(id).first();
+    const savedBlock = await db.prepare(`SELECT 1 AS x FROM settings WHERE key = 'saved_blocks' AND instr(value, ?) > 0`).bind(id).first();
     const drafts = use?.drafts ?? 0;
     const sent = use?.sent ?? 0;
-    if (sent > 0 || brand) return c.json({ error: "in_use_locked", sent, brand: !!brand, drafts }, 409);
+    if (sent > 0 || brand || savedBlock) return c.json({ error: "in_use_locked", sent, brand: !!brand, savedBlock: !!savedBlock, drafts }, 409);
     if (drafts > 0 && c.req.query("force") !== "1") return c.json({ error: "in_use_drafts", drafts }, 409);
     if (c.env.IMAGES) await c.env.IMAGES.delete(asset.object_key);
     await db.prepare(`DELETE FROM assets WHERE id = ?`).bind(id).run();
