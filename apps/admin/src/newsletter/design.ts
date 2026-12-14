@@ -12,6 +12,16 @@ export interface BlockAudienceProp {
   audience?: SegmentDefinition | null;
 }
 
+/** Eine Karte im Baustein „Spalten“ (Bild, Text, optional Button). */
+export interface CardItem {
+  src: string;
+  alt: string;
+  html: string;
+  label: string;
+  href: string;
+  interest?: string;
+}
+
 export type Block = BlockAudienceProp & (
   | { id: string; type: "heading"; text: string; align: Align; size: "large" | "medium"; color: string | null }
   | { id: string; type: "text"; html: string; align: Align }
@@ -19,9 +29,17 @@ export type Block = BlockAudienceProp & (
   | { id: string; type: "button"; label: string; href: string; align: Align; color: string | null; interest?: string }
   | { id: string; type: "video"; url: string; thumb: string; title: string }
   | { id: string; type: "columns"; src: string; alt: string; href: string; html: string; imageSide: "left" | "right"; interest?: string }
+  | { id: string; type: "cards"; items: CardItem[] }
+  | { id: string; type: "quote"; text: string; name: string; info: string; src: string }
+  | { id: string; type: "infobox"; html: string; color: string | null }
+  | { id: string; type: "social"; align: Align }
+  | { id: string; type: "event"; title: string; date: string; time: string; place: string; label: string; href: string; interest?: string }
   | { id: string; type: "divider" }
   | { id: string; type: "spacer"; height: number }
 );
+
+export const MAX_CARDS = 3;
+export const newCard = (n: number): CardItem => ({ src: "", alt: "", html: `<p><strong>Titel ${n}</strong></p><p>Kurzer Text.</p>`, label: "Mehr erfahren", href: "" });
 
 /** Hat der Baustein eine wirksame Bedingung? */
 export const hasAudience = (b: Block): b is Block & { audience: SegmentDefinition } => !!b.audience && b.audience.rules.length > 0 && AUDIENCE_ID.test(b.id);
@@ -54,6 +72,11 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
   button: "Button",
   video: "Video",
   columns: "Bild + Text",
+  cards: "Spalten",
+  quote: "Kundenstimme",
+  infobox: "Info-Kasten",
+  social: "Social Media",
+  event: "Termin",
   divider: "Trennlinie",
   spacer: "Abstand",
 };
@@ -65,6 +88,11 @@ export const BLOCK_ICON: Record<BlockType, string> = {
   button: "▭",
   video: "▶",
   columns: "◧",
+  cards: "▥",
+  quote: "❝",
+  infobox: "ℹ",
+  social: "＃",
+  event: "📅",
   divider: "—",
   spacer: "↕",
 };
@@ -86,11 +114,55 @@ export function newBlock(type: BlockType): Block {
       return { id, type, url: "", thumb: "", title: "" };
     case "columns":
       return { id, type, src: "", alt: "", href: "", html: "<p><strong>Titel</strong></p><p>Kurzer Text zum Bild.</p>", imageSide: "left" };
+    case "cards":
+      return { id, type, items: [newCard(1), newCard(2)] };
+    case "quote":
+      return { id, type, text: "Von der Beratung bis zur Inbetriebnahme lief alles reibungslos – sehr zu empfehlen!", name: "Familie Mustermann", info: "PV-Anlage mit Speicher, 2026", src: "" };
+    case "infobox":
+      return { id, type, html: "<p><strong>Gut zu wissen:</strong> Hier steht ein wichtiger Hinweis.</p>", color: null };
+    case "social":
+      return { id, type, align: "center" };
+    case "event": {
+      const d = new Date(Date.now() + 14 * 86400000);
+      return { id, type, title: "Infoabend Photovoltaik", date: d.toISOString().slice(0, 10), time: "18:00 Uhr", place: "Bad Königshofen", label: "Jetzt anmelden", href: "" };
+    }
     case "divider":
       return { id, type };
     case "spacer":
       return { id, type, height: 24 };
   }
+}
+
+/** Mischt `color` mit `base` (share = Anteil von color, 0…1) – für zarte Hintergründe aus der Hausfarbe, passend zu hellen und dunklen Vorlagen. */
+export function tint(color: string, share: number, base = "#FFFFFF"): string {
+  const rgb = (c: string) => {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c);
+    return m ? [m[1], m[2], m[3]].map((x) => parseInt(x ?? "0", 16)) : null;
+  };
+  const a = rgb(color);
+  const b = rgb(base) ?? [255, 255, 255];
+  if (!a) return base;
+  return `#${a.map((v, i) => Math.round(b[i]! + (v - b[i]!) * share).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
+/** Schriftfarbe auf einem Hintergrund: Markentextfarbe, falls sie dort lesbar ist, sonst Weiß bzw. Dunkelgrau. */
+export function textOn(bg: string, textColor: string): string {
+  return isDark(bg) === isDark(textColor) ? (isDark(bg) ? "#FFFFFF" : "#404040") : textColor;
+}
+
+/** Termin: Datum (JJJJ-MM-TT) in Teile für das Kalenderblatt zerlegen. */
+export function eventDateParts(date: string): { weekday: string; day: string; month: string; year: string; long: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const d = new Date(`${date}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", ...o }).format(d);
+  return {
+    weekday: f({ weekday: "short" }).replace(".", ""),
+    day: String(d.getUTCDate()),
+    month: f({ month: "short" }).replace(".", "").toUpperCase(),
+    year: String(d.getUTCFullYear()),
+    long: f({ weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+  };
 }
 
 export function defaultDesign(): Design {
@@ -304,10 +376,10 @@ export function fontFaceCss(ctx: BrandContext): string {
 }
 
 /** Social-Links der Markenvorlage mit Symbol-Adresse (hell oder dunkel je nach Fußzeilen-Hintergrund). */
-export function socialLinks(ctx: BrandContext): { network: SocialNetwork; href: string; icon: string }[] {
+export function socialLinks(ctx: BrandContext, background = ctx.brand.footerBackground ?? "#F2F2F2"): { network: SocialNetwork; href: string; icon: string }[] {
   const base = publicBase(ctx);
   if (!base) return [];
-  const variant = isDark(ctx.brand.footerBackground ?? "#F2F2F2") ? "light" : "dark";
+  const variant = isDark(background) ? "light" : "dark";
   return SOCIAL_NETWORKS.flatMap((n) => {
     const href = safeUrl(ctx.brand.social?.[n] ?? "");
     return href ? [{ network: n, href, icon: `${base}/f/social/${n}-${variant}.png` }] : [];
@@ -363,6 +435,67 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
         const img = src ? `<mj-column width="45%" vertical-align="middle"><mj-image src="${esc(src)}" alt="${esc(blk.alt)}"${href ? ` href="${esc(href)}"` : ""} padding="8px ${PAD}px" /></mj-column>` : "";
         const txt = `<mj-column width="${src ? "55%" : "100%"}" vertical-align="middle"><mj-text padding="8px ${PAD}px">${styleHtml(blk.html, primary)}</mj-text></mj-column>`;
         return `<mj-section background-color="${contentBg}" padding="0"${blk.imageSide === "right" && src ? ' direction="rtl"' : ""}>${img}${txt}</mj-section>`;
+      }
+      case "cards": {
+        const items = blk.items.slice(0, MAX_CARDS);
+        if (!items.length) return "";
+        const width = `${(100 / items.length).toFixed(2)}%`;
+        const cols = items.map((it) => {
+          const src = safeImageUrl(it.src);
+          const href = safeUrl(it.href);
+          return (
+            `<mj-column width="${width}" vertical-align="top">` +
+            (src ? `<mj-image src="${esc(src)}" alt="${esc(it.alt)}"${href ? ` href="${esc(href)}"` : ""} padding="8px 8px 4px" />` : "") +
+            `<mj-text padding="8px 8px 0" font-size="15px">${styleHtml(it.html, primary)}</mj-text>` +
+            (href && it.label.trim()
+              ? `<mj-button href="${esc(href)}" align="left" background-color="${primary}" color="${hex(b.buttonTextColor, "#FFFFFF")}" border-radius="${b.buttonRadius}px" font-size="14px" font-weight="700" inner-padding="10px 18px" padding="4px 8px 12px">${esc(it.label)}</mj-button>`
+              : "") +
+            `</mj-column>`
+          );
+        });
+        return `<mj-section background-color="${contentBg}" padding="4px ${PAD - 8}px">${cols.join("")}</mj-section>`;
+      }
+      case "quote": {
+        if (!blk.text.trim()) return "";
+        const bg = tint(primary, 0.14, contentBg);
+        const fg = textOn(bg, textColor);
+        const src = safeImageUrl(blk.src);
+        const body =
+          `<mj-text padding="6px 16px 0" font-size="17px" font-style="italic" line-height="1.5" color="${fg}">„${esc(blk.text.trim())}“</mj-text>` +
+          `<mj-text padding="10px 16px 4px" font-size="14px" color="${fg}"><strong>${esc(blk.name)}</strong>${blk.info.trim() ? `<br><span style="opacity:.8">${esc(blk.info)}</span>` : ""}</mj-text>`;
+        const cols = src
+          ? `<mj-column width="26%" vertical-align="middle"><mj-image src="${esc(src)}" alt="${esc(blk.name)}" width="110px" border-radius="55px" padding="8px 8px" /></mj-column><mj-column width="74%" vertical-align="middle">${body}</mj-column>`
+          : `<mj-column>${body}</mj-column>`;
+        return `<mj-wrapper background-color="${contentBg}" padding="8px ${PAD}px"><mj-section background-color="${bg}" border-left="4px solid ${primary}" padding="14px 8px">${cols}</mj-section></mj-wrapper>`;
+      }
+      case "infobox": {
+        const bg = hex(blk.color, tint(primary, 0.16, contentBg));
+        const fg = textOn(bg, textColor);
+        const link = bg.toUpperCase() === primary.toUpperCase() ? fg : primary;
+        return `<mj-wrapper background-color="${contentBg}" padding="8px ${PAD}px"><mj-section background-color="${bg}" border-radius="8px" padding="10px 6px"><mj-column><mj-text color="${fg}" padding="6px 14px">${styleHtml(blk.html, link)}</mj-text></mj-column></mj-section></mj-wrapper>`;
+      }
+      case "social": {
+        const links = socialLinks(ctx, contentBg);
+        if (!links.length) return "";
+        return section(
+          `<mj-social mode="horizontal" align="${blk.align}" icon-size="32px" padding="10px ${PAD}px">${links.map((x) => `<mj-social-element src="${esc(x.icon)}" href="${esc(x.href)}" alt="${SOCIAL_LABEL[x.network]}" background-color="transparent" padding="4px 8px" />`).join("")}</mj-social>`,
+        );
+      }
+      case "event": {
+        const dp = eventDateParts(blk.date);
+        if (!dp || !blk.title.trim()) return "";
+        const href = safeUrl(blk.href);
+        const onPrimary = hex(b.buttonTextColor, "#FFFFFF");
+        const details = [blk.time.trim() ? `${dp.long}, ${blk.time.trim()}` : dp.long, blk.place.trim()].filter(Boolean).map(esc).join("<br>");
+        return (
+          `<mj-section background-color="${contentBg}" padding="10px ${PAD - 8}px">` +
+          `<mj-column width="28%" vertical-align="middle"><mj-text align="center" container-background-color="${primary}" color="${onPrimary}" padding="12px 8px" line-height="1.15"><div style="font-size:13px;font-weight:700">${esc(dp.weekday.toUpperCase())}</div><div style="font-size:38px;font-weight:700">${dp.day}</div><div style="font-size:14px;font-weight:700">${esc(dp.month)} ${dp.year}</div></mj-text></mj-column>` +
+          `<mj-column width="72%" vertical-align="middle"><mj-text ${headingAttrs("medium")} color="${headingColor}" padding="6px 16px 4px">${headingText(blk.title)}</mj-text><mj-text padding="2px 16px 6px" font-size="15px">${details}</mj-text>` +
+          (href && blk.label.trim()
+            ? `<mj-button href="${esc(href)}" align="left" background-color="${primary}" color="${onPrimary}" border-radius="${b.buttonRadius}px" font-size="15px" font-weight="700" inner-padding="11px 22px" padding="6px 16px">${esc(blk.label)}</mj-button>`
+            : "") +
+          `</mj-column></mj-section>`
+        );
       }
       case "divider":
         return section(`<mj-divider border-color="${primary}" border-width="2px" padding="14px ${PAD}px" />`);
@@ -440,6 +573,29 @@ export function toText(design: Design, ctx: BrandContext): string {
       case "columns":
         out.push(htmlToPlain(b.html));
         break;
+      case "cards":
+        for (const it of b.items.slice(0, MAX_CARDS)) {
+          out.push(htmlToPlain(it.html));
+          if (safeUrl(it.href) && it.label.trim()) out.push(`${it.label}: ${it.href.trim()}`);
+        }
+        break;
+      case "quote":
+        if (b.text.trim()) out.push(`„${b.text.trim()}“\n– ${[b.name, b.info].filter((x) => x.trim()).join(", ")}`);
+        break;
+      case "infobox":
+        out.push(htmlToPlain(b.html));
+        break;
+      case "social": {
+        const links = socialLinks(ctx);
+        if (links.length) out.push(links.map((x) => `${SOCIAL_LABEL[x.network]}: ${x.href}`).join("\n"));
+        break;
+      }
+      case "event": {
+        const dp = eventDateParts(b.date);
+        if (!dp || !b.title.trim()) break;
+        out.push([`TERMIN: ${b.title.trim()}`, b.time.trim() ? `${dp.long}, ${b.time.trim()}` : dp.long, b.place.trim(), safeUrl(b.href) && b.label.trim() ? `${b.label}: ${b.href.trim()}` : ""].filter(Boolean).join("\n"));
+        break;
+      }
       case "divider":
         out.push("----------");
         break;
@@ -461,6 +617,18 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
     if ((b.type === "image" || b.type === "columns") && !safeImageUrl(b.src)) w.push(`${BLOCK_LABEL[b.type]}: noch kein Bild ausgewählt (wird sonst weggelassen).`);
     if (b.type === "image" && safeImageUrl(b.src) && !b.alt.trim()) w.push("Bild: Bildbeschreibung fehlt (wird angezeigt, wenn Bilder blockiert sind).");
     if (b.type === "video" && (!safeImageUrl(b.thumb) || !safeUrl(b.url))) w.push("Video: noch kein Video-Link übernommen (wird sonst weggelassen).");
+    if (b.type === "cards")
+      b.items.slice(0, MAX_CARDS).forEach((it, i) => {
+        if (it.label.trim() && it.href.trim() && !safeUrl(it.href)) w.push(`Spalten, Karte ${i + 1}: Link ist ungültig.`);
+        if (safeImageUrl(it.src) && !it.alt.trim()) w.push(`Spalten, Karte ${i + 1}: Bildbeschreibung fehlt.`);
+      });
+    if (b.type === "quote" && !b.text.trim()) w.push("Kundenstimme: Text fehlt (wird sonst weggelassen).");
+    if (b.type === "event") {
+      if (!eventDateParts(b.date) || !b.title.trim()) w.push("Termin: Titel oder Datum fehlt (wird sonst weggelassen).");
+      else if (b.date < new Date().toISOString().slice(0, 10)) w.push(`Termin „${b.title}“: Das Datum liegt in der Vergangenheit.`);
+      if (b.href.trim() && !safeUrl(b.href)) w.push(`Termin „${b.title}“: Link ist ungültig.`);
+    }
+    if (b.type === "social" && !socialLinks(ctx).length) w.push("Social Media: In der Markenvorlage sind keine Social-Media-Links eingetragen (Baustein wird weggelassen).");
   }
   const conditional = design.blocks.filter(hasAudience).length;
   if (conditional > MAX_AUDIENCE_BLOCKS) w.push(`Höchstens ${MAX_AUDIENCE_BLOCKS} Bausteine mit „nur für bestimmte Empfänger“ – weitere werden allen gezeigt.`);

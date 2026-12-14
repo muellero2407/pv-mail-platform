@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { processSendJob } from "../src/campaigns/sending.js";
 import type { Env, SendJob } from "../src/env.js";
-import { extractLinks, isAutomaticClick, isAutomaticOpen, prepareTrackedHtml, withUtm } from "../src/tracking/links.js";
+import { extractLinks, interestsFromDesign, isAutomaticClick, isAutomaticOpen, prepareTrackedHtml, withUtm } from "../src/tracking/links.js";
 import { berlinOffsetHours } from "../src/tracking/insights.js";
 import { classifyUserAgent } from "../src/tracking/ua.js";
 import { RecordingMailProvider } from "./helpers.js";
@@ -263,5 +263,23 @@ describe("Öffnungs- und Klickmessung", () => {
     const app = createApp({ accessKeys: () => keys });
     const r = await app.request("/t/o/XYZ", {}, { ...env, WORKER_ROLE: "public" } as Env);
     expect(r.status).toBe(200); // Pixel immer, ungültige Kennung wird ignoriert
+  });
+});
+
+describe("Interessen aus dem Entwurf", () => {
+  it("liest Buttons, Termine und Karten im Baustein „Spalten“", () => {
+    const design = JSON.stringify({
+      version: 2,
+      blocks: [
+        { type: "button", href: "https://a.example/", interest: "Wallbox" },
+        { type: "event", href: "https://b.example/", interest: "Photovoltaik" },
+        { type: "cards", items: [{ href: "https://c.example/", interest: " Wärmepumpe " }, { href: "https://d.example/", interest: "" }] },
+      ],
+    });
+    expect(interestsFromDesign(design)).toEqual([
+      { href: "https://a.example/", interest: "Wallbox" },
+      { href: "https://b.example/", interest: "Photovoltaik" },
+      { href: "https://c.example/", interest: "Wärmepumpe" },
+    ]);
   });
 });

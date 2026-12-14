@@ -527,3 +527,21 @@ label.scoring-check { white-space: normal; }
 .pv-aud { margin-bottom: 14px; }
 .pv-aud h4 { margin: 0 0 8px; }
 .badge.danger { background: #fdecec; color: #8a1c1c; max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Neue Bausteine: Spalten, Kundenstimme, Info-Kasten, Termin */
+.nle-cards { display: flex; gap: 16px; padding: 8px 24px; align-items: flex-start; }
+.nle-card { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.nle-card .nle-button { align-self: flex-start; }
+.nle-quote { display: flex; gap: 16px; align-items: center; border-left: 4px solid; padding: 16px 18px; }
+.nle-quote img { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; flex: none; }
+.nle-quote-text { font-size: 17px; font-style: italic; line-height: 1.5; }
+.nle-quote-name { margin-top: 10px; font-size: 14px; }
+.nle-quote-name span { display: block; opacity: .75; }
+.nle-infobox { border-radius: 8px; padding: 14px 18px 4px; }
+.nle-event { display: flex; gap: 16px; align-items: center; padding: 10px 24px; }
+.nle-event-date { flex: 0 0 26%; text-align: center; padding: 12px 8px; line-height: 1.15; font-weight: 700; }
+.nle-event-date .wd { font-size: 13px; }
+.nle-event-date .day { font-size: 38px; }
+.nle-event-date .mon { font-size: 14px; }
+.nle-card-settings { border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+.nle-card-settings summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.nle-card-settings[open] summary { margin-bottom: 8px; }

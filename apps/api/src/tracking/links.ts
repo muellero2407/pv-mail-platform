@@ -83,12 +83,14 @@ export function sameUrl(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/** Interessen aus dem Editor-Entwurf: Buttons und verlinkte Bilder mit gesetztem „interest“. */
+/** Interessen aus dem Editor-Entwurf: Buttons, verlinkte Bilder, Termine und Karten (Baustein „Spalten“) mit gesetztem „interest“. */
 export function interestsFromDesign(designJson: string | null): { href: string; interest: string }[] {
   if (!designJson) return [];
   try {
-    const d = JSON.parse(designJson) as { blocks?: { href?: unknown; interest?: unknown }[] };
+    type Linkish = { href?: unknown; interest?: unknown; items?: unknown };
+    const d = JSON.parse(designJson) as { blocks?: Linkish[] };
     return (d.blocks ?? [])
+      .flatMap((b) => [b, ...(Array.isArray(b.items) ? (b.items as Linkish[]) : [])])
       .filter((b) => typeof b.href === "string" && typeof b.interest === "string" && b.interest.trim())
       .map((b) => ({ href: (b.href as string).trim(), interest: normalizeInterest(b.interest as string) }))
       .filter((x) => x.interest);

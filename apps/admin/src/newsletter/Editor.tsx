@@ -17,6 +17,12 @@ import {
   previewPersonalize,
   hasAudience,
   designAudiences,
+  eventDateParts,
+  textOn,
+  MAX_CARDS,
+  newCard,
+  tint,
+  type CardItem,
   safeImageUrl,
   safeUrl,
   toMjml,
@@ -54,7 +60,17 @@ export const errorText = (e: unknown) => (e instanceof ApiError ? ERRORS[e.messa
 
 const MIME_NEW = "application/x-pv-new-block";
 const MIME_MOVE = "application/x-pv-move-block";
-const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "divider", "spacer"];
+const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "cards", "infobox", "quote", "event", "social", "divider", "spacer"];
+
+/** Bild in einen Baustein eintragen (bei „Spalten“ in Karte `card`). */
+function withImage(b: Block, url: string, card?: number, alt = ""): Block {
+  if (b.type === "cards" && card !== undefined)
+    return { ...b, items: b.items.map((it, i) => (i === card ? { ...it, src: url, alt: it.alt || alt } : it)) };
+  if (b.type === "image" || b.type === "columns") return { ...b, src: url, alt: b.alt || alt };
+  if (b.type === "quote") return { ...b, src: url };
+  return b;
+}
+const busyKey = (bid: string, card?: number) => (card === undefined ? bid : `${bid}#${card}`);
 
 type Compiled = { html: string; errors: string[]; mjml: string };
 type Msg = { kind: "ok" | "error" | "warn"; text: string } | null;
@@ -200,23 +216,24 @@ export function NewsletterEditor({ id }: { id: string }) {
 
   /** Bild hochladen und in den Baustein eintragen. */
   const uploadInto = useCallback(
-    async (bid: string, file: File) => {
-      setBusyFor(bid, "Bild wird hochgeladen …");
+    async (bid: string, file: File, card?: number) => {
+      const key = busyKey(bid, card);
+      setBusyFor(key, "Bild wird hochgeladen …");
       try {
         const { url } = await uploadImage(file);
         const alt = file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").slice(0, 120);
-        setDesign((d) =>
-          d ? { ...d, blocks: d.blocks.map((b) => (b.id === bid && (b.type === "image" || b.type === "columns") ? ({ ...b, src: url, alt: b.alt || alt } as Block) : b)) } : d,
-        );
+        setDesign((d) => (d ? { ...d, blocks: d.blocks.map((b) => (b.id === bid ? withImage(b, url, card, alt) : b)) } : d));
         setDirty(true);
       } catch (e) {
         setMessage({ kind: "error", text: errorText(e) });
       } finally {
-        setBusyFor(bid, null);
+        setBusyFor(key, null);
       }
     },
     [],
   );
+  const libraryInto = (bid: string, card?: number) =>
+    setLibrary(() => (url: string) => update((d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === bid ? withImage(b, url, card) : b)) })));
 
   const insertAt = (index: number, blocks: Block[]) => {
     update((d) => {
@@ -370,7 +387,7 @@ export function NewsletterEditor({ id }: { id: string }) {
             </div>
           ))}
           <p className="hint" style={{ marginTop: 12 }}>
-            Tipp: Bilder kannst du auch direkt vom Computer in den Newsletter ziehen.
+            Tipp: Bilder können Sie auch direkt vom Computer in den Newsletter ziehen.
           </p>
         </aside>
 
@@ -455,9 +472,10 @@ export function NewsletterEditor({ id }: { id: string }) {
                     editable={editable}
                     active={selected === b.id}
                     busy={busy[b.id]}
+                    busyAll={busy}
                     onChange={(p, snap) => updateBlock(b.id, p, snap)}
-                    onUpload={(f) => void uploadInto(b.id, f)}
-                    onLibrary={() => setLibrary(() => (url: string) => updateBlock(b.id, { src: url } as Partial<Block>, true))}
+                    onUpload={(f, card) => void uploadInto(b.id, f, card)}
+                    onLibrary={(card) => libraryInto(b.id, card)}
                     onVideo={async (url) => {
                       setBusyFor(b.id, "Vorschaubild wird erstellt …");
                       try {
@@ -518,8 +536,8 @@ export function NewsletterEditor({ id }: { id: string }) {
                 ctx={ctx}
                 disabled={!editable}
                 onChange={(p, snap) => updateBlock(sel.id, p, snap)}
-                onUpload={(f) => void uploadInto(sel.id, f)}
-                onLibrary={() => setLibrary(() => (url: string) => updateBlock(sel.id, { src: url } as Partial<Block>, true))}
+                onUpload={(f, card) => void uploadInto(sel.id, f, card)}
+                onLibrary={(card) => libraryInto(sel.id, card)}
               />
               <AudienceEditor
                 campaignId={id}
@@ -718,6 +736,7 @@ function BlockView({
   editable,
   active,
   busy,
+  busyAll,
   onChange,
   onUpload,
   onLibrary,
@@ -728,9 +747,10 @@ function BlockView({
   editable: boolean;
   active: boolean;
   busy?: string;
+  busyAll: Record<string, string>;
   onChange: (p: Partial<Block>, snapshot?: boolean) => void;
-  onUpload: (f: File) => void;
-  onLibrary: () => void;
+  onUpload: (f: File, card?: number) => void;
+  onLibrary: (card?: number) => void;
   onVideo: (url: string) => Promise<void>;
 }) {
   const brand = ctx.brand;
@@ -766,7 +786,7 @@ function BlockView({
           {b.src && !busy ? (
             <img src={b.src} alt={b.alt} style={{ width: `${b.width}%`, display: "inline-block" }} />
           ) : (
-            <ImageDrop busy={busy} editable={editable} onUpload={onUpload} onLibrary={onLibrary} />
+            <ImageDrop busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} />
           )}
         </div>
       );
@@ -796,13 +816,103 @@ function BlockView({
       );
     case "columns": {
       const image = b.src && !busy ? <img src={b.src} alt={b.alt} style={{ width: "100%", display: "block" }} /> : (
-        <ImageDrop compact busy={busy} editable={editable} onUpload={onUpload} onLibrary={onLibrary} />
+        <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} />
       );
       return (
         <div className="nle-columns" style={{ flexDirection: b.imageSide === "right" ? "row-reverse" : "row", ["--pv-link" as string]: brand.primaryColor }}>
           <div style={{ flex: "0 0 45%" }}>{image}</div>
           <div style={{ flex: 1 }}>
             <RichText value={b.html} onChange={(html) => onChange({ html })} disabled={!editable} active={active} />
+          </div>
+        </div>
+      );
+    }
+    case "cards":
+      return <CardsView block={b} ctx={ctx} editable={editable} active={active} busyAll={busyAll} onChange={onChange} onUpload={onUpload} onLibrary={onLibrary} />;
+    case "quote":
+      return (
+        <div style={{ padding: "8px 24px" }}>
+          <div className="nle-quote" style={{ background: tint(brand.primaryColor, 0.14, brand.contentBackground), color: textOn(tint(brand.primaryColor, 0.14, brand.contentBackground), brand.textColor), borderLeftColor: brand.primaryColor }}>
+            {b.src && <img src={b.src} alt={b.name} />}
+            <div>
+              <div className="nle-quote-text">„{b.text || "Text der Kundenstimme rechts eintragen"}“</div>
+              <div className="nle-quote-name">
+                <strong>{b.name}</strong>
+                {b.info && <span>{b.info}</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    case "infobox": {
+      const bg = b.color ?? tint(brand.primaryColor, 0.16, brand.contentBackground);
+      const fg = textOn(bg, brand.textColor);
+      return (
+        <div style={{ padding: "8px 24px" }}>
+          <div className="nle-infobox" style={{ background: bg, color: fg, ["--pv-link" as string]: bg.toUpperCase() === brand.primaryColor.toUpperCase() ? fg : brand.primaryColor }}>
+            <RichText value={b.html} onChange={(html) => onChange({ html })} disabled={!editable} active={active} />
+          </div>
+        </div>
+      );
+    }
+    case "social": {
+      const links = socialLinks(ctx, brand.contentBackground);
+      return (
+        <div style={{ padding: "10px 24px", textAlign: b.align }}>
+          {links.length ? (
+            links.map((x) => <img key={x.network} src={x.icon} alt={x.network} style={{ width: 32, height: 32, margin: "0 8px" }} />)
+          ) : (
+            <div className="nle-warn">Keine Social-Media-Links in der Markenvorlage – rechts mehr dazu.</div>
+          )}
+        </div>
+      );
+    }
+    case "event": {
+      const dp = eventDateParts(b.date);
+      return (
+        <div className="nle-event">
+          <div className="nle-event-date" style={{ background: brand.primaryColor, color: brand.buttonTextColor }}>
+            {dp ? (
+              <>
+                <div className="wd">{dp.weekday.toUpperCase()}</div>
+                <div className="day">{dp.day}</div>
+                <div className="mon">
+                  {dp.month} {dp.year}
+                </div>
+              </>
+            ) : (
+              <div className="mon">Datum?</div>
+            )}
+          </div>
+          <div style={{ flex: 1 }}>
+            <div
+              style={{
+                fontFamily: fontStack(brand.headingFont),
+                fontSize: 21,
+                fontWeight: 700,
+                lineHeight: 1.2,
+                color: brand.headingColor,
+                textTransform: brand.headingUppercase ? "uppercase" : "none",
+              }}
+            >
+              {b.title || "Titel des Termins"}
+            </div>
+            <div style={{ fontSize: 15, margin: "4px 0 8px" }}>
+              {dp ? dp.long : ""}
+              {b.time && `, ${b.time}`}
+              {b.place && (
+                <>
+                  <br />
+                  {b.place}
+                </>
+              )}
+            </div>
+            {b.label && (
+              <span className="nle-button" style={{ background: brand.primaryColor, color: brand.buttonTextColor, borderRadius: brand.buttonRadius, fontSize: 15, padding: "11px 22px" }}>
+                {b.label}
+              </span>
+            )}
+            {b.label && !safeUrl(b.href) && <div className="nle-warn">Link fehlt – rechts eintragen (sonst ohne Button)</div>}
           </div>
         </div>
       );
@@ -816,6 +926,56 @@ function BlockView({
     case "spacer":
       return <div className="nle-spacer" style={{ height: b.height }} />;
   }
+}
+
+/** Baustein „Spalten“: 2–3 Karten nebeneinander (auf dem Handy untereinander). */
+function CardsView({
+  block: b,
+  ctx,
+  editable,
+  active,
+  busyAll,
+  onChange,
+  onUpload,
+  onLibrary,
+}: {
+  block: Extract<Block, { type: "cards" }>;
+  ctx: BrandContext;
+  editable: boolean;
+  active: boolean;
+  busyAll: Record<string, string>;
+  onChange: (p: Partial<Block>, snapshot?: boolean) => void;
+  onUpload: (f: File, card?: number) => void;
+  onLibrary: (card?: number) => void;
+}) {
+  const [focus, setFocus] = useState(0);
+  const brand = ctx.brand;
+  const setItem = (i: number, patch: Partial<CardItem>) => onChange({ items: b.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) } as Partial<Block>);
+  return (
+    <div className="nle-cards" style={{ ["--pv-link" as string]: brand.primaryColor }}>
+      {b.items.slice(0, MAX_CARDS).map((it, i) => {
+        const busy = busyAll[busyKey(b.id, i)];
+        return (
+          <div key={i} className="nle-card" onFocusCapture={() => setFocus(i)} onClick={() => setFocus(i)}>
+            {it.src && !busy ? (
+              <img src={it.src} alt={it.alt} style={{ width: "100%", display: "block" }} />
+            ) : busy || active ? (
+              <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f, i)} onLibrary={() => onLibrary(i)} />
+            ) : null}
+            <div style={{ fontSize: 15 }}>
+              <RichText value={it.html} onChange={(html) => setItem(i, { html })} disabled={!editable} active={active && focus === i} />
+            </div>
+            {it.label.trim() && (
+              <span className="nle-button" style={{ background: brand.primaryColor, color: brand.buttonTextColor, borderRadius: brand.buttonRadius, fontSize: 14, padding: "10px 18px" }}>
+                {it.label}
+              </span>
+            )}
+            {it.label.trim() && !safeUrl(it.href) && <div className="nle-warn">Link fehlt (sonst ohne Button)</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function VideoInput({ disabled, onSubmit }: { disabled: boolean; onSubmit: (url: string) => Promise<void> }) {
@@ -912,30 +1072,39 @@ function BlockSettings({
   ctx: BrandContext;
   disabled: boolean;
   onChange: (p: Partial<Block>, snapshot?: boolean) => void;
-  onUpload: (f: File) => void;
-  onLibrary: () => void;
+  onUpload: (f: File, card?: number) => void;
+  onLibrary: (card?: number) => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
-  const imageButtons = (
+  const target = useRef<number | undefined>(undefined);
+  const fileInput = (
+    <input
+      ref={file}
+      type="file"
+      hidden
+      accept="image/jpeg,image/png,image/gif,image/webp"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (f) onUpload(f, target.current);
+        e.target.value = "";
+      }}
+    />
+  );
+  const imageButtonsFor = (card?: number, label = "Bild hochladen") => (
     <div className="row wrap">
-      <button type="button" className="small-button" onClick={() => file.current?.click()} disabled={disabled}>
-        Bild hochladen
+      <button type="button" className="small-button" onClick={() => ((target.current = card), file.current?.click())} disabled={disabled}>
+        {label}
       </button>
-      <button type="button" className="secondary small-button" onClick={onLibrary} disabled={disabled}>
+      <button type="button" className="secondary small-button" onClick={() => onLibrary(card)} disabled={disabled}>
         Mediathek
       </button>
-      <input
-        ref={file}
-        type="file"
-        hidden
-        accept="image/jpeg,image/png,image/gif,image/webp"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onUpload(f);
-          e.target.value = "";
-        }}
-      />
     </div>
+  );
+  const imageButtons = (
+    <>
+      {imageButtonsFor()}
+      {fileInput}
+    </>
   );
   switch (b.type) {
     case "heading":
@@ -1043,6 +1212,125 @@ function BlockSettings({
           </Field>
           <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
           <p className="hint">Auf dem Handy stehen Bild und Text untereinander.</p>
+        </>
+      );
+    case "cards": {
+      const setItem = (i: number, patch: Partial<CardItem>, snap = false) => onChange({ items: b.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) } as Partial<Block>, snap);
+      const setCount = (n: number) =>
+        onChange({ items: n > b.items.length ? [...b.items, ...Array.from({ length: n - b.items.length }, (_, k) => newCard(b.items.length + k + 1))] : b.items.slice(0, n) } as Partial<Block>, true);
+      return (
+        <>
+          {fileInput}
+          <Field label="Anzahl Spalten">
+            <div className="seg">
+              {[2, 3].map((n) => (
+                <button key={n} type="button" className={b.items.length === n ? "on" : ""} onClick={() => setCount(n)} disabled={disabled}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <p className="hint">Text direkt im Newsletter bearbeiten. Auf dem Handy stehen die Spalten untereinander.</p>
+          {b.items.slice(0, MAX_CARDS).map((it, i) => (
+            <details key={i} className="nle-card-settings" open={i === 0}>
+              <summary>Spalte {i + 1}</summary>
+              {imageButtonsFor(i, it.src ? "Bild ersetzen" : "Bild hochladen")}
+              {it.src && (
+                <>
+                  <Field label="Bildbeschreibung">
+                    <input value={it.alt} onChange={(e) => setItem(i, { alt: e.target.value })} disabled={disabled} maxLength={200} />
+                  </Field>
+                  <button type="button" className="secondary small-button" onClick={() => setItem(i, { src: "", alt: "" }, true)} disabled={disabled}>
+                    Bild entfernen
+                  </button>
+                </>
+              )}
+              <Field label="Button-Beschriftung" hint="Leer lassen = ohne Button.">
+                <input value={it.label} onChange={(e) => setItem(i, { label: e.target.value })} disabled={disabled} maxLength={60} />
+              </Field>
+              {it.label.trim() && (
+                <>
+                  <Field label="Link (Button und Bild)">
+                    <LinkInput value={it.href} onChange={(href) => setItem(i, { href })} disabled={disabled} />
+                  </Field>
+                  <InterestField value={it.interest} href={it.href} onChange={(interest) => setItem(i, { interest })} disabled={disabled} interestChoices={interests} />
+                </>
+              )}
+            </details>
+          ))}
+        </>
+      );
+    }
+    case "quote":
+      return (
+        <>
+          <Field label="Zitat">
+            <textarea rows={4} value={b.text} onChange={(e) => onChange({ text: e.target.value })} disabled={disabled} maxLength={600} />
+          </Field>
+          <Field label="Name">
+            <input value={b.name} onChange={(e) => onChange({ name: e.target.value })} disabled={disabled} maxLength={80} />
+          </Field>
+          <Field label="Zusatz (optional)" hint="z. B. Ort oder „PV-Anlage mit Speicher, 2026“.">
+            <input value={b.info} onChange={(e) => onChange({ info: e.target.value })} disabled={disabled} maxLength={100} />
+          </Field>
+          <Field label="Foto (optional)" hint="Wird rund angezeigt. Nur mit Einverständnis der Person verwenden.">
+            {imageButtonsFor(undefined, b.src ? "Foto ersetzen" : "Foto hochladen")}
+            {b.src && (
+              <button type="button" className="secondary small-button" style={{ marginTop: 6 }} onClick={() => onChange({ src: "" }, true)} disabled={disabled}>
+                Foto entfernen
+              </button>
+            )}
+          </Field>
+          {fileInput}
+        </>
+      );
+    case "infobox":
+      return (
+        <>
+          <p className="hint">Text direkt im Newsletter bearbeiten – für Hinweise, Fristen oder Angebote.</p>
+          <Field label="Hintergrund">
+            <ColorChoice value={b.color} onChange={(color) => onChange({ color }, true)} ctx={ctx} disabled={disabled} defaultLabel="Hell" />
+          </Field>
+          <PlaceholderHint />
+        </>
+      );
+    case "social":
+      return (
+        <>
+          <Field label="Ausrichtung">
+            <AlignButtons value={b.align} onChange={(align) => onChange({ align }, true)} disabled={disabled} />
+          </Field>
+          <p className="hint">
+            Die Symbole und Links kommen aus der Markenvorlage. <a href="#/einstellungen/marke">Social-Media-Links ändern</a>
+          </p>
+        </>
+      );
+    case "event":
+      return (
+        <>
+          <Field label="Titel">
+            <input value={b.title} onChange={(e) => onChange({ title: e.target.value })} disabled={disabled} maxLength={100} />
+          </Field>
+          <Field label="Datum">
+            <input type="date" value={b.date} onChange={(e) => onChange({ date: e.target.value })} disabled={disabled} />
+          </Field>
+          <Field label="Uhrzeit (optional)" hint="z. B. „18:00 Uhr“ oder „18–20 Uhr“.">
+            <input value={b.time} onChange={(e) => onChange({ time: e.target.value })} disabled={disabled} maxLength={40} />
+          </Field>
+          <Field label="Ort (optional)">
+            <input value={b.place} onChange={(e) => onChange({ place: e.target.value })} disabled={disabled} maxLength={120} />
+          </Field>
+          <Field label="Button-Beschriftung" hint="Leer lassen = ohne Button.">
+            <input value={b.label} onChange={(e) => onChange({ label: e.target.value })} disabled={disabled} maxLength={60} />
+          </Field>
+          {b.label.trim() && (
+            <>
+              <Field label="Link (z. B. Anmeldeseite)">
+                <LinkInput value={b.href} onChange={(href) => onChange({ href })} disabled={disabled} />
+              </Field>
+              <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
+            </>
+          )}
         </>
       );
     case "divider":
