@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { ApiError, request } from "./api";
 import { PLATFORM_LABEL, type AdPlatform } from "./AdsPage";
 
 type Stage = "lead" | "project" | "order";
@@ -42,7 +42,7 @@ const api = {
   retry: (id: string) => request<{ ok: true }>(`/api/admin/ads/conversions/${id}/retry`, { method: "POST", body: "{}" }),
 };
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errText = (e: unknown) => (e instanceof ApiError && e.detail ? `${e.message}: ${e.detail}` : e instanceof Error ? e.message : String(e));
 const ID_LABEL: Record<string, string> = { gclid: "Google-Klick", gbraid: "Google-Klick (iOS)", wbraid: "Google-Klick (iOS)", fbclid: "Meta-Klick", meta_lead_id: "Meta-Lead-Formular" };
 const STATUS: Record<Item["status"], [string, string]> = { pending: ["neutral", "wartet"], sent: ["ok", "gemeldet"], failed: ["error", "fehlgeschlagen"], skipped: ["warn", "übersprungen"] };
 

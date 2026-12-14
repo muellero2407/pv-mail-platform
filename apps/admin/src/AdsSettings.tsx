@@ -1,5 +1,6 @@
 import { ConversionSettings } from "./AdsConversions";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ApiError } from "./api";
 import { adsApi, PLATFORM_LABEL, type AdAccount, type AdPlatform } from "./AdsPage";
 
 const ERR: Record<string, string> = {
@@ -7,6 +8,7 @@ const ERR: Record<string, string> = {
   invalid_login_customer_id: "Verwaltungskonto-ID ungültig (10 Ziffern).",
   not_configured: "Der Zugangsschlüssel fehlt noch im Worker (siehe Anleitung).",
   exists: "Dieses Konto ist bereits verbunden.",
+  connection_failed: "Verbindung fehlgeschlagen",
 };
 
 export function AdsSettings() {
@@ -26,7 +28,8 @@ export function AdsSettings() {
 
   const errText = (e: unknown) => {
     const m = e instanceof Error ? e.message : String(e);
-    return ERR[m] ?? m;
+    const detail = e instanceof ApiError ? e.detail : undefined;
+    return detail ? `${ERR[m] ?? "Fehler"}: ${detail}` : (ERR[m] ?? m);
   };
 
   async function sync(a: AdAccount) {

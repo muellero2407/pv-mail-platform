@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { ApiError, request } from "./api";
 import { PLATFORM_LABEL, type AdPlatform } from "./AdsPage";
 
 interface LiveCampaign {
@@ -40,7 +40,7 @@ export const controlApi = {
 };
 
 const ACTION_LABEL = { pause: "Pausieren", enable: "Aktivieren", budget: "Tagesbudget ändern" } as const;
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errText = (e: unknown) => (e instanceof ApiError && e.detail ? `${e.message}: ${e.detail}` : e instanceof Error ? e.message : String(e));
 
 /** Fenster „Kampagne steuern“: live lesen → Änderung prüfen lassen → ausdrücklich bestätigen → ausführen. */
 export function CampaignControl({ platform, campaignId, name, onClose, onChanged }: { platform: AdPlatform; campaignId: string; name: string; onClose: () => void; onChanged: () => void }) {

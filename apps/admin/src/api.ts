@@ -33,7 +33,12 @@ export interface SuppressionList {
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** Erklärender Text des Servers (Feld `message`), z. B. Fehlermeldung von Google/Meta. */
+    readonly detail?: string,
+  ) {
     super(message);
   }
 }
@@ -44,9 +49,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string; message?: unknown };
   if (!res.ok && !(body as { status?: string }).status) {
-    throw new ApiError(res.status, body.error ?? res.statusText);
+    throw new ApiError(res.status, body.error ?? res.statusText, typeof body.message === "string" ? body.message : undefined);
   }
   return body;
 }
