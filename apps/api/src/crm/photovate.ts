@@ -14,7 +14,7 @@ import {
  * Photovate 2 über die „PV2 Supabase API“ (PostgREST), nur LESEND (Schreiben: crm/photovate-write.ts + crm/writes.ts).
  * Felder live geprüft am 2026-12-09 (die veröffentlichte Spezifikation ist unvollständig,
  * z. B. fehlt dort `newsletter`). Bewusst NICHT abgefragt: IBAN, Steuernummern,
- * Geo-Koordinaten, Bemerkungen. Geburtsdatum auf Wunsch des Nutzers (2026-12-09).
+ * Geo-Koordinaten, Bemerkungen. Geburtsdatum auf Wunsch des Nutzers (2026-12-09); Anrede/Titel für Platzhalter (2026-12-14).
  */
 
 export const CONTACT_COLUMNS = [
@@ -34,6 +34,8 @@ export const CONTACT_COLUMNS = [
   "archive",
   "newsletter",
   "date_of_birth",
+  "salutation",
+  "title",
   "updated_at",
 ] as const;
 
@@ -221,6 +223,8 @@ export function mapContact(r: Row): CrmContact {
     tags: typeof r.tags === "string" ? r.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
     contactType: text(r.type),
     birthDate: toBerlinDate(r.date_of_birth),
+    salutation: text(r.salutation),
+    title: text(r.title),
     archived: r.archive === true,
     newsletterFlag: r.newsletter === true,
     updatedAt: toUtcIso(r.updated_at),

@@ -39,9 +39,17 @@ const TEXT = `Hallo {{vorname|liebe Leserin, lieber Leser}},\n\nAbmelden: {{unsu
 
 describe("Personalisierung", () => {
   it("ersetzt Platzhalter, maskiert HTML und nutzt Ersatztexte", () => {
-    expect(personalize("Hallo {{vorname}} {{ NACHNAME }}", { firstName: "Erika", lastName: "<Muster>" }, "html")).toBe("Hallo Erika &lt;Muster&gt;");
-    expect(personalize("Hallo {{vorname|Kundin}}!", { firstName: "  " }, "text")).toBe("Hallo Kundin!");
+    expect(personalize("Hallo {{vorname}} {{ NACHNAME }}", { first_name: "Erika", last_name: "<Muster>" }, "html")).toBe("Hallo Erika &lt;Muster&gt;");
+    expect(personalize("Hallo {{vorname|Kundin}}!", { first_name: "  " }, "text")).toBe("Hallo Kundin!");
     expect(personalize("{{email}} {{unsubscribe_url}} {{andere}}", { email: "a@b.de" }, "text")).toBe("a@b.de {{unsubscribe_url}} {{andere}}");
+    const c = { first_name: "Max", last_name: "Muster", salutation: "male", title: "dr", street: "Weg 2", postal_code: "97631", city: "Bad Königshofen",
+      plant_kwp: 9.84, plant_storage_kwh: 10, plant_commissioned: "2012-06-15", grid_operator: "Netz & Co", drive_min: 17.6 };
+    expect(personalize("{{briefanrede|Hallo}}, {{briefanrede_du}}", c, "text")).toBe("Sehr geehrter Herr Dr. Muster, Lieber Max");
+    expect(personalize("{{briefanrede|Sehr geehrte Damen und Herren}}", { last_name: "X" }, "text")).toBe("Sehr geehrte Damen und Herren");
+    expect(personalize("{{anschrift}} · {{anlage_kwp}} · {{speicher_kwh}} · {{inbetriebnahme}} · {{eeg_ende}}", c, "text"))
+      .toBe("Weg 2, 97631 Bad Königshofen · 9,84 kWp · 10 kWh · 15.06.2012 · 31.12.2032");
+    expect(personalize("{{netzbetreiber}} {{fahrzeit_min}}", c, "html")).toBe("Netz &amp; Co 18 Minuten");
+    expect(personalize("{{speicher_kwh|ohne Speicher}}", { plant_kwp: 5 }, "text")).toBe("ohne Speicher");
   });
 });
 

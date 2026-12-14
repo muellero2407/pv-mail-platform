@@ -28,6 +28,7 @@ import {
 } from "./design";
 import { createVideoThumbnail, uploadImage, UPLOAD_ERRORS } from "./images";
 import { PlainEditable, RichText } from "./RichText";
+import { insertIntoInput, PlaceholderMenu } from "./PlaceholderMenu";
 import { SendDialog, SendStatus } from "./Sending";
 import { CampaignStatsPanel } from "./Stats";
 
@@ -1025,7 +1026,8 @@ function InterestField({
 function PlaceholderHint() {
   return (
     <p className="hint">
-      Persönliche Anrede: <code>{"{{vorname}}"}</code>, <code>{"{{nachname}}"}</code>. Mit Ersatz, falls der Name fehlt: <code>{"{{vorname|liebe Leserin, lieber Leser}}"}</code>
+      Persönliche Angaben (Briefanrede, Name, Anschrift, Anlagengröße …) über „{"{ }"} Platzhalter“ einfügen, z. B. <code>{"{{briefanrede|Sehr geehrte Damen und Herren}}"}</code>.
+      Fehlt die Angabe, erscheint der Text nach dem Strich. <a href="#/einstellungen/platzhalter" target="_blank" rel="noreferrer">Alle Platzhalter</a>
     </p>
   );
 }
@@ -1061,6 +1063,7 @@ function NewsletterSettings({
   brandPicker?: ReactNode;
   projectPicker?: ReactNode;
 }) {
+  const subjectRef = useRef<HTMLInputElement>(null);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
 
@@ -1091,7 +1094,8 @@ function NewsletterSettings({
       {projectPicker}
       {brandPicker}
       <Field label="Betreff">
-        <input value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
+        <input ref={subjectRef} value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} maxLength={300} placeholder="z. B. {{vorname|Hallo}}, Neues zur Förderung 2027" />
+        {editable && <PlaceholderMenu className="linklike" label="Platzhalter einfügen" onInsert={(t) => insertIntoInput(subjectRef, subject, t, setSubject)} />}
       </Field>
       <Field label="Vorschautext" hint="Erscheint im Posteingang neben dem Betreff.">
         <input value={design.preheader} onChange={(e) => update((d) => ({ ...d, preheader: e.target.value }), false)} disabled={!editable} maxLength={200} />

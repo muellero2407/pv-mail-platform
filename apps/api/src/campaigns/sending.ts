@@ -12,7 +12,7 @@
  */
 import type { Env, SendJob } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
-import { personalize } from "../lib/personalize.js";
+import { PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
 import { createMailProvider } from "../mail/factory.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
@@ -214,12 +214,12 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
   const preparedHtml = tracked ? prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)) : c.html;
   const rows = await db
     .prepare(
-      `SELECT m.id, m.contact_id, m.address, c.first_name, c.last_name, c.email
-       FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id
+      `SELECT m.id, m.contact_id, m.address, c.email, ${PERSONAL_COLUMNS}
+       FROM messages m LEFT JOIN contacts c ON c.id = m.contact_id ${PERSONAL_JOIN}
        WHERE m.id IN (${ids.map(() => "?").join(",")}) AND m.campaign_id = ? AND m.status = 'queued'`,
     )
     .bind(...ids, job.campaignId)
-    .all<{ id: string; contact_id: string | null; address: string; first_name: string | null; last_name: string | null; email: string | null }>();
+    .all<PersonalData & { id: string; contact_id: string | null; address: string; email: string | null }>();
 
   for (const m of rows.results) {
     const iso = now().toISOString();
@@ -230,7 +230,7 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
       .run();
     if (!claim.meta.changes) continue; // gerade von einem anderen Durchlauf in Arbeit oder schon erledigt
 
-    const person = { firstName: m.first_name, lastName: m.last_name, email: m.email ?? m.address };
+    const person: PersonalData = { ...m, email: m.email ?? m.address };
     let outcome;
     try {
       const html = tracked ? forMessage(preparedHtml, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;

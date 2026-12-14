@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { isValidEmail, normalizeEmail } from "@pv/shared";
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
-import { personalize } from "../lib/personalize.js";
+import { loadPersonalData, personalize } from "../lib/personalize.js";
 import { countRecipients, SegmentTooComplexError } from "../segments/query.js";
 import { parseDefinition } from "./segments.js";
 import {
@@ -339,7 +339,7 @@ export function campaignRoutes(deps: AppDeps) {
         .prepare(`SELECT id, first_name, last_name FROM contacts WHERE email = ? ORDER BY (photovate_id IS NOT NULL) DESC LIMIT 1`)
         .bind(address)
         .first<{ id: string; first_name: string | null; last_name: string | null }>();
-      const data = { firstName: contact?.first_name, lastName: contact?.last_name, email: address };
+      const data = await loadPersonalData(db, contact?.id, address);
       const outcome = await service.sendEmail({
         to: address,
         kind: "test",

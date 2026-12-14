@@ -19,6 +19,8 @@ const contactRow = {
   archive: null,
   newsletter: true,
   date_of_birth: "1971-05-02T23:00:00+00:00",
+  salutation: "female",
+  title: "",
   updated_at: "2026-11-11T07:55:31",
 };
 
@@ -104,6 +106,8 @@ describe("Photovate-Adapter", () => {
       tags: ["Kunde", "Ansprechpartner"],
       contactType: "customer",
       birthDate: "1971-05-03",
+      salutation: "female",
+      title: null,
       archived: false,
       newsletterFlag: true,
       updatedAt: "2026-11-11T07:55:31.000Z",

@@ -27,7 +27,7 @@ import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campai
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
-import { personalize } from "../lib/personalize.js";
+import { loadPersonalData, personalize } from "../lib/personalize.js";
 import { createMailProvider } from "../mail/factory.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
@@ -463,7 +463,7 @@ async function crmStep(
   const settings = await loadCrmWriteSettings(env.DB);
   if (step.type === "crm_note" ? !settings.notes.enabled : !settings.tasks.enabled)
     return { kind: "next", note: `Photovate-${label}n sind ausgeschaltet (Einstellungen → Photovate) – übersprungen` };
-  const person = { firstName: c.first_name, lastName: c.last_name, email: c.email };
+  const person = await loadPersonalData(env.DB, c.id, c.email);
   const details = step.details ? (await contextDetails(env, c, context)).map(([k, v]) => `${k}: ${v}`).join("\n") : "";
   const footer = `– Automation „${a.name}“ (Marketing Cockpit)`;
   let payload: Record<string, unknown>;
@@ -511,7 +511,7 @@ async function notify(env: Env, step: Extract<AutomationStep, { type: "notify" }
   const to = parseRecipientList(step.to);
   const recipients = to.length ? to : notifyRecipients(env);
   if (!recipients.length) return { kind: "fail", note: "Kein Empfänger für die Benachrichtigung" };
-  const person = { firstName: c.first_name, lastName: c.last_name, email: c.email };
+  const person = await loadPersonalData(env.DB, c.id, c.email);
   const filled = await contextDetails(env, c, context);
 
   const subject = personalize(step.subject, person, "text").slice(0, 200);
@@ -619,7 +619,7 @@ async function sendStepEmail(
     await registerLinks(db, c, iso);
     html = forMessage(prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)), await trackingToken(env.UNSUBSCRIBE_SECRET!, messageId));
   }
-  const person = { firstName: contact.first_name, lastName: contact.last_name, email: contact.email };
+  const person = await loadPersonalData(db, contact.id, contact.email);
   const r = await new SendService(env, provider).sendEmail({
     to: contact.email,
     subject: personalize(c.subject, person, "text"),

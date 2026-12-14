@@ -1,25 +1,28 @@
 /**
- * Personalisierung von Newsletter-Inhalten.
- * Platzhalter: {{vorname}}, {{nachname}}, {{email}} – optional mit Ersatztext: {{vorname|liebe Kundin, lieber Kunde}}.
- * {{unsubscribe_url}} bleibt unberührt (setzt der SendService je Nachricht).
- * Im HTML werden die Kontaktdaten maskiert; der Ersatztext stammt aus dem Editor und ist dort bereits maskiert.
+ * Personalisierung: Platzhalter-Katalog und Ersetzung liegen in packages/shared/src/placeholders.ts
+ * (gemeinsam mit Editor-Vorschau und Hilfe-Seite). Hier: Kontaktdaten dafür aus D1 laden.
  */
-export interface PersonalData {
-  firstName?: string | null;
-  lastName?: string | null;
-  email?: string | null;
-}
+import { personalize, type PersonalData } from "@pv/shared";
 
-const TOKEN = /\{\{\s*(vorname|nachname|email)\s*(?:\|([^{}]{0,200}))?\}\}/gi;
+export { personalize, type PersonalData };
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+/**
+ * Spalten für die Platzhalter. Erwartet Alias `c` für contacts; `g` ist der Netzbetreiber
+ * (LEFT JOIN grid_operators g ON g.mastr_id = c.grid_operator_id, siehe PERSONAL_JOIN).
+ */
+export const PERSONAL_COLUMNS = `c.first_name, c.last_name, c.company, c.phone, c.street, c.postal_code, c.city,
+  json_extract(c.attributes, '$.crm.salutation') AS salutation, json_extract(c.attributes, '$.crm.title') AS title,
+  c.plant_kwp, c.plant_storage_kwh, c.plant_commissioned, c.geo_district, c.distance_km, c.drive_min, g.name AS grid_operator`;
 
-export function personalize(template: string, data: PersonalData, mode: "html" | "text"): string {
-  return template.replace(TOKEN, (_all, name: string, fallback: string | undefined) => {
-    const key = name.toLowerCase();
-    const raw = (key === "vorname" ? data.firstName : key === "nachname" ? data.lastName : data.email)?.trim() ?? "";
-    if (raw) return mode === "html" ? escapeHtml(raw) : raw;
-    return (fallback ?? "").trim();
-  });
+export const PERSONAL_JOIN = `LEFT JOIN grid_operators g ON g.mastr_id = c.grid_operator_id`;
+
+/** Kontaktdaten für die Platzhalter; `email` überschreibt die Kontaktadresse (z. B. Empfänger der Nachricht). */
+export async function loadPersonalData(db: D1Database, contactId: string | null | undefined, email?: string | null): Promise<PersonalData> {
+  const row = contactId
+    ? await db
+        .prepare(`SELECT c.email, ${PERSONAL_COLUMNS} FROM contacts c ${PERSONAL_JOIN} WHERE c.id = ?`)
+        .bind(contactId)
+        .first<PersonalData>()
+    : null;
+  return { ...(row ?? {}), email: email ?? row?.email ?? null };
 }

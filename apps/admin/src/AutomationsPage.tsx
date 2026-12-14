@@ -901,7 +901,7 @@ function StepBody({
             Nachricht
             <textarea value={s.message} onChange={(e) => onChange({ message: e.target.value })} disabled={!editable} maxLength={2000} rows={3} />
           </label>
-          <p className="hint">Die Mail enthält automatisch Name, Kontaktdaten und – bei Anfragen – Quelle und Nachricht. Platzhalter: {"{{vorname}}"}, {"{{nachname}}"}.</p>
+          <p className="hint">Die Mail enthält automatisch Name, Kontaktdaten und – bei Anfragen – Quelle und Nachricht. Platzhalter wie {"{{name}}"}, {"{{anschrift}}"}, {"{{anlage_kwp}}"}: <a href="#/einstellungen/platzhalter" target="_blank" rel="noreferrer">alle Platzhalter</a>.</p>
         </>
       );
     case "crm_note":
@@ -955,7 +955,7 @@ function StepBody({
             </label>
           </div>
           <p className="hint">
-            {CRM_STEP_HINT} Platzhalter: {"{{vorname}}"}, {"{{nachname}}"}. Aufgaben hängen in Photovate nicht am Kontakt – mit „Angaben anhängen“ stehen Name und
+            {CRM_STEP_HINT} Platzhalter wie {"{{name}}"}, {"{{anschrift}}"}, {"{{anlage_kwp}}"}: <a href="#/einstellungen/platzhalter" target="_blank" rel="noreferrer">alle Platzhalter</a>. Aufgaben hängen in Photovate nicht am Kontakt – mit „Angaben anhängen“ stehen Name und
             Kontaktdaten in der Beschreibung. Bei Projekt-Auslösern hängt die Aufgabe am Projekt.
           </p>
         </>

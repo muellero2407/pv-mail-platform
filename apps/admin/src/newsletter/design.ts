@@ -3,7 +3,7 @@
  * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
-import { FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type SocialNetwork } from "@pv/shared";
+import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type SocialNetwork } from "@pv/shared";
 
 export type Align = "left" | "center" | "right";
 
@@ -139,10 +139,23 @@ export function sanitizeHtml(html: string): string {
     if (tag === "p" && !inner.trim()) return "";
     return `<${tag}>${inner}</${tag}>`;
   };
-  let out = Array.from(doc.body.childNodes).map(walk).join("");
-  // Loser Text ohne Absatz → in <p> packen.
-  if (out && !/^<(p|ul|ol)>/.test(out)) out = `<p>${out}</p>`;
-  return out.replace(/(<br>)+(<\/p>)/g, "$2");
+  // Loser Text zwischen Absätzen/Listen → je Abschnitt in ein eigenes <p> (nie Listen in Absätze schachteln).
+  const parts: string[] = [];
+  let loose = "";
+  const flush = () => {
+    const t = loose.replace(/^(<br>)+|(<br>)+$/g, "");
+    if (t.replace(/<[^>]+>|&nbsp;|\s/g, "")) parts.push(`<p>${t}</p>`);
+    loose = "";
+  };
+  for (const child of Array.from(doc.body.childNodes)) {
+    const out = walk(child);
+    if (/^<(p|ul|ol)>/.test(out)) {
+      flush();
+      parts.push(out);
+    } else loose += out;
+  }
+  flush();
+  return parts.join("").replace(/(<br>)+(<\/p>)/g, "$2");
 }
 
 /** Inline-Stile für E-Mail-Programme ergänzen (bereinigtes HTML hat keine Attribute außer href). */
@@ -423,14 +436,13 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
     if (b.type === "image" && safeImageUrl(b.src) && !b.alt.trim()) w.push("Bild: Bildbeschreibung fehlt (wird angezeigt, wenn Bilder blockiert sind).");
     if (b.type === "video" && (!safeImageUrl(b.thumb) || !safeUrl(b.url))) w.push("Video: noch kein Video-Link übernommen (wird sonst weggelassen).");
   }
+  const unknown = unknownPlaceholders(`${subject}\n${JSON.stringify(design)}`);
+  if (unknown.length)
+    w.push(`Unbekannter Platzhalter: ${unknown.map((k) => `{{${k}}}`).join(", ")} – bleibt so in der Mail stehen (Liste: Einstellungen → Platzhalter).`);
   return [...new Set(w)];
 }
 
 /** Vorschau: Platzhalter mit Beispieldaten füllen. */
 export function previewPersonalize(html: string): string {
-  return html
-    .replace(/\{\{\s*vorname\s*(?:\|[^{}]*)?\}\}/gi, "Erika")
-    .replace(/\{\{\s*nachname\s*(?:\|[^{}]*)?\}\}/gi, "Musterfrau")
-    .replace(/\{\{\s*email\s*(?:\|[^{}]*)?\}\}/gi, "erika@example.de")
-    .replace(/\{\{unsubscribe_url\}\}/g, "#");
+  return personalize(html, EXAMPLE_PERSON, "html").replace(/\{\{unsubscribe_url\}\}/g, "#");
 }

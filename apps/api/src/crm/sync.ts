@@ -348,7 +348,7 @@ export class CrmSync {
         continue;
       }
       const f = contactFields(c);
-      const attrs = JSON.stringify({ crm: { emails: c.emails, tags: c.tags, contactType: c.contactType } });
+      const attrs = JSON.stringify({ crm: { emails: c.emails, tags: c.tags, contactType: c.contactType, salutation: c.salutation ?? null, title: c.title ?? null } });
       if (ex) {
         writes.push([this.updateContactStmt(ex.id, f, hash, attrs, now)]);
         continue;

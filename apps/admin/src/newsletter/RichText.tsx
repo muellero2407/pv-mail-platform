@@ -1,10 +1,112 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { normalizeLink, safeUrl, sanitizeHtml } from "./design";
+import { PlaceholderMenu } from "./PlaceholderMenu";
 
 /* eslint-disable @typescript-eslint/no-deprecated -- execCommand ist für contentEditable weiterhin der robusteste Weg. */
 
 function exec(cmd: string, value?: string) {
   document.execCommand(cmd, false, value);
+}
+
+const BLOCK_TAGS = new Set(["P", "DIV", "UL", "OL", "H1", "H2", "H3", "BLOCKQUOTE"]);
+const isBlock = (n: Node) => n.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.has((n as Element).tagName);
+
+/** Oberste Ebene im Editor, zu der ein Knoten gehört. */
+function topLevel(root: HTMLElement, node: Node | null): Node | null {
+  let n = node;
+  while (n && n.parentNode !== root) n = n.parentNode;
+  return n;
+}
+
+/** Abschnitte der obersten Ebene: Block-Elemente einzeln, lose Textstücke dazwischen zusammengefasst. */
+function sections(root: HTMLElement): Node[][] {
+  const out: Node[][] = [];
+  let run: Node[] = [];
+  for (const n of Array.from(root.childNodes)) {
+    if (isBlock(n)) {
+      if (run.length) out.push(run);
+      run = [];
+      out.push([n]);
+    } else run.push(n);
+  }
+  if (run.length) out.push(run);
+  return out;
+}
+
+/**
+ * Aufzählung ein-/ausschalten, ohne execCommand: Chrome schachtelt Listen sonst in Absätze (<p><ul>…),
+ * die sich danach nicht mehr entfernen lassen. Alle markierten Abschnitte werden zu einer Liste der gewünschten
+ * Art – sind sie das schon, werden daraus wieder Absätze.
+ */
+function toggleList(root: HTMLElement, type: "ul" | "ol") {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return;
+  const secs = sections(root);
+  if (!secs.length) {
+    const list = document.createElement(type);
+    list.appendChild(document.createElement("li")).appendChild(document.createElement("br"));
+    root.appendChild(list);
+    placeCaret(list.firstChild!);
+    return;
+  }
+  const idxOf = (node: Node) => {
+    const top = topLevel(root, node === root ? (root.childNodes[range.startOffset] ?? root.lastChild) : node);
+    const i = secs.findIndex((sec) => sec.includes(top as Node));
+    return i < 0 ? secs.length - 1 : i;
+  };
+  const a = idxOf(range.startContainer);
+  const b = Math.max(a, idxOf(range.endContainer));
+  const chosen = secs.slice(a, b + 1);
+  const tag = type.toUpperCase();
+  const allSame = chosen.every((sec) => sec.length === 1 && (sec[0] as Element).tagName === tag);
+
+  const frag = document.createDocumentFragment();
+  let caretTarget: Node | null = null;
+  if (allSame) {
+    // Liste aufheben: jeder Punkt wird ein Absatz.
+    for (const sec of chosen)
+      for (const li of Array.from((sec[0] as Element).children)) {
+        const para = document.createElement("p");
+        while (li.firstChild) para.appendChild(li.firstChild);
+        if (!para.firstChild) para.appendChild(document.createElement("br"));
+        frag.appendChild(para);
+        caretTarget ??= para;
+      }
+  } else {
+    const list = document.createElement(type);
+    for (const sec of chosen) {
+      const first = sec[0] as Element;
+      if (sec.length === 1 && (first.tagName === "UL" || first.tagName === "OL")) {
+        for (const li of Array.from(first.children)) list.appendChild(li);
+        continue;
+      }
+      const li = document.createElement("li");
+      for (const n of sec) {
+        if (isBlock(n)) while (n.firstChild) li.appendChild(n.firstChild);
+        else li.appendChild(n.cloneNode(true));
+      }
+      if (!li.firstChild) li.appendChild(document.createElement("br"));
+      list.appendChild(li);
+    }
+    frag.appendChild(list);
+    caretTarget = list.firstChild;
+  }
+  const anchor = chosen[0]![0]!;
+  root.insertBefore(frag, anchor);
+  for (const sec of chosen) for (const n of sec) n.parentNode?.removeChild(n);
+  if (caretTarget) placeCaret(caretTarget);
+}
+
+function placeCaret(node: Node) {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  r.selectNodeContents(node);
+  r.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(r);
 }
 
 /** Text mit Formatierung direkt in der Arbeitsfläche bearbeiten. */
@@ -90,15 +192,20 @@ export function RichText({
           {tool("I", "Kursiv (Strg+I)", () => exec("italic"), "i")}
           {tool("U", "Unterstrichen (Strg+U)", () => exec("underline"), "u")}
           <span className="rt-sep" />
-          {tool("• Liste", "Aufzählung", () => exec("insertUnorderedList"))}
-          {tool("1. Liste", "Nummerierte Liste", () => exec("insertOrderedList"))}
+          {tool("• Liste", "Aufzählung ein/aus", () => ref.current && toggleList(ref.current, "ul"))}
+          {tool("1. Liste", "Nummerierte Liste ein/aus", () => ref.current && toggleList(ref.current, "ol"))}
           <span className="rt-sep" />
           <button type="button" className="rt-btn" title="Link einfügen" onMouseDown={(e) => (e.preventDefault(), addLink())}>
             🔗 Link
           </button>
           {tool("Link weg", "Link entfernen", () => exec("unlink"))}
           <span className="rt-sep" />
-          {tool("+ Vorname", "Platzhalter für den Vornamen einfügen", () => exec("insertText", "{{vorname|liebe Leserin, lieber Leser}}"))}
+          <PlaceholderMenu
+            onInsert={(token) => {
+              exec("insertText", token);
+              emit();
+            }}
+          />
         </div>
       )}
       <div

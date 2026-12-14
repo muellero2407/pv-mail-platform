@@ -25,6 +25,10 @@ export interface CrmContact {
   contactType: string | null;
   /** Geburtsdatum als Kalenderdatum (YYYY-MM-DD, deutsche Zeit). */
   birthDate: string | null;
+  /** Anrede im CRM (Photovate: "male" | "female"), für Platzhalter wie {{briefanrede}}. */
+  salutation?: string | null;
+  /** Akademischer Titel im CRM (Photovate z. B. "Dr." oder Schlüssel wie "dr-med"). */
+  title?: string | null;
   archived: boolean;
   /**
    * Haken „Hat dem Newsletter zugestimmt“ im CRM. Nur ein Hinweis –

@@ -13,12 +13,14 @@ import { PlantsSettings } from "./PlantsSettings";
 import { LeadsPage } from "./LeadsPage";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
+import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
+  { id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
@@ -54,6 +56,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
             <p className="muted">Alle hochgeladenen Bilder. Klick auf ein Bild öffnet es groß; ✕ löscht es (Bilder in versendeten Newslettern bleiben geschützt).</p>
             <MediaLibrary inline />
           </>
+        ) : section === "platzhalter" ? (
+          <PlaceholdersSettings />
         ) : section === "interessen" ? (
           <InterestsSettings />
         ) : section === "merkmale" ? (
