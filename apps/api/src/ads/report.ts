@@ -85,9 +85,10 @@ export async function adsReport(db: D1Database, from: string, to: string) {
     .prepare(`SELECT platform, campaign_id, max(campaign_name) AS name FROM ad_campaign_stats GROUP BY platform, campaign_id`)
     .all<{ platform: AdPlatform; campaign_id: string; name: string | null }>();
   const daily = await db
-    .prepare(`SELECT date, sum(cost_micros) AS cost_micros, sum(clicks) AS clicks FROM ad_campaign_stats WHERE date >= ? AND date <= ? GROUP BY date`)
+    .prepare(`SELECT date, sum(cost_micros) AS cost_micros, sum(clicks) AS clicks, sum(impressions) AS impressions, sum(conversions) AS conversions
+       FROM ad_campaign_stats WHERE date >= ? AND date <= ? GROUP BY date`)
     .bind(from, to)
-    .all<{ date: string; cost_micros: number; clicks: number }>();
+    .all<{ date: string; cost_micros: number; clicks: number; impressions: number; conversions: number }>();
   const leads = await db
     .prepare(
       `SELECT id, source, campaign_id, campaign_name, click_id_type, utm, contact_id, received_at FROM leads
@@ -193,11 +194,18 @@ export async function adsReport(db: D1Database, from: string, to: string) {
     .filter((p) => p.cost || p.leads || accounts.results.some((a) => a.platform === p.platform));
   const currencies = [...new Set(accounts.results.map((a) => a.currency).filter(Boolean))];
 
-  const days: { date: string; cost: number; clicks: number; leads: number }[] = [];
+  const days: { date: string; cost: number; clicks: number; impressions: number; conversions: number; leads: number }[] = [];
   const dmap = new Map(daily.results.map((d) => [d.date, d]));
   for (let d = from, n = 0; d <= to && n < 400; d = addDays(d, 1), n++) {
     const x = dmap.get(d);
-    days.push({ date: d, cost: (x?.cost_micros ?? 0) / 1_000_000, clicks: x?.clicks ?? 0, leads: dailyLeads.get(d) ?? 0 });
+    days.push({
+      date: d,
+      cost: (x?.cost_micros ?? 0) / 1_000_000,
+      clicks: x?.clicks ?? 0,
+      impressions: x?.impressions ?? 0,
+      conversions: x?.conversions ?? 0,
+      leads: dailyLeads.get(d) ?? 0,
+    });
   }
 
   return {
