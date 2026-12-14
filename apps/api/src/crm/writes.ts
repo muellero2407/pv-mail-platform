@@ -13,6 +13,8 @@
  * Mehrteilige Vorgänge speichern angelegte IDs in `result` und machen bei Wiederholung dort weiter (POST nie doppelt).
  * Free-Tarif: Takt mit Teilindizes (keine Vollscans), wenige Vorgänge je Minute.
  */
+import { berlinDate } from "../ads/sync.js";
+import { berlinOffsetHours } from "../tracking/insights.js";
 import { LEAD_SOURCE_LABEL, normalizeCrmWriteSettings, type CrmWriteKind, type CrmWriteSettings } from "@pv/shared";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -470,14 +472,17 @@ async function writeTask(writer: PhotovateWriter, m: { tenantId: string }, row: 
 
 /** Fälligkeit: nach n Werktagen (Mo–Fr), 17:00 deutscher Zeit ≈ 16:00 UTC. */
 export function dueDateAfterBusinessDays(n: number, from = new Date()): string {
-  const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), 15, 0, 0));
+  // Werktage auf dem deutschen Kalendertag zählen, Fälligkeit 17:00 Uhr deutscher Zeit (Sommer-/Winterzeit).
+  const [y, m, day] = berlinDate(from).split("-").map(Number) as [number, number, number];
+  const d = new Date(Date.UTC(y, m - 1, day, 12, 0, 0));
   let left = Math.max(0, Math.min(60, Math.round(n)));
   while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
   while (left > 0) {
     d.setUTCDate(d.getUTCDate() + 1);
     if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) left--;
   }
-  return d.toISOString();
+  const noon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 0, 0));
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 17 - berlinOffsetHours(noon), 0, 0)).toISOString();
 }
 
 // ---------------------------------------------------------------------------

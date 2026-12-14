@@ -272,9 +272,11 @@ describe("Schreiben nach Photovate", () => {
   });
 
   it("berechnet Fälligkeiten in Werktagen", () => {
-    expect(dueDateAfterBusinessDays(1, new Date("2026-12-18T10:00:00Z"))).toBe("2026-12-21T15:00:00.000Z"); // Fr → Mo
-    expect(dueDateAfterBusinessDays(0, new Date("2026-12-19T10:00:00Z"))).toBe("2026-12-21T15:00:00.000Z"); // Sa → Mo
-    expect(dueDateAfterBusinessDays(2, new Date("2026-12-14T10:00:00Z"))).toBe("2026-12-16T15:00:00.000Z");
+    expect(dueDateAfterBusinessDays(1, new Date("2026-12-18T10:00:00Z"))).toBe("2026-12-21T16:00:00.000Z"); // Fr → Mo
+    expect(dueDateAfterBusinessDays(0, new Date("2026-12-19T10:00:00Z"))).toBe("2026-12-21T16:00:00.000Z"); // Sa → Mo
+    expect(dueDateAfterBusinessDays(2, new Date("2026-12-14T10:00:00Z"))).toBe("2026-12-16T16:00:00.000Z");
+    expect(dueDateAfterBusinessDays(1, new Date("2027-06-14T10:00:00Z"))).toBe("2027-06-15T15:00:00.000Z"); // Sommerzeit: 17 Uhr = 15 Uhr UTC
+    expect(dueDateAfterBusinessDays(0, new Date("2026-12-14T23:30:00Z"))).toBe("2026-12-15T16:00:00.000Z"); // nach Mitternacht dt. Zeit = neuer Tag
     const text = leadSummary(
       { source: "google_ads", form_name: "PV", campaign_name: "Winter", click_id_type: "gclid", utm: "{}", raw_payload: JSON.stringify({ answers: { "Dachfläche": "60 m²" } }), received_at: "2026-12-14T09:00:00Z", contact_data: "{}" },
       "Kopf",
