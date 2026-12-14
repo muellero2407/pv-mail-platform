@@ -5,6 +5,7 @@ import { createApp } from "../src/app.js";
 import { nextAddressBatch } from "../src/mastr/plants.js";
 import { runCampaignTick } from "../src/campaigns/sending.js";
 import { runAutomationTick } from "../src/automations/engine.js";
+import { runAnniversaryTick } from "../src/automations/anniversaries.js";
 import { runScoringTick } from "../src/scoring/engine.js";
 import { runEnrichmentTick } from "../src/enrichment/engine.js";
 import { runAdsTick } from "../src/ads/sync.js";
@@ -73,6 +74,8 @@ const TICKS: [string, (e: Env) => Promise<unknown>][] = [
   ["campaign", runCampaignTick],
   ["scoring", runScoringTick],
   ["enrichment", runEnrichmentTick],
+  // Jahrestage: ab 9 Uhr einmal am Tag, danach nur noch eine Zeile (settings).
+  ["anniversary", (e) => runAnniversaryTick(e, new Date("2027-06-01T10:00:00Z"))],
   ["automation", runAutomationTick],
   ["ads", runAdsTick],
   ["conversions", runConversionTick],

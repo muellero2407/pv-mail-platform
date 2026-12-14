@@ -128,6 +128,21 @@ export const PLACEHOLDERS: PlaceholderDef[] = [
     value: (c) => (/^\d{4}/.exec(t(c.plant_commissioned))?.[0] ?? ""),
   },
   {
+    key: "anlage_jahre",
+    label: "Jahre in Betrieb",
+    group: "PV-Anlage",
+    example: "5",
+    hint: "Volle Jahre seit der Inbetriebnahme (am Jahrestag die neue Zahl), z. B. „Ihre Anlage ist {{anlage_jahre}} Jahre alt“.",
+    value: (c) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t(c.plant_commissioned));
+      if (!m) return "";
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+      let years = Number(today.slice(0, 4)) - Number(m[1]);
+      if (today.slice(5) < `${m[2]}-${m[3]}` && !(m[2] === "02" && m[3] === "29" && today.slice(5) === "02-28")) years--;
+      return years >= 0 ? String(years) : "";
+    },
+  },
+  {
     key: "eeg_ende",
     label: "Ende der EEG-Vergütung",
     group: "PV-Anlage",

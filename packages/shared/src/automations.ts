@@ -5,7 +5,16 @@
  */
 import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
 
-export const AUTOMATION_TRIGGERS = ["lead.received", "contact.subscribed", "crm.deal.status_changed", "crm.deal.created", "contact.interest", "contact.score_hot"] as const;
+export const AUTOMATION_TRIGGERS = [
+  "lead.received",
+  "contact.subscribed",
+  "crm.deal.status_changed",
+  "crm.deal.created",
+  "contact.interest",
+  "contact.score_hot",
+  "contact.birthday",
+  "plant.anniversary",
+] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
 export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
@@ -15,7 +24,15 @@ export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "crm.deal.created": "Photovate: neues Projekt",
   "contact.interest": "Klick auf Interesse (E-Mail)",
   "contact.score_hot": "Lead-Score: Kontakt wird heiß",
+  "contact.birthday": "Geburtstag des Kontakts",
+  "plant.anniversary": "Jahrestag der PV-Anlage (Inbetriebnahme)",
 };
+
+/** Jährliche Auslöser (Geburtstag, Anlagen-Jahrestag): einmal je Kontakt und Jahr, täglich um ANNIVERSARY_HOUR Uhr. */
+export const ANNUAL_TRIGGERS: readonly AutomationTrigger[] = ["contact.birthday", "plant.anniversary"];
+export const isAnnualTrigger = (t: string): boolean => (ANNUAL_TRIGGERS as readonly string[]).includes(t);
+export const ANNIVERSARY_HOUR = 9;
+export const MAX_PLANT_YEARS = 60;
 
 /** Auslöser, die sich auf ein Photovate-Projekt beziehen (Durchlauf je Projekt statt je Kontakt). */
 export const DEAL_TRIGGERS: readonly AutomationTrigger[] = ["crm.deal.status_changed", "crm.deal.created"];
@@ -33,6 +50,8 @@ export interface TriggerConfig {
   projectTypes?: string[];
   /** Nur bei Klick auf Interesse: diese Interessen (Namen ohne „Interesse: “; leer = jedes). */
   interests?: string[];
+  /** Nur bei Anlagen-Jahrestag: nur diese Jahrestage (z. B. 1, 5, 10; leer = jedes Jahr ab dem ersten). */
+  years?: number[];
   /** Darf ein Kontakt die Automation mehrfach durchlaufen? Standard: nein. */
   allowReentry?: boolean;
 }
@@ -127,6 +146,9 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
   }
   if (type === "contact.interest" && Array.isArray(r.interests)) {
     out.interests = [...new Set(r.interests.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 60)).filter(Boolean))].slice(0, 30);
+  }
+  if (type === "plant.anniversary" && Array.isArray(r.years)) {
+    out.years = [...new Set(r.years.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PLANT_YEARS))].sort((a, b) => a - b).slice(0, 20);
   }
   if (isDealTrigger(type)) {
     const ids = (v: unknown) =>

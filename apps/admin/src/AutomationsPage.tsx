@@ -5,6 +5,8 @@ import {
   CONDITION_LIMITS,
   flattenSteps,
   isDealTrigger,
+  isAnnualTrigger,
+  ANNIVERSARY_HOUR,
   type ConditionField,
   type ConditionRule,
   AUTOMATION_TRIGGERS,
@@ -600,6 +602,7 @@ function AutomationEditor({ id }: { id: string }) {
                 onChange={(v) => (setCfg({ ...cfg, interests: v }), setDirty(true))}
               />
             )}
+            {trigger === "plant.anniversary" && <YearsPicker value={cfg.years ?? []} disabled={!editable} onChange={(v) => (setCfg({ ...cfg, years: v }), setDirty(true))} />}
             {isDealTrigger(trigger) && (
               <>
                 <IdChecklist
@@ -625,13 +628,17 @@ function AutomationEditor({ id }: { id: string }) {
                   ? "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."
                   : trigger === "contact.interest"
                     ? "Startet, wenn ein Kontakt in einem Newsletter oder einer Automations-Mail auf einen Button/ein Bild mit diesem Interesse klickt. Klicks von Virenscannern zählen nicht. Je Kontakt und Interesse einmal. Interessen pflegen Sie unter Einstellungen → Interessen."
+                    : trigger === "contact.birthday"
+                    ? `Startet jedes Jahr am Geburtstag um ${ANNIVERSARY_HOUR} Uhr (29. Februar: in anderen Jahren am 28.). Geburtsdatum kommt aus Photovate bzw. dem HubSpot-Import – nur Kontakte mit gepflegtem Geburtsdatum. Glückwunsch-Mails sind Werbung: sie gehen nur an Abonnenten. Je Kontakt einmal im Jahr.`
+                    : trigger === "plant.anniversary"
+                    ? `Startet jedes Jahr am Tag der Inbetriebnahme um ${ANNIVERSARY_HOUR} Uhr, erstmals ein Jahr danach. Das Datum stammt aus dem Marktstammdatenregister – nur Kontakte mit zugeordneter PV-Anlage (Einstellungen → PV-Anlagen). Platzhalter {{anlage_jahre}} = Jahre in Betrieb. Mails nur an Abonnenten; je Kontakt einmal im Jahr.`
                     : trigger === "contact.score_hot"
                     ? "Startet, wenn ein Kontakt durch eine neue Aktion die Schwelle „heiß“ erreicht (Einstellungen → Lead-Scoring). Ideal mit „Team benachrichtigen“ – die Mail enthält den aktuellen Score. Je Kontakt einmal."
                     : trigger === "crm.deal.status_changed"
                     ? "Der Photovate-Abgleich läuft alle 15 Minuten – so lange kann es dauern, bis die Automation startet. Nur Projekte, deren Kunde hier als Kontakt vorhanden ist. Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."
                     : "Startet, wenn in Photovate ein neues Projekt angelegt wird (Abgleich alle 15 Minuten; nicht beim Erstimport). Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."}
             </p>
-            <label className="check-inline">
+            {!isAnnualTrigger(trigger) && <label className="check-inline">
               <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
               {isDealTrigger(trigger)
                 ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)"
@@ -640,7 +647,7 @@ function AutomationEditor({ id }: { id: string }) {
                   : trigger === "contact.score_hot"
                   ? "Erneut starten, wenn der Kontakt abkühlt und später wieder heiß wird"
                   : "Kontakte dürfen mehrfach durchlaufen"}
-            </label>
+            </label>}
           </div>
 
           {renderList(steps, [])}
@@ -1196,5 +1203,33 @@ function EmployeeSelect({ value, disabled, onChange }: { value: string; disabled
         ))}
       </select>
     </label>
+  );
+}
+
+/** Jahrestag der Anlage: jedes Jahr oder nur bestimmte (1, 5, 10 …). */
+function YearsPicker({ value, disabled, onChange }: { value: number[]; disabled: boolean; onChange: (v: number[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+  useEffect(() => setText(value.join(", ")), [value.join(",")]);
+  const parse = (t: string) => [...new Set(t.split(/[^0-9]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 60))].sort((a, b) => a - b).slice(0, 20);
+  return (
+    <div className="flow-sources" style={{ flexDirection: "column", alignItems: "stretch" }}>
+      <label className="check-inline">
+        <input type="radio" disabled={disabled} checked={!value.length} onChange={() => onChange([])} /> jedes Jahr (ab dem 1. Jahrestag)
+      </label>
+      <label className="check-inline">
+        <input type="radio" disabled={disabled} checked={!!value.length} onChange={() => onChange(parse(text).length ? parse(text) : [1, 5, 10, 15, 20])} /> nur an diesen Jahrestagen:
+        <input
+          style={{ width: 160, marginLeft: 6 }}
+          value={value.length ? text : ""}
+          placeholder="z. B. 1, 5, 10, 20"
+          disabled={disabled || !value.length}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            const v = parse(text);
+            onChange(v.length ? v : [1]);
+          }}
+        />
+      </label>
+    </div>
   );
 }

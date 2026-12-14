@@ -13,6 +13,7 @@ import {
   activationProblems,
   buildFlow,
   isDealTrigger,
+  isAnnualTrigger,
   normalizeDefinition,
   normalizeTriggerConfig,
   nextBusinessTime,
@@ -114,7 +115,7 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
          WHERE created_at >= ? AND contact_id IS NOT NULL
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
              OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
-             OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot')
+             OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot', 'contact.birthday', 'plant.anniversary')
              -- Interessen erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
              OR (type = 'contact.interest' AND occurred_at <= ?))
          ORDER BY created_at, id LIMIT ?`,
@@ -133,6 +134,9 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
         interest?: string;
         link?: number;
         score?: number;
+        year?: number;
+        years?: number;
+        commissioned?: string;
       };
       const candidates = automations.results.filter((a) => a.trigger_type === e.type && a.activated_at && e.occurred_at >= a.activated_at);
       if (!candidates.length) continue;
@@ -165,13 +169,21 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
           context = { trigger: e.type, interest, campaignId: msg?.campaign_id ?? null, link: data.link ?? null };
           // Je Kontakt und Interesse einmal (wer erst Wärmepumpe, später Speicher klickt, durchläuft zweimal).
           dedupe = { key: "interest", value: interest, perContact: true };
+        } else if (e.type === "contact.birthday" || e.type === "plant.anniversary") {
+          const year = typeof data.year === "number" ? data.year : Number(e.occurred_at.slice(0, 4));
+          if (e.type === "plant.anniversary" && trigger.years?.length && !trigger.years.includes(Number(data.years))) continue;
+          context = { trigger: e.type, occasion: `${e.type}:${year}`, years: typeof data.years === "number" ? data.years : null, commissioned: data.commissioned ?? null };
+          // Je Kontakt einmal im Jahr (auch ohne „mehrfach durchlaufen“).
+          dedupe = { key: "occasion", value: `${e.type}:${year}`, perContact: true };
         } else if (e.type === "contact.score_hot") {
           // Standard: einmal je Kontakt; mit Mehrfach-Durchlauf jedes Mal, wenn er erneut heiß wird.
           context = { trigger: e.type, score: typeof data.score === "number" ? data.score : null };
         } else {
           context = { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
         }
-        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: !!trigger.allowReentry, dedupe, now })) created++;
+        // Jährliche Anlässe immer einmal je Kontakt und Jahr – unabhängig von „mehrfach durchlaufen“.
+        const reentry = !!trigger.allowReentry && !isAnnualTrigger(e.type);
+        if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: reentry, dedupe, now })) created++;
       }
     }
     if (events.results.length === INTAKE_LIMIT) newest = events.results[events.results.length - 1]!.created_at;
@@ -197,7 +209,7 @@ export interface StartOptions {
   now: Date;
   test?: boolean;
   /** Statt „einmal je Kontakt“: einmal je Wert von context[key] (optional zusätzlich je Kontakt). */
-  dedupe?: { key: "dealId" | "interest"; value: string; perContact?: boolean };
+  dedupe?: { key: "dealId" | "interest" | "occasion"; value: string; perContact?: boolean };
 }
 
 /** Legt einen Durchlauf an. false, wenn schon vorhanden (gleiches Ereignis bzw. Kontakt ohne Mehrfach-Durchlauf). */
@@ -578,6 +590,11 @@ export async function contextDetails(env: Env, c: ContactRow, context: Record<st
       const camp = await env.DB.prepare(`SELECT name, subject FROM campaigns WHERE id = ?`).bind(context.campaignId).first<{ name: string | null; subject: string | null }>();
       if (camp) rows.push(["Geklickt in", camp.subject || camp.name]);
     }
+  }
+  if (context.trigger === "contact.birthday") rows.push(["Anlass", "Geburtstag"]);
+  if (context.trigger === "plant.anniversary") {
+    const since = typeof context.commissioned === "string" ? ` (Inbetriebnahme ${context.commissioned.split("-").reverse().join(".")})` : "";
+    rows.push(["Anlass", typeof context.years === "number" ? `PV-Anlage seit ${context.years} ${context.years === 1 ? "Jahr" : "Jahren"} in Betrieb${since}` : "Jahrestag der PV-Anlage"]);
   }
   if (typeof context.score === "number" || context.trigger === "contact.score_hot") {
     const cur = await env.DB.prepare(`SELECT score FROM contacts WHERE id = ?`).bind(c.id).first<{ score: number }>();

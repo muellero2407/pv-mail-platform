@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
 import { processSendJob, runCampaignTick } from "./campaigns/sending.js";
 import { runAutomationTick } from "./automations/engine.js";
+import { runAnniversaryTick } from "./automations/anniversaries.js";
 import { runCrmTick } from "./crm/run.js";
 import { runCrmWriteTick } from "./crm/writes.js";
 import { runAdsTick } from "./ads/sync.js";
@@ -26,6 +27,10 @@ export default {
         });
         await runEnrichmentTick(env).catch((e: unknown) => {
           console.error("Anreicherung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Einmal am Tag: Geburtstage und Anlagen-Jahrestage als Ereignisse für die Automationen.
+        await runAnniversaryTick(env).catch((e: unknown) => {
+          console.error("Jahrestage fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runAutomationTick(env).catch((e: unknown) => {
           console.error("Automationen-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));

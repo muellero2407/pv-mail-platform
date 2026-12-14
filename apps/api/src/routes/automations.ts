@@ -292,6 +292,10 @@ export function automationRoutes(deps: AppDeps = {}) {
         ? { trigger: a.trigger_type, interest: parse(a).triggerConfig.interests?.[0] ?? "Test-Interesse", campaignId: null, test: true }
         : a.trigger_type === "contact.score_hot"
         ? { trigger: a.trigger_type, score: null, test: true }
+        : a.trigger_type === "contact.birthday"
+        ? { trigger: a.trigger_type, occasion: "test", years: null, test: true }
+        : a.trigger_type === "plant.anniversary"
+        ? await plantTestContext(db, contact.id)
         : deal
         ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
         : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
@@ -310,6 +314,14 @@ export function automationRoutes(deps: AppDeps = {}) {
   });
 
   return app;
+}
+
+/** Testlauf „Jahrestag der PV-Anlage“: Jahre aus der zugeordneten Anlage des Kontakts (sonst leer). */
+async function plantTestContext(db: D1Database, contactId: string): Promise<Record<string, unknown>> {
+  const r = await db.prepare(`SELECT plant_commissioned FROM contacts WHERE id = ?`).bind(contactId).first<{ plant_commissioned: string | null }>();
+  const commissioned = r?.plant_commissioned?.slice(0, 10) ?? null;
+  const years = commissioned ? new Date().getUTCFullYear() - Number(commissioned.slice(0, 4)) : null;
+  return { trigger: "plant.anniversary", occasion: "test", years, commissioned, test: true };
 }
 
 async function deleteCampaign(db: D1Database, id: string) {

@@ -4,6 +4,7 @@ import { buildFlow, nextBusinessTime, normalizeDefinition } from "@pv/shared";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { intakeEvents, processDueRuns } from "../src/automations/engine.js";
+import { monthDaysFor, runAnniversaryTick } from "../src/automations/anniversaries.js";
 import type { Env } from "../src/env.js";
 import { RecordingMailProvider } from "./helpers.js";
 
@@ -439,5 +440,80 @@ describe("Datensicherung", () => {
     expect((await call(`/backup/contacts;DROP`)).status).toBe(404);
     const logged = await env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE type = 'backup.downloaded'`).first<{ n: number }>();
     expect(logged!.n).toBeGreaterThan(0);
+  });
+});
+
+describe("Jährliche Anlässe", () => {
+  it("29. Februar wird in Nicht-Schaltjahren am 28. gefeiert", () => {
+    expect(monthDaysFor("2027-02-28")).toEqual(["02-28", "02-29"]);
+    expect(monthDaysFor("2028-02-28")).toEqual(["02-28"]);
+    expect(monthDaysFor("2028-02-29")).toEqual(["02-29"]);
+  });
+
+  it("Geburtstag und Anlagen-Jahrestag: einmal am Tag ab 9 Uhr, einmal je Kontakt und Jahr, Anlage erst ab dem ersten Jahrestag", async () => {
+    const { call, provider } = setup();
+    const cursorBefore = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'automation_cursor'`).first<{ value: string }>();
+    const make = async (trigger: string, cfg: Record<string, unknown> = {}) => {
+      const { id } = (await (await call("/automations", "POST", { name: trigger, trigger_type: trigger })).json()) as { id: string };
+      const steps = [{ id: "n1", type: "notify", to: "team@example.test", subject: `${trigger} {{vorname}} {{anlage_jahre}}`, message: "Gratulieren." }];
+      expect((await call(`/automations/${id}`, "PUT", { trigger_config: cfg, definition: { steps } })).status).toBe(200);
+      expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+      return id;
+    };
+    const bday = await make("contact.birthday");
+    const plant = await make("plant.anniversary", { years: [1, 5] });
+
+    const born29 = await contact("subscribed");
+    const born28 = await contact("none");
+    const other = await contact("subscribed");
+    const plant1 = await contact("subscribed");
+    const plant3 = await contact("subscribed");
+    const plantNew = await contact("subscribed");
+    const set = (id: string, col: string, v: string) => env.DB.prepare(`UPDATE contacts SET ${col} = ? WHERE id = ?`).bind(v, id).run();
+    await set(born29, "birth_date", "1980-02-29");
+    await set(born28, "birth_date", "1975-02-28");
+    await set(other, "birth_date", "1990-03-01");
+    await set(plant1, "plant_commissioned", "2026-02-28");
+    await set(plant3, "plant_commissioned", "2024-02-28");
+    await set(plantNew, "plant_commissioned", "2027-02-28");
+
+    // 28.02.2027 (kein Schaltjahr): 8 Uhr deutscher Zeit = noch nichts, 9:30 Uhr = Lauf.
+    expect(await runAnniversaryTick(env as Env, new Date("2027-02-28T07:00:00Z"))).toBeNull();
+    const day = new Date("2027-02-28T08:30:00Z");
+    const r = await runAnniversaryTick(env as Env, day);
+    expect(r).not.toBeNull();
+    expect(await runAnniversaryTick(env as Env, new Date("2027-02-28T12:00:00Z"))).toBeNull(); // nur einmal am Tag
+
+    const mine = [born29, born28, other, plant1, plant3, plantNew];
+    const evs = await env.DB.prepare(`SELECT type, contact_id, data FROM events WHERE type IN ('contact.birthday', 'plant.anniversary') AND contact_id IN (${mine.map(() => "?").join(",")})`)
+      .bind(...mine)
+      .all<{ type: string; contact_id: string; data: string }>();
+    const by = (t: string) => evs.results.filter((e) => e.type === t).map((e) => e.contact_id).sort();
+    expect(by("contact.birthday")).toEqual([born29, born28].sort());
+    expect(by("plant.anniversary")).toEqual([plant1, plant3].sort()); // neue Anlage (0 Jahre) nicht
+
+    // Für die Aufnahme: Ereignisse auf den Testtag legen.
+    await env.DB.prepare(`UPDATE events SET created_at = occurred_at WHERE type IN ('contact.birthday', 'plant.anniversary') AND contact_id IN (${mine.map(() => "?").join(",")})`).bind(...mine).run();
+    await env.DB.prepare(`UPDATE settings SET value = ? WHERE key = 'automation_cursor'`).bind(day.toISOString()).run();
+    // Geburtstag: beide Kontakte; Anlage: nur 1. Jahrestag (3. Jahrestag nicht gewählt).
+    expect(await intakeEvents(env as Env, new Date(day.getTime() + 5000))).toBe(3);
+    const runs = await env.DB.prepare(`SELECT automation_id, contact_id, context FROM automation_runs WHERE automation_id IN (?, ?)`).bind(bday, plant).all<{ automation_id: string; contact_id: string; context: string }>();
+    expect(runs.results.filter((x) => x.automation_id === plant).map((x) => x.contact_id)).toEqual([plant1]);
+    expect(JSON.parse(runs.results.find((x) => x.contact_id === plant1)!.context)).toMatchObject({ occasion: "plant.anniversary:2027", years: 1 });
+
+    // Dasselbe Jahr erneut (z. B. doppeltes Ereignis) → kein zweiter Durchlauf.
+    await env.DB.prepare(`INSERT INTO events (id, type, contact_id, data, occurred_at, created_at) VALUES (?, 'contact.birthday', ?, ?, ?, ?)`)
+      .bind(`01EVBDAY${crypto.randomUUID().replace(/-/g, "").slice(0, 18).toUpperCase()}`, born29, JSON.stringify({ year: 2027 }), new Date(day.getTime() + 60_000).toISOString(), new Date(day.getTime() + 60_000).toISOString())
+      .run();
+    expect(await intakeEvents(env as Env, new Date(day.getTime() + 70_000))).toBe(0);
+
+    await processDueRuns(env as Env, provider, () => new Date(day.getTime() + 80_000), 20);
+    const notes = provider.sent.filter((m) => m.to === "team@example.test" && m.subject.startsWith("plant.anniversary"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.text).toMatch(/PV-Anlage seit 1 Jahr in Betrieb \(Inbetriebnahme 28\.02\.2026\)/);
+
+    // Aufräumen: Automationen pausieren, Lesemarke zurück (andere Tests nutzen „jetzt“).
+    for (const id of [bday, plant]) await call(`/automations/${id}/pause`, "POST", {});
+    if (cursorBefore) await env.DB.prepare(`UPDATE settings SET value = ? WHERE key = 'automation_cursor'`).bind(cursorBefore.value).run();
   });
 });
