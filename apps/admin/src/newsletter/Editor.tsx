@@ -1942,7 +1942,7 @@ function CampaignProjectTypes({ campaignId, options, initial }: { campaignId: st
 /** Empfänger-Auswahl: alle Abonnenten oder eine Zielgruppe (wird sofort gespeichert). */
 function Recipients({ campaignId, editable }: { campaignId: string; editable: boolean }) {
   const [segments, setSegments] = useState<{ items: SegmentListItem[]; allSubscribers: number } | null>(null);
-  const [current, setCurrent] = useState<{ segment: { id: string; name: string } | null; count: number } | null>(null);
+  const [current, setCurrent] = useState<{ segment: { id: string; name: string } | null; count: number; subscribers?: number; customers?: number; includeCustomers?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
@@ -1966,6 +1966,20 @@ function Recipients({ campaignId, editable }: { campaignId: string; editable: bo
     }
   }
 
+  async function toggleCustomers(enabled: boolean) {
+    if (enabled && !window.confirm("Auch an Bestandskunden senden?\n\nNur erlaubt für Werbung zu eigenen, ähnlichen Angeboten (PV, Speicher, Wallbox, Wärmepumpe, Wartung). Bestandskunden bekommen automatisch den Hinweis auf ihr Widerspruchsrecht.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await segmentsApi.setIncludeCustomers(campaignId, enabled);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="nle-recipients">
       <div className="sfield-label">Empfänger</div>
@@ -1980,8 +1994,24 @@ function Recipients({ campaignId, editable }: { campaignId: string; editable: bo
       </select>
       {current && (
         <div className="small" style={{ marginTop: 6 }}>
-          <strong>{nf.format(current.count)}</strong> Empfänger zurzeit · <a href={current.segment ? `#/zielgruppen/${current.segment.id}` : "#/zielgruppen"}>Zielgruppen verwalten</a>
+          <strong>{nf.format(current.count)}</strong> Empfänger zurzeit
+          {current.includeCustomers && current.customers !== undefined && (
+            <> ({nf.format(current.subscribers ?? 0)} Abonnenten + {nf.format(current.customers)} Bestandskunden)</>
+          )}{" "}
+          · <a href={current.segment ? `#/zielgruppen/${current.segment.id}` : "#/zielgruppen"}>Zielgruppen verwalten</a>
         </div>
+      )}
+      {current && (
+        <label className="check-inline" style={{ marginTop: 8 }} title="Kunden ohne Newsletter-Einwilligung nach § 7 Abs. 3 UWG – nur für Werbung zu eigenen, ähnlichen Angeboten">
+          <input type="checkbox" checked={!!current.includeCustomers} onChange={(e) => void toggleCustomers(e.target.checked)} disabled={!editable || busy} />
+          Auch an Bestandskunden (§ 7 Abs. 3 UWG)
+        </label>
+      )}
+      {current?.includeCustomers && (
+        <p className="hint">
+          Bestandskunden bekommen vor dem Abmeldelink automatisch den Hinweis auf ihr Widerspruchsrecht. Kennzeichnung unter{" "}
+          <a href="#/einstellungen/bestandskunden">Einstellungen → Bestandskunden</a>.
+        </p>
       )}
       {error && <div className="small" style={{ color: "#b91c1c" }}>{error}</div>}
     </div>

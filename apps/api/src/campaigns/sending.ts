@@ -54,6 +54,7 @@ export interface CampaignForSend {
   html_b: string | null;
   ab_config: string | null;
   ab_state: string | null;
+  include_customers: number;
 }
 
 export function parseAbState(raw: string | null | undefined): AbState | null {
@@ -85,7 +86,7 @@ export function usesVariantB(variant: string | null, state: AbState | null): boo
 export async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
   return db
     .prepare(
-      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, c.ab_config, c.ab_state, t.html, t.text, t.design_json, t.html_b
+      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, c.ab_config, c.ab_state, c.include_customers, t.html, t.text, t.design_json, t.html_b
        FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.channel = 'email'`,
     )
     .bind(id)
@@ -161,7 +162,7 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
 
 async function segmentWhereOf(db: D1Database, c: CampaignForSend) {
   const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
-  return segmentWhere(seg ? parseDefinition(seg.definition) : null);
+  return segmentWhere(seg ? parseDefinition(seg.definition) : null, { customers: c.include_customers === 1 });
 }
 
 /** Empfänger der Zielgruppe, die noch keine Nachricht dieses Newsletters haben. */
@@ -397,7 +398,7 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
     try {
       const useB = !!ab && usesVariantB(m.variant, abState);
       const base = useB ? preparedHtmlB : preparedHtml;
-      const html = tracked ? forMessage(base, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : preparedHtml;
+      const html = tracked ? forMessage(base, await trackingToken(env.UNSUBSCRIBE_SECRET!, m.id)) : base;
       // Empfänger ohne Kontakt (sollte bei Newslettern nicht vorkommen): bedingte Bausteine weglassen.
       const seen = m.contact_id ? (visible.get(m.contact_id) ?? new Set<string>()) : new Set<string>();
       outcome = await service.sendEmail({
@@ -409,6 +410,7 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
         contactId: m.contact_id,
         campaignId: c.id,
         existingMessageId: m.id,
+        allowExistingCustomer: c.include_customers === 1,
       });
     } catch (e) {
       // z. B. ungültige Adresse: diese Nachricht als fehlgeschlagen markieren, mit den übrigen weitermachen.

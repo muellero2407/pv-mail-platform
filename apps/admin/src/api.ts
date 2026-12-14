@@ -178,6 +178,9 @@ export interface ContactDetail {
     crm_archived: number;
     crm_deleted_at: string | null;
     created_at: string;
+    marketing_basis?: string | null;
+    marketing_basis_at?: string | null;
+    marketing_basis_by?: string | null;
     score?: number;
     score_level?: "hot" | "warm" | "cold";
     score_hot_at?: string | null;

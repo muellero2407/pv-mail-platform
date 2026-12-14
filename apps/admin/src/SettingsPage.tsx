@@ -9,6 +9,7 @@ import { TestimonialsSettings } from "./TestimonialsSettings";
 import { TagsSettings } from "./TagsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { WebVisitsSettings } from "./WebVisitsSettings";
+import { ExistingCustomersSettings } from "./ExistingCustomersSettings";
 import { GeoSettings } from "./GeoSettings";
 import { GridSettings } from "./GridSettings";
 import { PlantsSettings } from "./PlantsSettings";
@@ -17,7 +18,7 @@ import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -27,6 +28,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
+  { id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)" },
   { id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website" },
   { id: "regionen", label: "Umkreis & Regionen", hint: "Firmensitz, Landkreise" },
   { id: "netzbetreiber", label: "Netzbetreiber", hint: "Netzgebiete je PLZ, Ansprechpartner" },
@@ -70,6 +72,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <TagsSettings />
         ) : section === "scoring" ? (
           <ScoringSettings />
+        ) : section === "bestandskunden" ? (
+          <ExistingCustomersSettings />
         ) : section === "besuche" ? (
           <WebVisitsSettings />
         ) : section === "regionen" ? (

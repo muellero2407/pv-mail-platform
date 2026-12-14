@@ -16,6 +16,19 @@ export class SegmentTooComplexError extends Error {
 export const RECIPIENT_BASE = `c.status = 'subscribed' AND c.email IS NOT NULL AND c.email <> ''
   AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.channel = 'email' AND s.address = c.email)`;
 
+/**
+ * Wie RECIPIENT_BASE, zusätzlich gekennzeichnete Bestandskunden (§ 7 Abs. 3 UWG) ohne Abmeldung/Bounce/Beschwerde.
+ * Nur für Newsletter, bei denen „auch an Bestandskunden“ eingeschaltet ist.
+ */
+export const RECIPIENT_BASE_WITH_CUSTOMERS = `(c.status = 'subscribed' OR (c.marketing_basis = 'existing_customer' AND c.status IN ('none', 'pending')))
+  AND c.email IS NOT NULL AND c.email <> ''
+  AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.channel = 'email' AND s.address = c.email)`;
+
+export interface RecipientOptions {
+  /** Auch gekennzeichnete Bestandskunden (campaigns.include_customers). */
+  customers?: boolean;
+}
+
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 const DEAL = `SELECT 1 FROM crm_deals d WHERE d.contact_id = c.id AND d.crm_deleted_at IS NULL`;
 
@@ -115,13 +128,14 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
 }
 
 /** WHERE-Bedingung (für `FROM contacts c`) samt Parametern. */
-export function segmentWhere(def: SegmentDefinition | null): { sql: string; params: unknown[] } {
+export function segmentWhere(def: SegmentDefinition | null, opts: RecipientOptions = {}): { sql: string; params: unknown[] } {
+  const base = opts.customers ? RECIPIENT_BASE_WITH_CUSTOMERS : RECIPIENT_BASE;
   const parts = (def?.rules ?? []).map(segmentRuleSql);
   const params = parts.flatMap((p) => p.params);
   if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
-  if (!parts.length) return { sql: RECIPIENT_BASE, params: [] };
+  if (!parts.length) return { sql: base, params: [] };
   const joined = parts.map((p) => `(${p.sql})`).join(def!.match === "any" ? " OR " : " AND ");
-  return { sql: `${RECIPIENT_BASE} AND (${joined})`, params };
+  return { sql: `${base} AND (${joined})`, params };
 }
 
 /** Nur die Regeln (ohne Empfänger-Grundbedingung) – für Bedingungen an Newsletter-Bausteinen. */
@@ -133,8 +147,8 @@ export function conditionWhere(def: SegmentDefinition): { sql: string; params: u
   return { sql: parts.map((p) => `(${p.sql})`).join(def.match === "any" ? " OR " : " AND "), params };
 }
 
-export async function countRecipients(db: D1Database, def: SegmentDefinition | null): Promise<number> {
-  const w = segmentWhere(def);
+export async function countRecipients(db: D1Database, def: SegmentDefinition | null, opts: RecipientOptions = {}): Promise<number> {
+  const w = segmentWhere(def, opts);
   const row = await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${w.sql}`).bind(...w.params).first<{ n: number }>();
   return row?.n ?? 0;
 }

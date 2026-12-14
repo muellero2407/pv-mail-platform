@@ -1,4 +1,4 @@
-import { isValidEmail, normalizeEmail, type MessageKind } from "@pv/shared";
+import { EXISTING_CUSTOMER_BASIS, isValidEmail, normalizeEmail, OBJECTION_NOTICE, type MessageKind } from "@pv/shared";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
@@ -24,6 +24,28 @@ export interface SendEmailInput {
   allowSuppressionReasons?: readonly ("unsubscribe" | "manual")[];
   /** Bereits angelegte Nachricht (Newsletter-Versand über die Queue): wird verwendet statt eine neue anzulegen. */
   existingMessageId?: string;
+  /**
+   * Newsletter „auch an Bestandskunden“ (§ 7 Abs. 3 UWG): Kontakte mit marketing_basis existing_customer
+   * und Status none/pending dürfen die Mail bekommen – dann immer mit Widerspruchshinweis.
+   */
+  allowExistingCustomer?: boolean;
+  /** Widerspruchshinweis unabhängig vom Empfänger einfügen (Testmail eines solchen Newsletters). */
+  objectionNotice?: boolean;
+}
+
+/** Setzt den Widerspruchshinweis vor den Abmeldelink (HTML: vor das <a>, Text: vor die Zeile). */
+export function withObjectionNotice(html: string, text: string): { html: string; text: string } {
+  const esc = OBJECTION_NOTICE.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const anchor = new RegExp(`<a\\b[^>]*href=["']${UNSUBSCRIBE_PLACEHOLDER.replace(/[{}]/g, "\\$&")}["']`, "i");
+  const m = anchor.exec(html);
+  const htmlOut = m
+    ? `${html.slice(0, m.index)}<span class="pv-objection">${esc}</span><br>${html.slice(m.index)}`
+    : html.replace(/<\/body>/i, `<p style="font-size:12px;color:#666;text-align:center">${esc}</p></body>`);
+  const lines = text.split("\n");
+  const i = lines.findIndex((l) => l.includes(UNSUBSCRIBE_PLACEHOLDER));
+  if (i >= 0) lines.splice(i, 0, OBJECTION_NOTICE, "");
+  else lines.push("", OBJECTION_NOTICE);
+  return { html: htmlOut, text: lines.join("\n") };
 }
 
 export type SendEmailOutcome =
@@ -93,16 +115,23 @@ export class SendService {
       return { status: "suppressed", messageId, reason: suppression.reason };
     }
 
+    let notice = input.objectionNotice === true;
     if (MARKETING_KINDS.has(input.kind)) {
-      const contactStatus = input.contactId
-        ? (
-            await db
-              .prepare(`SELECT status FROM contacts WHERE id = ?`)
-              .bind(input.contactId)
-              .first<{ status: string }>()
-          )?.status ?? "missing"
-        : "missing";
-      if (contactStatus !== "subscribed") {
+      const contact = input.contactId
+        ? await db
+            .prepare(`SELECT status, marketing_basis FROM contacts WHERE id = ?`)
+            .bind(input.contactId)
+            .first<{ status: string; marketing_basis: string | null }>()
+        : null;
+      const contactStatus = contact?.status ?? "missing";
+      const asCustomer =
+        contactStatus !== "subscribed" &&
+        input.kind === "campaign" &&
+        input.allowExistingCustomer === true &&
+        contact?.marketing_basis === EXISTING_CUSTOMER_BASIS &&
+        (contactStatus === "none" || contactStatus === "pending");
+      if (asCustomer) notice = true;
+      else if (contactStatus !== "subscribed") {
         await this.markMessage(messageId, "suppressed", `not_subscribed:${contactStatus}`);
         return { status: "not_subscribed", messageId, contactStatus };
       }
@@ -114,6 +143,7 @@ export class SendService {
       throw new Error("PUBLIC_BASE_URL ist nicht gesetzt (https://…); ohne sie gäbe es keinen gültigen Abmeldelink.");
     }
     const unsubUrl = unsubscribeUrl(this.env.PUBLIC_BASE_URL, await createUnsubscribeToken(secret, messageId));
+    const body = notice ? withObjectionNotice(input.html, input.text) : { html: input.html, text: input.text };
 
     try {
       const result = await this.provider.send({
@@ -121,8 +151,8 @@ export class SendService {
         to: address,
         replyTo: this.env.MAIL_REPLY_TO || undefined,
         subject: input.subject,
-        html: input.html.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
-        text: input.text.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
+        html: body.html.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
+        text: body.text.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubUrl),
         headers: listUnsubscribeHeaders(unsubUrl),
         tags: { message_id: messageId, kind: input.kind, ...(input.campaignId ? { campaign_id: input.campaignId } : {}) },
       });

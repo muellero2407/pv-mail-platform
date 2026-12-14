@@ -124,6 +124,14 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
               {data.suppression && <span className="badge error">Sperrliste: {SUPPRESSION[data.suppression.reason] ?? data.suppression.reason}</span>}
               <span className="badge neutral">{c.photovate_id ? (c.crm_deleted_at ? "in Photovate gelöscht" : c.crm_archived ? "in Photovate archiviert" : "aus Photovate") : "nur bei uns"}</span>
               {c.crm_newsletter_flag === 1 && <span className="badge neutral" title="ersetzt keine nachgewiesene Einwilligung">Haken „Newsletter“ in Photovate</span>}
+              {c.marketing_basis === "existing_customer" && (
+                <span
+                  className="badge neutral"
+                  title={`Werbung an Bestandskunden nach § 7 Abs. 3 UWG – keine Einwilligung. Gekennzeichnet${c.marketing_basis_at ? ` am ${new Date(c.marketing_basis_at).toLocaleDateString("de-DE")}` : ""}${c.marketing_basis_by ? ` von ${c.marketing_basis_by}` : ""}.`}
+                >
+                  Bestandskunde (§ 7 Abs. 3 UWG)
+                </span>
+              )}
             </div>
             <div className="contact-grid">
               <dl>
