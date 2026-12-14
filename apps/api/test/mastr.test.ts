@@ -147,6 +147,54 @@ describe("Register-Anlagen: Kontakte", () => {
   });
 });
 
+describe("Register-Anlagen: Betreibernummer", () => {
+  it("ordnet alle Anlagen eines Betreibers (auch ohne Anschrift, mehrere PLZ) zu", async () => {
+    const app = createApp({ accessKeys: () => keys });
+    const db = env.DB;
+    const n = String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
+    const abr = `ABR9${n}42`;
+    const other = `ABR9${n}4`; // abr beginnt mit dieser Nummer → darf nicht mitgefunden werden
+    const [plzA, plzB] = [String(10000 + Math.floor(Math.random() * 40000)), String(60000 + Math.floor(Math.random() * 30000))];
+    const pvA = `SEE2${n}01`;
+    const spA = `SEE2${n}02`;
+    const pvB = `SEE2${n}03`;
+    const pvOther = `SEE2${n}04`;
+    const e = {
+      ...(env as Env),
+      ASSETS: fakeAssets({
+        [`/data/mastr/abr/42.json.gz`]: { asOf: "2026-12-13", abr: { [abr]: [plzA, plzB] } },
+        [`/data/mastr/abr/${other.slice(-2)}.json.gz`]: { asOf: "2026-12-13", abr: { [other]: [plzA] } },
+        [`/data/mastr/${plzA}.json.gz`]: {
+          asOf: "2026-12-13",
+          plz: plzA,
+          pv: [
+            { n: pvA, s: "b", d: "2015-06-01", kwp: 8, sp: 1, b: abr },
+            { n: pvOther, s: "b", d: "2016-06-01", kwp: 5, b: other },
+          ],
+          sp: [{ n: spA, s: "b", d: "2015-06-01", kwh: 7, pv: pvA, b: abr }],
+        },
+        [`/data/mastr/${plzB}.json.gz`]: { asOf: "2026-12-13", plz: plzB, pv: [{ n: pvB, s: "b", d: "2023-01-01", kwp: 4, b: abr }], sp: [] },
+      }),
+    } as Env;
+    const call = async (path: string, method = "GET", body?: unknown) =>
+      app.request(`/api/admin${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, e);
+    const iso = new Date().toISOString();
+    const cid = `mo-${n}`;
+    await db.prepare(`INSERT INTO contacts (id, email, status, created_at, updated_at) VALUES (?, ?, 'subscribed', ?, ?)`).bind(cid, `${cid}@example.test`, iso, iso).run();
+
+    expect((await call(`/mastr/contacts/${cid}/plants`, "POST", { nr: `ABR9${n}99` })).status).toBe(404);
+    const r = await call(`/mastr/contacts/${cid}/plants`, "POST", { nr: ` ${abr.toLowerCase()} ` });
+    expect(await r.json()).toEqual({ ok: true, units: 3 });
+    const rows = await db.prepare(`SELECT mastr_nr, kind, plz, status, source FROM contact_plants WHERE contact_id = ? ORDER BY mastr_nr`).bind(cid).all();
+    expect(rows.results).toEqual([
+      { mastr_nr: pvA, kind: "pv", plz: plzA, status: "linked", source: "operator" },
+      { mastr_nr: spA, kind: "storage", plz: plzA, status: "linked", source: "operator" },
+      { mastr_nr: pvB, kind: "pv", plz: plzB, status: "linked", source: "operator" },
+    ]);
+    expect((await db.prepare(`SELECT plant_kwp, plant_storage_kwh FROM contacts WHERE id = ?`).bind(cid).first())).toEqual({ plant_kwp: 12, plant_storage_kwh: 7 });
+  });
+});
+
 describe("Register-Anlagen: Suche im Rohtext", () => {
   it("findet PV mit Speicher und Speicher mit PV ohne die Datei zu parsen", async () => {
     const { findInText } = await import("../src/mastr/plants.js");

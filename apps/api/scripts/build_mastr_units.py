@@ -8,7 +8,9 @@ Erzeugt:
      Straße/Hausnummer nur, wenn das Register sie veröffentlicht – bei privaten Kleinanlagen nicht).
      Die Dateien liegen in den Admin-Assets (nur mit Login erreichbar) – zu groß für D1.
   2. eine Migration mit Marktzahlen je PLZ für ganz Deutschland (Tabelle mastr_postal_stats).
-Keine Namen von Anlagenbetreibern, keine Koordinaten.
+  3. <out_dir>/abr/<NN>.json.gz: Betreibernummer (ABR…) → PLZ ihrer Anlagen im Umkreis (NN = letzte zwei Ziffern),
+     damit Anlagen eines Kunden über seine Betreibernummer gefunden werden (auch Kleinanlagen ohne Anschrift).
+Keine Namen von Anlagenbetreibern, keine Koordinaten. Die Betreibernummer selbst ist im öffentlichen Export enthalten.
 
 Aufruf:
   python3 -I apps/api/scripts/build_mastr_units.py <Gesamtdatenexport.zip> <Stand YYYY-MM-DD> <PLZ-Migration 0017> \
@@ -112,6 +114,7 @@ def main():
     shards = defaultdict(lambda: {"pv": [], "sp": []})
     stats = defaultdict(lambda: defaultdict(float))
     pv_with_storage = set()
+    abr_index = defaultdict(set)
 
     def base(r):
         st = keep_status.get(r.get("EinheitBetriebsstatus", ""))
@@ -146,11 +149,14 @@ def main():
                     "tech": txt(r.get("Batterietechnologie")),
                     "kop": txt(r.get("AcDcKoppelung")),
                     "pv": pv,
+                    "b": r.get("AnlagenbetreiberMastrNummer") or None,
                     "str": r.get("Strasse") or None,
                     "hnr": r.get("Hausnummer") or None,
                     "ort": r.get("Ort") or r.get("Gemeinde") or None,
                 }
                 shards[plz]["sp"].append({k: v for k, v in u.items() if v is not None})
+                if u["b"]:
+                    abr_index[u["b"]].add(plz)
         print(n, file=sys.stderr)
 
     for n in members(z, "EinheitenSolar"):
@@ -190,11 +196,14 @@ def main():
                     "ein": txt(r.get("Einspeisungsart")),
                     "ori": txt(r.get("Hauptausrichtung")),
                     "sp": 1 if has_sp else None,
+                    "b": r.get("AnlagenbetreiberMastrNummer") or None,
                     "str": r.get("Strasse") or None,
                     "hnr": r.get("Hausnummer") or None,
                     "ort": r.get("Ort") or r.get("Gemeinde") or None,
                 }
                 shards[plz]["pv"].append({k: v for k, v in u.items() if v is not None})
+                if u["b"]:
+                    abr_index[u["b"]].add(plz)
         print(n, file=sys.stderr)
 
     os.makedirs(out_dir, exist_ok=True)
@@ -219,6 +228,20 @@ def main():
             with open(os.path.join(out_dir, f"{plz}.a.json.gz"), "wb") as f:
                 f.write(gzip.compress(json.dumps(addr, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
     print(f"{len(shards)} Dateien, {total / 1e6:.1f} MB, mit Anschrift: {with_addr}", file=sys.stderr)
+
+    # Verzeichnis Betreibernummer → PLZ (in 100 Dateien nach den letzten zwei Ziffern).
+    abr_dir = os.path.join(out_dir, "abr")
+    os.makedirs(abr_dir, exist_ok=True)
+    for f in os.listdir(abr_dir):
+        if f.endswith(".json.gz"):
+            os.remove(os.path.join(abr_dir, f))
+    buckets = defaultdict(dict)
+    for abr, plzs in abr_index.items():
+        buckets[abr[-2:]][abr] = sorted(plzs)
+    for key, m in buckets.items():
+        with open(os.path.join(abr_dir, f"{key}.json.gz"), "wb") as f:
+            f.write(gzip.compress(json.dumps({"asOf": as_of, "abr": dict(sorted(m.items()))}, separators=(",", ":")).encode(), 9, mtime=0))
+    print(f"Betreiber im Umkreis: {len(abr_index)} in {len(buckets)} Dateien", file=sys.stderr)
 
     cols = ["pv_units", "pv_kwp", "pv_with_storage", "pv_eeg_ended", "pv_eeg_ending", "pv_new_12m", "sp_units", "sp_kwh"]
     rows = []

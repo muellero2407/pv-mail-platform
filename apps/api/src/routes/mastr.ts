@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { germanPostalCode } from "../enrichment/engine.js";
-import { checkAddresses, linkPlant, loadMastrMeta, MASTR_ATTRIBUTION, MASTR_NR, nextAddressBatch, updatePlantSummary } from "../mastr/plants.js";
+import { checkAddresses, linkOperatorPlants, linkPlant, loadMastrMeta, MASTR_ATTRIBUTION, MASTR_NR, nextAddressBatch, OPERATOR_NR, updatePlantSummary } from "../mastr/plants.js";
 import type { AppEnv } from "../types.js";
 
 const STATS_COLS = `plz, pv_units, pv_kwp, pv_with_storage, pv_eeg_ended, pv_eeg_ending, pv_new_12m, sp_units, sp_kwh`;
@@ -115,12 +115,24 @@ export function mastrRoutes() {
     });
   });
 
-  /** Anlage per MaStR-Nummer (SEE…) zuordnen; PLZ der Anlage, wenn sie nicht die des Kontakts ist. */
+  /**
+   * Anlage per MaStR-Nummer (SEE…) zuordnen; PLZ der Anlage, wenn sie nicht die des Kontakts ist.
+   * Mit Betreibernummer (ABR…) werden alle Anlagen dieses Betreibers im Datenbestand verknüpft (PLZ egal).
+   */
   app.post("/contacts/:id/plants", async (c) => {
     const db = c.env.DB;
     const id = c.req.param("id");
     const body = await c.req.json<{ nr?: unknown; plz?: unknown }>().catch(() => ({}) as { nr?: unknown; plz?: unknown });
     const nr = typeof body.nr === "string" ? body.nr.trim().toUpperCase().replace(/\s+/g, "") : "";
+    if (OPERATOR_NR.test(nr)) {
+      const exists = await db.prepare(`SELECT 1 FROM contacts WHERE id = ?`).bind(id).first();
+      if (!exists) return c.json({ error: "not_found" }, 404);
+      const r = await linkOperatorPlants(db, c.env.ASSETS, id, nr, c.get("user").email);
+      if (r.result === "not_in_data") return c.json({ error: "operator_data_missing" }, 404);
+      if (r.result === "not_found") return c.json({ error: "operator_not_found" }, 404);
+      if (r.result === "too_many") return c.json({ error: "operator_too_many" }, 400);
+      return c.json({ ok: true, units: r.units });
+    }
     if (!MASTR_NR.test(nr)) return c.json({ error: "invalid_number" }, 400);
     const contact = await db.prepare(`SELECT postal_code, country FROM contacts WHERE id = ?`).bind(id).first<{ postal_code: string | null; country: string | null }>();
     if (!contact) return c.json({ error: "not_found" }, 404);

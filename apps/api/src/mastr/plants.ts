@@ -19,6 +19,7 @@ export interface PvUnit {
   ein?: string;
   ori?: string;
   sp?: 1;
+  b?: string; // Betreibernummer (ABR…)
   str?: string;
   hnr?: string;
   ort?: string;
@@ -33,6 +34,7 @@ export interface StorageUnit {
   tech?: string;
   kop?: string;
   pv?: string;
+  b?: string; // Betreibernummer (ABR…)
   str?: string;
   hnr?: string;
   ort?: string;
@@ -49,6 +51,8 @@ export type PlantKind = "pv" | "storage";
 export type PlantStatus = "linked" | "suggested" | "rejected";
 
 export const MASTR_NR = /^SEE\d{9,15}$/;
+/** Betreibernummer (Marktakteur Anlagenbetreiber). */
+export const OPERATOR_NR = /^ABR\d{9,15}$/;
 
 /** Rohtext der (gzip-)Datei einer PLZ. null = PLZ nicht im Datenbestand (außerhalb des Umkreises). */
 export async function loadShardText(assets: Fetcher | undefined, plz: string, addressOnly = false): Promise<string | null> {
@@ -184,7 +188,7 @@ export interface PlantRow {
   kind: PlantKind;
   plz: string;
   status: PlantStatus;
-  source: "manual" | "address";
+  source: PlantSource;
   data: string;
   data_as_of: string | null;
   updated_at: string;
@@ -226,13 +230,15 @@ export async function updatePlantSummary(db: D1Database, contactId: string): Pro
     .run();
 }
 
-function upsertPlant(db: D1Database, contactId: string, kind: PlantKind, plz: string, unit: PvUnit | StorageUnit, asOf: string, status: PlantStatus, source: "manual" | "address", by: string, now: string) {
+export type PlantSource = "manual" | "address" | "operator";
+
+function upsertPlant(db: D1Database, contactId: string, kind: PlantKind, plz: string, unit: PvUnit | StorageUnit, asOf: string, status: PlantStatus, source: PlantSource, by: string, now: string) {
   return db
     .prepare(
       `INSERT INTO contact_plants (contact_id, mastr_nr, kind, plz, status, source, data, data_as_of, created_at, updated_at, updated_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (contact_id, mastr_nr) DO UPDATE SET data = excluded.data, data_as_of = excluded.data_as_of, plz = excluded.plz,
-         status = CASE WHEN contact_plants.status = 'rejected' AND excluded.source = 'address' THEN 'rejected'
+         status = CASE WHEN contact_plants.status = 'rejected' AND excluded.source IN ('address', 'operator') AND excluded.status = 'suggested' THEN 'rejected'
                        WHEN contact_plants.status = 'linked' AND excluded.status = 'suggested' THEN 'linked' ELSE excluded.status END,
          updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     )
@@ -260,6 +266,66 @@ export async function linkPlant(
   await db.batch(stmts);
   await updatePlantSummary(db, contactId);
   return "ok";
+}
+
+/** PLZ, in denen ein Betreiber (ABR…) Anlagen hat – aus /data/mastr/abr/<letzte zwei Ziffern>.json.gz. null = Datei fehlt. */
+export async function operatorPostalCodes(assets: Fetcher | undefined, abr: string): Promise<string[] | null> {
+  if (!assets || !OPERATOR_NR.test(abr)) return null;
+  const res = await assets.fetch(`https://assets.invalid/data/mastr/abr/${abr.slice(-2)}.json.gz`);
+  if (!res.ok || !res.body) return null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return null;
+  let text: string;
+  try {
+    text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  } catch {
+    return null;
+  }
+  // Nur den Eintrag dieses Betreibers lesen (Datei nicht ganz parsen).
+  const m = new RegExp(`"${abr}":(\\[[^\\]]*\\])`).exec(text);
+  if (!m) return [];
+  try {
+    const list = JSON.parse(m[1] ?? "[]") as unknown;
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && /^\d{5}$/.test(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Höchstens so viele PLZ-Dateien je Betreiber lesen (CPU-Grenze); Betreiber mit mehr Orten sind keine Privatkunden. */
+export const OPERATOR_MAX_PLZ = 6;
+
+/**
+ * Alle Anlagen eines Betreibers (ABR…) im Datenbestand mit dem Kontakt verknüpfen – auch private Kleinanlagen ohne Anschrift.
+ * status linked = vom Team eingetragen, suggested = aus einem Abgleich (Team bestätigt).
+ */
+export async function linkOperatorPlants(
+  db: D1Database,
+  assets: Fetcher | undefined,
+  contactId: string,
+  abr: string,
+  by: string,
+  status: "linked" | "suggested" = "linked",
+  now = new Date().toISOString(),
+): Promise<{ result: "ok" | "not_in_data" | "not_found" | "too_many"; units: number }> {
+  const plzs = await operatorPostalCodes(assets, abr);
+  if (plzs === null) return { result: "not_in_data", units: 0 };
+  if (!plzs.length) return { result: "not_found", units: 0 };
+  if (plzs.length > OPERATOR_MAX_PLZ) return { result: "too_many", units: 0 };
+  const stmts: D1PreparedStatement[] = [];
+  const needle = `"b":"${abr}"`;
+  for (const plz of plzs) {
+    const text = await loadShardText(assets, plz);
+    if (!text) continue;
+    const asOf = asOfOf(text);
+    const spAt = storageStart(text);
+    for (const u of objectsWith(text.slice(0, spAt), needle)) stmts.push(upsertPlant(db, contactId, "pv", plz, u as unknown as PvUnit, asOf, status, "operator", by, now));
+    for (const u of objectsWith(text.slice(spAt), needle)) stmts.push(upsertPlant(db, contactId, "storage", plz, u as unknown as StorageUnit, asOf, status, "operator", by, now));
+  }
+  if (!stmts.length) return { result: "not_found", units: 0 };
+  await db.batch(stmts);
+  await updatePlantSummary(db, contactId);
+  return { result: "ok", units: stmts.length };
 }
 
 interface AddressContact {

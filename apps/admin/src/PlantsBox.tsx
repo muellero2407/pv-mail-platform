@@ -22,7 +22,7 @@ export interface Plant {
   kind: "pv" | "storage";
   plz: string;
   status: "linked" | "suggested";
-  source: "manual" | "address";
+  source: "manual" | "address" | "operator";
   data: Unit;
   data_as_of: string | null;
   updated_by: string;
@@ -81,6 +81,16 @@ export function marketLine(m: Market): string {
 }
 
 /** Kontaktfenster: PV-Anlage/Speicher aus dem Marktstammdatenregister. */
+const PLANT_ERRORS: Record<string, string> = {
+  invalid_number: "Bitte die MaStR-Nummer der Einheit (SEE…) oder des Betreibers (ABR…) eingeben.",
+  unit_not_found: "Diese Nummer gibt es in dieser PLZ nicht. Liegt die Anlage an einer anderen Anschrift? Dann deren PLZ angeben.",
+  plz_not_in_data: "Für diese PLZ liegen keine Anlagendaten vor (nur im Umkreis des Firmensitzes).",
+  plz_required: "Für diese PLZ liegen keine Anlagendaten vor (nur im Umkreis des Firmensitzes).",
+  operator_not_found: "Zu dieser Betreibernummer gibt es keine Anlagen im Datenbestand (nur Umkreis des Firmensitzes).",
+  operator_too_many: "Dieser Betreiber hat Anlagen an mehr als 6 Orten – bitte die Anlagen einzeln per SEE-Nummer zuordnen.",
+  operator_data_missing: "Das Betreiber-Verzeichnis fehlt noch im Datenbestand.",
+};
+
 export function PlantsBox({ contactId }: { contactId: string }) {
   const [data, setData] = useState<PlantsData | null>(null);
   const [nr, setNr] = useState("");
@@ -110,17 +120,7 @@ export function PlantsBox({ contactId }: { contactId: string }) {
       return true;
     } catch (e) {
       const code = (e as { message?: string }).message ?? "";
-      setMsg({
-        kind: "error",
-        text:
-          code === "invalid_number"
-            ? "Bitte die MaStR-Nummer der Einheit eingeben (beginnt mit SEE)."
-            : code === "unit_not_found"
-              ? "Diese Nummer gibt es in dieser PLZ nicht. Liegt die Anlage an einer anderen Anschrift? Dann deren PLZ angeben."
-              : code === "plz_not_in_data" || code === "plz_required"
-                ? "Für diese PLZ liegen keine Anlagendaten vor (nur im Umkreis des Firmensitzes)."
-                : "Das hat nicht geklappt.",
-      });
+      setMsg({ kind: "error", text: PLANT_ERRORS[code] ?? "Das hat nicht geklappt." });
       return false;
     } finally {
       setBusy(false);
@@ -129,7 +129,7 @@ export function PlantsBox({ contactId }: { contactId: string }) {
 
   const base = `/api/admin/mastr/contacts/${encodeURIComponent(contactId)}/plants`;
   const add = () =>
-    act(() => request(base, { method: "POST", body: JSON.stringify({ nr, plz: plz.trim() || undefined }) }), "Anlage zugeordnet.").then((ok) => {
+    act(() => request(base, { method: "POST", body: JSON.stringify({ nr, plz: plz.trim() || undefined }) }), nr.trim().toUpperCase().startsWith("ABR") ? "Anlagen des Betreibers zugeordnet." : "Anlage zugeordnet.").then((ok) => {
       if (ok) {
         setNr("");
         setPlz("");
@@ -157,7 +157,7 @@ export function PlantsBox({ contactId }: { contactId: string }) {
                   {STATUS[p.data.s ?? ""] ?? ""}
                   {p.data.d && ` seit ${date(p.data.d)}`}
                   {eeg && <span className={eeg.soon ? "eeg-soon" : ""}> · {eeg.label}</span>} · {p.mastr_nr}
-                  {p.source === "address" ? " · aus Adressabgleich" : ""}
+                  {p.source === "address" ? " · aus Adressabgleich" : p.source === "operator" ? " · über Betreibernummer" : ""}
                   {" · "}
                   <button type="button" className="linklike" disabled={busy} onClick={() => void act(() => request(`${base}/${p.mastr_nr}`, { method: "DELETE" }))}>
                     entfernen
@@ -195,7 +195,7 @@ export function PlantsBox({ contactId }: { contactId: string }) {
             void add();
           }}
         >
-          <input value={nr} onChange={(e) => setNr(e.target.value)} placeholder="MaStR-Nummer, z. B. SEE912345678901" aria-label="MaStR-Nummer der Einheit" autoFocus />
+          <input value={nr} onChange={(e) => setNr(e.target.value)} placeholder="SEE… (Einheit) oder ABR… (Betreiber)" aria-label="MaStR-Nummer der Einheit oder des Betreibers" autoFocus />
           <input value={plz} onChange={(e) => setPlz(e.target.value)} placeholder={`PLZ der Anlage${data.plz ? ` (sonst ${data.plz})` : ""}`} inputMode="numeric" maxLength={5} aria-label="PLZ der Anlage" />
           <button type="submit" disabled={busy || !nr.trim()}>
             Zuordnen
@@ -209,7 +209,7 @@ export function PlantsBox({ contactId }: { contactId: string }) {
           <button
             type="button"
             className="linklike"
-            title="Die Nummer der Einheit (beginnt mit SEE) steht in der Registrierungsbestätigung bzw. bei der Netzanmeldung."
+            title="Einheit (SEE…) aus der Registrierungsbestätigung bzw. Netzanmeldung – oder Betreibernummer (ABR…): dann werden alle Anlagen dieses Betreibers zugeordnet, auch Kleinanlagen ohne Anschrift."
             onClick={() => setAdding(true)}
           >
             Anlage per MaStR-Nummer zuordnen
