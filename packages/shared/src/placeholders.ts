@@ -28,6 +28,8 @@ export interface PersonalData {
   geo_district?: string | null;
   distance_km?: number | null;
   drive_min?: number | null;
+  /** Eigene Felder: {key: formatierter Wert}, jedes Feld enthalten (leer = ""). */
+  custom?: Record<string, string>;
 }
 
 export type PlaceholderGroup = "Person" | "Kontakt & Anschrift" | "PV-Anlage" | "Region";
@@ -183,8 +185,11 @@ const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export function placeholderValue(key: string, data: PersonalData): string | null {
-  const def = BY_KEY.get(key.toLowerCase());
-  return def ? def.value(data) : null;
+  const k = key.toLowerCase();
+  const def = BY_KEY.get(k);
+  if (def) return def.value(data);
+  const own = data.custom?.[k];
+  return typeof own === "string" ? own.trim() : null;
 }
 
 /** Ersetzt alle bekannten Platzhalter. */
@@ -219,11 +224,12 @@ export const EXAMPLE_PERSON: PersonalData = {
 };
 
 /** Namen in {{…}}, die es nicht gibt (Tippfehler) – für Hinweise im Editor. */
-export function unknownPlaceholders(text: string): string[] {
+export function unknownPlaceholders(text: string, customKeys: string[] = []): string[] {
   const out = new Set<string>();
+  const own = new Set(customKeys);
   for (const m of text.matchAll(PLACEHOLDER_RE)) {
     const k = m[1]!.toLowerCase();
-    if (!BY_KEY.has(k) && !SYSTEM_KEYS.has(k)) out.add(m[1]!);
+    if (!BY_KEY.has(k) && !SYSTEM_KEYS.has(k) && !own.has(k)) out.add(m[1]!);
   }
   return [...out];
 }

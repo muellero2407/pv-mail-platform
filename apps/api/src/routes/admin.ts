@@ -6,6 +6,7 @@ import { createMailProvider } from "../mail/factory.js";
 import { assetRoutes, brandRoutes } from "./assets.js";
 import { campaignRoutes } from "./campaigns.js";
 import { segmentRoutes } from "./segments.js";
+import { customFieldRoutes } from "./custom-fields.js";
 import { crmRoutes } from "./crm.js";
 import { crmWriteRoutes } from "./crm-write.js";
 import { importRoutes } from "./import.js";
@@ -66,6 +67,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/testimonials", testimonialRoutes());
   app.route("/campaigns", campaignRoutes(deps));
   app.route("/segments", segmentRoutes());
+  app.route("/custom-fields", customFieldRoutes());
   app.route("/brand", brandRoutes());
   app.route("/assets", assetRoutes(deps));
 

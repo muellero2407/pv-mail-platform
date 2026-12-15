@@ -3,7 +3,8 @@ import { AB_LIMITS, AUDIENCE_ID, isValidEmail, normalizeAbConfig, MAX_AUDIENCE_B
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
-import { conditionWhere, countRecipients, recipientsWhere, SegmentTooComplexError } from "../segments/query.js";
+import { conditionWhere, countRecipients, loadSegmentContext, recipientsWhere, SegmentTooComplexError } from "../segments/query.js";
+import { loadCustomFields, placeholderValues } from "../custom-fields/store.js";
 import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import { parseDefinition } from "./segments.js";
 import {
@@ -357,9 +358,14 @@ export function campaignRoutes(deps: AppDeps) {
         .prepare(`SELECT c.id, c.email, ${PERSONAL_COLUMNS} FROM contacts c ${PERSONAL_JOIN} WHERE ${w.sql}${filter} ORDER BY ${order} LIMIT ?`)
         .bind(...w.params, ...(q ? [q] : []), random ? 1 : 10)
         .all<PersonalData & { id: string }>();
+      const own = await placeholderValues(db, rows.results.map((r) => r.id));
       return c.json({
         scope: w.scope,
-        items: rows.results.map(({ id, ...data }) => ({ id, name: [data.first_name, data.last_name].filter(Boolean).join(" ") || data.company || data.email, data })),
+        items: rows.results.map(({ id, ...data }) => ({
+          id,
+          name: [data.first_name, data.last_name].filter(Boolean).join(" ") || data.company || data.email,
+          data: { ...data, custom: own.get(id) ?? {} },
+        })),
       });
     } catch (e) {
       if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
@@ -389,7 +395,7 @@ export function campaignRoutes(deps: AppDeps) {
       const visible: Record<string, boolean> = {};
       const contactId = typeof body.contactId === "string" ? body.contactId : null;
       for (const [id, def] of defs) {
-        const w = conditionWhere(def);
+        const w = conditionWhere(def, await loadSegmentContext(db, def));
         counts[id] =
           (await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${scope.sql} AND (${w.sql})`).bind(...scope.params, ...w.params).first<{ n: number }>())?.n ?? 0;
         if (contactId)
@@ -408,16 +414,30 @@ export function campaignRoutes(deps: AppDeps) {
     const found = await load(db, c.req.param("id"));
     if (!found) return c.json({ error: "not_found" }, 404);
     const known = new Set(PLACEHOLDER_KEYS);
-    const keys = [...new Set((c.req.query("keys") ?? "").toLowerCase().split(",").map((k) => k.trim()))].filter((k) => known.has(k)).slice(0, 30);
+    const ownFields = new Map([...(await loadCustomFields(db)).values()].filter((f) => f.type !== "calc").map((f) => [f.key, f.id]));
+    const requested = [...new Set((c.req.query("keys") ?? "").toLowerCase().split(",").map((k) => k.trim()))];
+    const keys = requested.filter((k) => known.has(k)).slice(0, 30);
+    const ownKeys = requested.filter((k) => !known.has(k) && ownFields.has(k)).slice(0, 10);
     try {
       const w = await previewScope(db, found.campaign);
-      if (!keys.length) return c.json({ scope: w.scope, total: 0, missing: {} });
+      if (!keys.length && !ownKeys.length) return c.json({ scope: w.scope, total: 0, missing: {} });
       const rows = await db
         .prepare(`SELECT c.email, ${PERSONAL_COLUMNS} FROM contacts c ${PERSONAL_JOIN} WHERE ${w.sql} LIMIT 10000`)
         .bind(...w.params)
         .all<PersonalData>();
       const missing: Record<string, number> = Object.fromEntries(keys.map((k) => [k, 0]));
       for (const r of rows.results) for (const k of keys) if (!placeholderValue(k, r)) missing[k]!++;
+      // Eigene Felder: ohne gespeicherten Wert (gezählt in der Datenbank).
+      for (const k of ownKeys) {
+        const n = await db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM (SELECT c.id FROM contacts c WHERE ${w.sql} LIMIT 10000) x
+             WHERE NOT EXISTS (SELECT 1 FROM contact_field_values v WHERE v.contact_id = x.id AND v.field_id = ? AND v.value <> '')`,
+          )
+          .bind(...w.params, ownFields.get(k))
+          .first<{ n: number }>();
+        missing[k] = n?.n ?? 0;
+      }
       return c.json({ scope: w.scope, total: rows.results.length, missing });
     } catch (e) {
       if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);

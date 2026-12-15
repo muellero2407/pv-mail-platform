@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { PLACEHOLDERS, placeholderToken, type PlaceholderGroup } from "@pv/shared";
+import { customPlaceholders } from "./customPlaceholders";
 
 const GROUPS: PlaceholderGroup[] = ["Person", "Kontakt & Anschrift", "PV-Anlage", "Region"];
 
@@ -82,6 +83,28 @@ export function PlaceholderMenu({ onInsert, label = "{ } Platzhalter", className
               ))}
             </div>
           ))}
+          {customPlaceholders().length > 0 && (
+            <div>
+              <div className="ph-group">Eigene Felder</div>
+              {customPlaceholders().map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  role="menuitem"
+                  className="ph-item"
+                  title={p.hint || undefined}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onInsert(`{{${p.key}}}`);
+                    setOpen(false);
+                  }}
+                >
+                  <span>{p.label}</span>
+                  <small>{`{{${p.key}}}`}</small>
+                </button>
+              ))}
+            </div>
+          )}
           <a className="ph-help" href="#/einstellungen/platzhalter" target="_blank" rel="noreferrer">
             Alle Platzhalter erklärt …
           </a>

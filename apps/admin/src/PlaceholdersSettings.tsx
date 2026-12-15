@@ -22,7 +22,8 @@ export function PlaceholdersSettings() {
       <p className="muted">
         Platzhalter werden beim Versand durch die Angaben des jeweiligen Empfängers ersetzt. Sie funktionieren in Newslettern und Automations-Mails (Text, Überschriften,
         Buttons, Betreff, Vorschautext), in Benachrichtigungen ans Team sowie in Photovate-Notizen und -Aufgaben aus Automationen. Im Editor fügen Sie sie über
-        „{"{ }"} Platzhalter“ in der Textleiste bzw. neben dem Betreff ein.
+        „{"{ }"} Platzhalter“ in der Textleiste bzw. neben dem Betreff ein. Zusätzlich gibt es für jedes gepflegte{" "}
+        <a href="#/einstellungen/felder">eigene Feld</a> einen Platzhalter (Name steht dort in der Liste).
       </p>
       <div className="card">
         <h3>So funktioniert der Ersatztext</h3>

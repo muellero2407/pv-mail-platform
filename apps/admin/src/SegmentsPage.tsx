@@ -1,6 +1,9 @@
 import {
   allRules,
+  customFieldId,
+  customFieldMeta,
   defaultOp,
+  isCustomFieldRef,
   EMPTY_SEGMENT,
   hasConditions,
   OPS_BY_KIND,
@@ -16,6 +19,7 @@ import {
   type SegmentFieldMeta,
   type SegmentGroup,
   type SegmentRule,
+  type CustomFieldRef,
 } from "@pv/shared";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError } from "./api";
@@ -66,6 +70,22 @@ export const FIELD_ORDER: SegmentField[] = [
   "score",
   "in_segment",
 ];
+/** Anzeige-Angaben eines Feldes – feste Felder aus SEGMENT_FIELDS, eigene Felder (cf:<ID>) aus den Optionen. */
+export function fieldMetaOf(field: string, options: SegmentOptions | null | undefined, fallback?: (f: string) => SegmentFieldMeta | undefined): SegmentFieldMeta {
+  if (isCustomFieldRef(field)) {
+    const all = options?.customFields ?? [];
+    const f = all.find((x) => x.id === customFieldId(field));
+    if (!f) return { label: options ? "Gelöschtes eigenes Feld" : "Eigenes Feld …", kind: "options", cat: "custom", src: "eigenes Feld" };
+    const src = f.calc?.source ?? "";
+    const srcLabel = isCustomFieldRef(src) ? all.find((x) => x.id === customFieldId(src))?.label : SEGMENT_FIELDS[src as SegmentField]?.label;
+    return customFieldMeta(f, srcLabel);
+  }
+  return fallback?.(field) ?? SEGMENT_FIELDS[field as SegmentField] ?? { label: field, kind: "options" };
+}
+
+/** Eigene Felder als Feld-Kennungen für die Feldauswahl. */
+export const customFieldList = (options: SegmentOptions | null | undefined): CustomFieldRef[] => (options?.customFields ?? []).map((f) => `cf:${f.id}` as CustomFieldRef);
+
 /** Für Bedingungen an Newsletter-Bausteinen (ohne „Ist in Zielgruppe“). */
 export const AUDIENCE_FIELD_ORDER = FIELD_ORDER.filter((f) => !SEGMENT_FIELDS[f].segmentsOnly);
 
@@ -150,9 +170,17 @@ function SegmentList() {
 
 type OptionLists = Record<string, { id: string; name: string }[]> | null;
 
-export function describeRule(r: SegmentRule, options: OptionLists, meta: SegmentFieldMeta = SEGMENT_FIELDS[r.field]): string {
+const germanDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join(".") : (v ?? "…"));
+
+export function describeRule(r: { field: string; op: SegmentRule["op"]; values: string[] }, options: OptionLists, meta: SegmentFieldMeta = fieldMetaOf(r.field, options as SegmentOptions | null)): string {
   if (meta.kind === "boolean") return `${meta.label}: ${r.op === "yes" ? "ja" : "nein"}`;
-  const op = r.field in SEGMENT_FIELDS ? opLabel(r.field, r.op) : (OPS_BY_KIND[meta.kind].find((o) => o.op === r.op)?.label ?? r.op);
+  const op = opLabel(r.field, r.op, meta.kind);
+  if (meta.kind === "date") {
+    if (r.op === "set" || r.op === "empty") return `${meta.label} ${op}`;
+    if (r.op === "within" || r.op === "next" || r.op === "older") return `${meta.label} ${op.replace("…", r.values[0] ?? "…")}`;
+    if (r.op === "between") return `${meta.label} zwischen ${germanDate(r.values[0])} und ${germanDate(r.values[1])}`;
+    return `${meta.label} ${op} ${germanDate(r.values[0])}`;
+  }
   if (meta.kind === "number") {
     if (r.op === "set" || r.op === "empty") return `${meta.label} ${op}`;
     const unit = meta.unit ? ` ${meta.unit}` : "";
@@ -178,13 +206,13 @@ export function describeDefinition(def: SegmentDefinition, options: OptionLists)
 
 // ---------- Werte-Zählung (je Feld zwischengespeichert) ----------
 
-type ValueInfo = { counts?: Record<string, number>; range?: { min: number | null; max: number | null; withValue: number } };
+type ValueInfo = { counts?: Record<string, number>; range?: { min: number | string | null; max: number | string | null; withValue: number } };
 const valueCache = new Map<string, Promise<ValueInfo>>();
 function useValueInfo(field: string, kind: string, ids: string[], enabled: boolean): ValueInfo | null {
   const [info, setInfo] = useState<ValueInfo | null>(null);
   const key = `${field}|${ids.length}`;
   useEffect(() => {
-    if (!enabled || !(kind === "number" || (kind === "options" && ids.length > 0 && ids.length <= 60))) return;
+    if (!enabled || !(kind === "number" || kind === "date" || (kind === "options" && ids.length > 0 && ids.length <= 60))) return;
     let p = valueCache.get(key);
     if (!p) {
       p = segmentsApi.values(field, ids).catch(() => ({}));
@@ -214,7 +242,7 @@ function SegmentEditor({ id }: { id: string | null }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [picker, setPicker] = useState<null | ((f: SegmentField) => void)>(null);
+  const [picker, setPicker] = useState<null | ((f: SegmentRule["field"]) => void)>(null);
   const [openSample, setOpenSample] = useState<string | null>(null);
 
   useEffect(() => {
@@ -231,14 +259,15 @@ function SegmentEditor({ id }: { id: string | null }) {
   }, [id]);
 
   // Nur vollständige Regeln zählen; Struktur (Regeln, dann Gruppen) bleibt gleich, damit die Zählung je Zeile passt.
+  const done = useCallback((r: SegmentRule) => ruleComplete(r, fieldMetaOf(r.field, options).kind), [options]);
   const complete = useMemo<SegmentDefinition>(
     () => ({
       version: 1,
       match: def.match,
-      rules: def.rules.filter(ruleComplete),
-      groups: (def.groups ?? []).map((g) => ({ match: g.match, rules: g.rules.filter(ruleComplete) })).filter((g) => g.rules.length),
+      rules: def.rules.filter(done),
+      groups: (def.groups ?? []).map((g) => ({ match: g.match, rules: g.rules.filter(done) })).filter((g) => g.rules.length),
     }),
-    [def],
+    [def, done],
   );
   const key = JSON.stringify(complete);
 
@@ -273,26 +302,26 @@ function SegmentEditor({ id }: { id: string | null }) {
           .filter((g) => g.rules.length > 0),
       );
   };
-  const newRule = (field: SegmentField): SegmentRule => ({ field, op: defaultOp(field), values: [] });
+  const newRule = (field: SegmentRule["field"]): SegmentRule => ({ field, op: defaultOp(field, fieldMetaOf(field, options).kind), values: [] });
   const addRule = (group: number | null) =>
-    setPicker(() => (f: SegmentField) => {
+    setPicker(() => (f: SegmentRule["field"]) => {
       if (group === null) change({ ...def, rules: [...def.rules, newRule(f)] });
       else setGroups(groups.map((g, gi) => (gi === group ? { ...g, rules: [...g.rules, newRule(f)] } : g)));
     });
   const addGroup = () =>
-    setPicker(() => (f: SegmentField) => setGroups([...groups, { match: def.match === "all" ? "any" : "all", rules: [newRule(f)] }]));
+    setPicker(() => (f: SegmentRule["field"]) => setGroups([...groups, { match: def.match === "all" ? "any" : "all", rules: [newRule(f)] }]));
 
   // Zeilen-Index für die Zählung: erst vollständige Regeln, dann Gruppen mit vollständigen Regeln.
   const countFor = (p: Path, r: SegmentRule | null): { alone: number; after: number | null } | null => {
     if (!analysis) return null;
     if (p.group === null) {
-      if (!r || !ruleComplete(r)) return null;
-      const idx = def.rules.slice(0, p.index + 1).filter(ruleComplete).length - 1;
+      if (!r || !done(r)) return null;
+      const idx = def.rules.slice(0, p.index + 1).filter(done).length - 1;
       return analysis.items[idx] ?? null;
     }
     const g = groups[p.group];
-    if (!g || !g.rules.some(ruleComplete)) return null;
-    const idx = complete.rules.length + groups.slice(0, p.group + 1).filter((x) => x.rules.some(ruleComplete)).length - 1;
+    if (!g || !g.rules.some(done)) return null;
+    const idx = complete.rules.length + groups.slice(0, p.group + 1).filter((x) => x.rules.some(done)).length - 1;
     return analysis.items[idx] ?? null;
   };
 
@@ -329,12 +358,13 @@ function SegmentEditor({ id }: { id: string | null }) {
       rule={r}
       options={options}
       optionList={r.field === "in_segment" ? segOptions : undefined}
+      fieldMeta={fieldMetaOf(r.field, options)}
       joiner={joiner}
       withCounts
       count={p.group === null ? countFor(p, r) : null}
       onChange={(nr) => setRuleAt(p, nr)}
       onRemove={() => setRuleAt(p, null)}
-      onPickField={() => setPicker(() => (f: SegmentField) => setRuleAt(p, newRule(f)))}
+      onPickField={() => setPicker(() => (f: SegmentRule["field"]) => setRuleAt(p, newRule(f)))}
     />
   );
 
@@ -471,7 +501,8 @@ function SegmentEditor({ id }: { id: string | null }) {
       </div>
       {picker && (
         <FieldPicker
-          fields={FIELD_ORDER.filter((f) => (f !== "tag" || (options?.tag.length ?? 0) > 0) && (f !== "in_segment" || segOptions.length > 0))}
+          fields={[...FIELD_ORDER.filter((f) => (f !== "tag" || (options?.tag.length ?? 0) > 0) && (f !== "in_segment" || segOptions.length > 0)), ...customFieldList(options)]}
+          meta={(f) => fieldMetaOf(f, options)}
           onPick={(f) => {
             picker(f);
             setPicker(null);
@@ -525,11 +556,11 @@ export function FieldPicker({
 }: {
   fields: string[];
   meta?: (f: string) => SegmentFieldMeta;
-  onPick: (f: SegmentField) => void;
+  onPick: (f: SegmentRule["field"]) => void;
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
-  const cats = SEGMENT_CATEGORIES.filter((c) => fields.some((f) => (meta(f).cat ?? "contact") === c.id));
+  const cats = SEGMENT_CATEGORIES.filter((c) => c.id === "custom" || fields.some((f) => (meta(f).cat ?? "contact") === c.id));
   const [cat, setCat] = useState<SegmentCategory>(cats[0]?.id ?? "contact");
   const needle = q.trim().toLowerCase();
   const shown = fields.filter((f) => {
@@ -541,7 +572,7 @@ export function FieldPicker({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const kindName: Record<string, string> = { options: "Auswahl", text: "Text", boolean: "Ja/Nein", number: "Zahl", segment: "Zielgruppe" };
+  const kindName: Record<string, string> = { options: "Auswahl", text: "Text", boolean: "Ja/Nein", number: "Zahl", date: "Datum", segment: "Zielgruppe" };
   return (
     <div className="modal-backdrop seg-picker-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="seg-picker" role="dialog" aria-label="Feld auswählen">
@@ -561,14 +592,18 @@ export function FieldPicker({
             {shown.map((f) => {
               const m = meta(f);
               return (
-                <button key={f} type="button" className="seg-picker-item" onClick={() => onPick(f as SegmentField)}>
+                <button key={f} type="button" className="seg-picker-item" onClick={() => onPick(f as SegmentRule["field"])}>
                   {m.src && <span className="src">{m.src}</span>}
                   <strong>{m.label}</strong> <span className="kind">{kindName[m.kind]}</span>
                   {m.hint && <p>{m.hint}</p>}
                 </button>
               );
             })}
-            {shown.length === 0 && <p className="hint">Kein Feld gefunden.</p>}
+            {shown.length === 0 && (
+              <p className="hint">
+                {!needle && cat === "custom" ? "Noch keine eigenen Felder – anlegen unter Einstellungen → Eigene Felder." : "Kein Feld gefunden."}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -613,13 +648,14 @@ export function RuleRow<R extends RuleLike>({
   /** Feld wechseln (öffnet die Feldauswahl). */
   onPickField?: () => void;
 }) {
-  const meta = fieldMeta ?? SEGMENT_FIELDS[r.field as SegmentField];
+  const meta = fieldMeta ?? fieldMetaOf(r.field, options);
   const opts = meta.kind === "options" || meta.kind === "segment" ? (optionList ?? (options as OptionLists)?.[r.field] ?? []) : [];
   const [text, setText] = useState(r.values.join(", "));
   const info = useValueInfo(r.field, meta.kind, meta.kind === "options" ? opts.map((o) => o.id) : [], !!withCounts && !disabled);
+  const isDays = r.op === "within" || r.op === "next" || r.op === "older";
   const toggle = (v: string) => onChange({ ...r, values: r.values.includes(v) ? r.values.filter((x) => x !== v) : [...r.values, v] });
   const ops = OPS_BY_KIND[meta.kind];
-  const label = (op: SegmentRule["op"]) => (r.field in SEGMENT_FIELDS ? opLabel(r.field as SegmentField, op) : (ops.find((o) => o.op === op)?.label ?? op));
+  const label = (op: SegmentRule["op"]) => opLabel(r.field, op, meta.kind);
   const numberInput = (i: number, ph: string) => (
     <input
       type="text"
@@ -657,7 +693,12 @@ export function RuleRow<R extends RuleLike>({
             value={r.op}
             onChange={(e) => {
               const op = e.target.value as SegmentRule["op"];
-              onChange({ ...r, op, values: meta.kind === "number" ? (op === "set" || op === "empty" ? [] : r.values.slice(0, op === "between" ? 2 : 1)) : r.values });
+              const days = (o: SegmentRule["op"]) => o === "within" || o === "next" || o === "older";
+              let values = r.values;
+              if (meta.kind === "number") values = op === "set" || op === "empty" ? [] : r.values.slice(0, op === "between" ? 2 : 1);
+              // Datum: Wechsel zwischen „Tage“ und „Datum“ leert die Eingabe.
+              if (meta.kind === "date") values = op === "set" || op === "empty" || days(op) !== days(r.op) ? [] : r.values.slice(0, op === "between" ? 2 : 1);
+              onChange({ ...r, op, values });
             }}
             aria-label="Vergleich"
           >
@@ -685,7 +726,44 @@ export function RuleRow<R extends RuleLike>({
           {meta.unit && <span className="muted">{meta.unit}</span>}
           {info?.range && info.range.min !== null && (
             <span className="hint" style={{ margin: 0 }}>
-              Im Bestand: {nf.format(info.range.min)} – {nf.format(info.range.max ?? info.range.min)} {meta.unit ?? ""} ({nf.format(info.range.withValue)} mit Wert)
+              Im Bestand: {nf.format(Number(info.range.min))} – {nf.format(Number(info.range.max ?? info.range.min))} {meta.unit ?? ""} ({nf.format(info.range.withValue)} mit Wert)
+            </span>
+          )}
+        </div>
+      )}
+      {meta.kind === "date" && r.op !== "set" && r.op !== "empty" && (
+        <div className="row" style={{ alignItems: "center", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+          {isDays ? (
+            <>
+              <input
+                type="text"
+                inputMode="numeric"
+                className="seg-num"
+                value={r.values[0] ?? ""}
+                placeholder="z. B. 365"
+                onChange={(e) => onChange({ ...r, values: [e.target.value.replace(/\D/g, "").slice(0, 5)] })}
+              />
+              <span className="muted">Tage</span>
+            </>
+          ) : (
+            [0, ...(r.op === "between" ? [1] : [])].map((i) => (
+              <span key={i} className="row" style={{ alignItems: "center", gap: 6 }}>
+                {i === 1 && "und"}
+                <input
+                  type="date"
+                  value={r.values[i] ?? ""}
+                  onChange={(e) => {
+                    const next = [...r.values];
+                    next[i] = e.target.value;
+                    onChange({ ...r, values: next.slice(0, r.op === "between" ? 2 : 1).map((x) => x ?? "") });
+                  }}
+                />
+              </span>
+            ))
+          )}
+          {info?.range && info.range.min !== null && (
+            <span className="hint" style={{ margin: 0 }}>
+              Im Bestand: {germanDate(String(info.range.min))} – {germanDate(String(info.range.max ?? info.range.min))} ({nf.format(info.range.withValue)} mit Wert)
             </span>
           )}
         </div>

@@ -20,6 +20,7 @@ import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 import { parseDefinition } from "../routes/segments.js";
 import { recipientsWhere } from "../segments/query.js";
+import { placeholderValues } from "../custom-fields/store.js";
 import { extractLinks, forMessage, interestsFromDesign, prepareTrackedHtml, sameUrl, trackingToken } from "../tracking/links.js";
 
 /** Nach dieser Zeit gilt eine Reservierung als verwaist (Consumer abgebrochen). */
@@ -383,6 +384,8 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
   // Bausteine „nur für bestimmte Empfänger“: einmal je Päckchen für alle Empfänger prüfen.
   const audiences = audiencesOf(c.design_json);
   const visible = await visibleBlocks(db, audiences, rows.results.map((r) => r.contact_id ?? ""));
+  // Eigene Felder als Platzhalter (eine Abfrage je Päckchen).
+  const own = await placeholderValues(db, rows.results.map((r) => r.contact_id ?? ""));
 
   for (const m of rows.results) {
     const iso = now().toISOString();
@@ -393,7 +396,7 @@ export async function processSendJob(env: Env, job: SendJob, provider?: MailProv
       .run();
     if (!claim.meta.changes) continue; // gerade von einem anderen Durchlauf in Arbeit oder schon erledigt
 
-    const person: PersonalData = { ...m, email: m.email ?? m.address };
+    const person: PersonalData = { ...m, email: m.email ?? m.address, custom: own.get(m.contact_id ?? "") ?? {} };
     let outcome;
     try {
       const useB = !!ab && usesVariantB(m.variant, abState);

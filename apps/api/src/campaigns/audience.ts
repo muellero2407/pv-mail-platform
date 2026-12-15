@@ -2,7 +2,7 @@
  * Bausteine „nur für bestimmte Empfänger“ beim Versand auswerten (Logik der Markierungen: packages/shared/src/audience.ts).
  */
 import { applyAudience, blockAudiences, MAX_AUDIENCE_BLOCKS, type SegmentDefinition } from "@pv/shared";
-import { conditionWhere } from "../segments/query.js";
+import { conditionWhere, loadSegmentContext } from "../segments/query.js";
 
 export type Audiences = Map<string, SegmentDefinition>;
 
@@ -17,7 +17,7 @@ export async function visibleBlocks(db: D1Database, audiences: Audiences, contac
   const out = new Map(ids.map((id) => [id, new Set<string>()]));
   if (!ids.length || !audiences.size) return out;
   for (const [blockId, def] of audiences) {
-    const w = conditionWhere(def);
+    const w = conditionWhere(def, await loadSegmentContext(db, def));
     const rows = await db
       .prepare(`SELECT c.id FROM contacts c WHERE c.id IN (${ids.map(() => "?").join(",")}) AND (${w.sql})`)
       .bind(...ids, ...w.params)

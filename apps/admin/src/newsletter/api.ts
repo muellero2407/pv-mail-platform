@@ -1,4 +1,4 @@
-import type { AbConfig, AbState, AbVariantResult, Brand, PersonalData, SegmentDefinition } from "@pv/shared";
+import type { AbConfig, AbState, AbVariantResult, Brand, CustomField, PersonalData, SegmentDefinition } from "@pv/shared";
 import { ApiError, request } from "../api";
 import type { Block, Design } from "./design";
 
@@ -252,7 +252,11 @@ export interface SegmentOption {
   id: string;
   name: string;
 }
-export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "drive_time" | "district" | "in_segment", SegmentOption[]>;
+export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "drive_time" | "district" | "in_segment", SegmentOption[]> & {
+  /** Eigene Felder (Einstellungen → Eigene Felder); Auswahlwerte stehen unter "cf:<ID>". */
+  customFields?: CustomField[];
+  [cf: `cf:${string}`]: SegmentOption[] | undefined;
+};
 export interface SegmentAnalysis {
   all: number;
   total: number;
@@ -282,7 +286,7 @@ export const segmentsApi = {
   analyze: (definition: SegmentDefinition, id: string | null) =>
     request<SegmentAnalysis>("/api/admin/segments/analyze", { method: "POST", body: JSON.stringify({ definition, id }) }),
   values: (field: string, values: string[]) =>
-    request<{ counts?: Record<string, number>; range?: { min: number | null; max: number | null; withValue: number } }>("/api/admin/segments/values", {
+    request<{ counts?: Record<string, number>; range?: { min: number | string | null; max: number | string | null; withValue: number } }>("/api/admin/segments/values", {
       method: "POST",
       body: JSON.stringify({ field, values }),
     }),

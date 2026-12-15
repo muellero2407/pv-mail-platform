@@ -4,6 +4,7 @@
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
 import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SegmentDefinition, type SocialNetwork, AUDIENCE_ID, audienceStart, audienceEnd, MAX_AUDIENCE_BLOCKS } from "@pv/shared";
+import { customPlaceholderKeys, examplePerson } from "./customPlaceholders";
 
 export type Align = "left" | "center" | "right";
 
@@ -638,13 +639,13 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
   if (conditional > MAX_AUDIENCE_BLOCKS) w.push(`Höchstens ${MAX_AUDIENCE_BLOCKS} Bausteine mit „nur für bestimmte Empfänger“ – weitere werden allen gezeigt.`);
   if (design.blocks.some((b) => b.audience && b.audience.rules.length === 0))
     w.push("Ein Baustein ist auf „nur für bestimmte Empfänger“ gestellt, hat aber noch keine Bedingung – er wird allen gezeigt.");
-  const unknown = unknownPlaceholders(`${subject}\n${JSON.stringify(design)}`);
+  const unknown = unknownPlaceholders(`${subject}\n${JSON.stringify(design)}`, customPlaceholderKeys());
   if (unknown.length)
     w.push(`Unbekannter Platzhalter: ${unknown.map((k) => `{{${k}}}`).join(", ")} – bleibt so in der Mail stehen (Liste: Einstellungen → Platzhalter).`);
   return [...new Set(w)];
 }
 
 /** Vorschau: Platzhalter mit Beispieldaten (oder den Daten eines echten Kontakts) füllen. */
-export function previewPersonalize(html: string, data: PersonalData = EXAMPLE_PERSON): string {
+export function previewPersonalize(html: string, data: PersonalData = examplePerson()): string {
   return personalize(html, data, "html").replace(/\{\{unsubscribe_url\}\}/g, "#");
 }

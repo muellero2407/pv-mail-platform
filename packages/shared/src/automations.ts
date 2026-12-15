@@ -3,6 +3,7 @@
  * Bedingungen verzweigen in einen Ja- und einen Nein-Zweig; danach geht es gemeinsam weiter.
  * Gemeinsame Typen und Prüfung für API und Admin.
  */
+import { isCustomFieldRef, type CustomFieldRef } from "./custom-fields.js";
 import { normalizeRule, SEGMENT_FIELDS, type SegmentFieldMeta, type SegmentField, type SegmentOp } from "./segments.js";
 
 export const AUTOMATION_TRIGGERS = [
@@ -67,6 +68,8 @@ export type AutomationStep =
   | { id: string; type: "email"; campaignId: string; mode: "marketing" | "lead_reply" }
   | { id: string; type: "notify"; to: string; subject: string; message: string }
   | { id: string; type: "tag"; action: "add" | "remove"; tag: string }
+  /** Eigenes Feld setzen (value) oder leeren (value null). Wert wird beim Aktivieren gegen das Feld geprüft. */
+  | { id: string; type: "set_field"; fieldId: string; value: string | null }
   | { id: string; type: "crm_note"; text: string; details: boolean }
   | {
       id: string;
@@ -84,7 +87,7 @@ export type AutomationStep =
   | { id: string; type: "end" };
 
 /** Bedingungen: alle Zielgruppen-Felder plus Automations-eigene. */
-export type ConditionField = SegmentField | "subscribed" | "email_opened" | "email_clicked" | "interest";
+export type ConditionField = SegmentField | CustomFieldRef | "subscribed" | "email_opened" | "email_clicked" | "interest";
 
 export interface ConditionRule {
   field: ConditionField;
@@ -92,7 +95,7 @@ export interface ConditionRule {
   values: string[];
 }
 
-export const CONDITION_FIELDS: Record<ConditionField, SegmentFieldMeta> = {
+export const CONDITION_FIELDS: Record<Exclude<ConditionField, CustomFieldRef>, SegmentFieldMeta> = {
   subscribed: { label: "Ist Newsletter-Abonnent", kind: "boolean" },
   email_clicked: { label: "Hat in E-Mail geklickt", kind: "options", hint: "Zur Auswahl: Mails dieser Automation, die vor der Bedingung verschickt werden, und bereits versendete Newsletter. Gezählt wird nur ein echter Klick (ohne Virenscanner)." },
   email_opened: { label: "Hat E-Mail geöffnet", kind: "options", hint: "Öffnungen sind nur ein Richtwert (Bildersperren, Apple Mail) – Klicks sind verlässlicher" },
@@ -109,6 +112,7 @@ export const STEP_LABEL: Record<AutomationStepType, string> = {
   email: "E-Mail senden",
   notify: "Team benachrichtigen",
   tag: "Merkmal setzen/entfernen",
+  set_field: "Eigenes Feld setzen",
   crm_note: "Notiz in Photovate",
   crm_task: "Aufgabe in Photovate",
   condition: "Bedingung (Ja/Nein)",
@@ -168,12 +172,15 @@ export function normalizeConditionRules(raw: unknown): ConditionRule[] {
     if (!r || typeof r !== "object") continue;
     const o = r as { field?: unknown; op?: unknown; values?: unknown };
     if (typeof o.field !== "string") continue;
-    if (o.field in SEGMENT_FIELDS) {
+    if (isCustomFieldRef(o.field)) {
+      const n = normalizeRule(o);
+      if (n) out.push(n);
+    } else if (o.field in SEGMENT_FIELDS) {
       if (SEGMENT_FIELDS[o.field as SegmentField].segmentsOnly) continue;
       const n = normalizeRule(o);
       if (n) out.push(n);
     } else if (EXTRA_FIELDS.has(o.field)) {
-      const field = o.field as ConditionField;
+      const field = o.field as Exclude<ConditionField, CustomFieldRef>;
       const kind = CONDITION_FIELDS[field].kind;
       if (kind === "boolean") {
         if (o.op === "yes" || o.op === "no") out.push({ field, op: o.op, values: [] });
@@ -219,6 +226,11 @@ export function normalizeDefinition(raw: unknown): AutomationDefinition {
         case "tag":
           steps.push({ id, type: "tag", action: o.action === "remove" ? "remove" : "add", tag: str(o.tag, 60).replace(/\s+/g, " ").trim() });
           break;
+        case "set_field": {
+          const fieldId = str(o.fieldId, 26);
+          steps.push({ id, type: "set_field", fieldId: /^[0-9A-HJKMNP-TV-Z]{26}$/.test(fieldId) ? fieldId : "", value: o.value === null || o.value === undefined ? null : str(o.value, 500).trim() });
+          break;
+        }
         case "crm_note":
           steps.push({ id, type: "crm_note", text: str(o.text, 4000), details: o.details !== false });
           break;
@@ -307,8 +319,8 @@ export function activationProblems(
   const all = flattenSteps(def.steps);
   const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");
-  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag" || s.type === "crm_note" || s.type === "crm_task"))
-    out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung, Merkmal oder Photovate).");
+  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag" || s.type === "set_field" || s.type === "crm_note" || s.type === "crm_task"))
+    out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung, Merkmal, Feld oder Photovate).");
   for (const s of all) {
     const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
     if (s.type === "email") {
@@ -320,6 +332,8 @@ export function activationProblems(
       if (!parseRecipientList(s.to).length && !opts.defaultNotifyRecipients) out.push(`${n}: Empfänger der Benachrichtigung fehlt.`);
     }
     if (s.type === "tag" && !s.tag) out.push(`${n}: Name des Merkmals fehlt.`);
+    if (s.type === "set_field" && !s.fieldId) out.push(`${n}: Bitte ein eigenes Feld wählen.`);
+    if (s.type === "set_field" && s.fieldId && s.value === "") out.push(`${n}: Bitte einen Wert eingeben (oder „leeren“ wählen).`);
     if (s.type === "crm_note" && !s.text.trim()) out.push(`${n}: Text der Photovate-Notiz fehlt.`);
     if (s.type === "crm_task" && !s.title) out.push(`${n}: Titel der Photovate-Aufgabe fehlt.`);
     if (s.type === "condition" && !s.rules.length) out.push(`${n}: Die Bedingung hat noch keine Regel (oder es fehlt eine Auswahl).`);

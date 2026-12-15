@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { defaultOp, ruleComplete, SEGMENT_FIELDS, SEGMENT_LIMITS, type SegmentDefinition, type SegmentField, type SegmentRule } from "@pv/shared";
-import { AUDIENCE_FIELD_ORDER, describeRule, RuleRow } from "../SegmentsPage";
+import { defaultOp, ruleComplete, SEGMENT_FIELDS, SEGMENT_LIMITS, type SegmentDefinition, type SegmentRule } from "@pv/shared";
+import { AUDIENCE_FIELD_ORDER, customFieldList, describeRule, fieldMetaOf, RuleRow } from "../SegmentsPage";
 import { newsletterApi, segmentsApi, type SegmentOptions } from "./api";
 
 let optionsCache: Promise<SegmentOptions> | null = null;
@@ -45,7 +45,7 @@ export function AudienceEditor({
   }, [on]);
 
   // Zählung (verzögert, nur vollständige Regeln)
-  const complete = def.rules.filter(ruleComplete);
+  const complete = def.rules.filter((r) => ruleComplete(r, fieldMetaOf(r.field, options).kind));
   const key = JSON.stringify({ m: def.match, r: complete });
   useEffect(() => {
     if (!on || !complete.length) {
@@ -67,7 +67,7 @@ export function AudienceEditor({
   }, [on, key, campaignId, blockId]);
 
   const setRules = (rules: SegmentRule[]) => onChange({ ...def, rules });
-  const addRule = (field: SegmentField) => setRules([...def.rules, { field, op: defaultOp(field), values: [] }]);
+  const addRule = (field: SegmentRule["field"]) => setRules([...def.rules, { field, op: defaultOp(field, fieldMetaOf(field, options).kind), values: [] }]);
 
   return (
     <div className={`aud ${on ? "on" : ""}`}>
@@ -107,7 +107,7 @@ export function AudienceEditor({
             <select
               className="aud-add"
               value=""
-              onChange={(e) => e.target.value && addRule(e.target.value as SegmentField)}
+              onChange={(e) => e.target.value && addRule(e.target.value as SegmentRule["field"])}
               aria-label="Bedingung hinzufügen"
             >
               <option value="">+ Bedingung hinzufügen …</option>
@@ -116,6 +116,15 @@ export function AudienceEditor({
                   {SEGMENT_FIELDS[f].label}
                 </option>
               ))}
+              {customFieldList(options).length > 0 && (
+                <optgroup label="Eigene Felder">
+                  {customFieldList(options).map((f) => (
+                    <option key={f} value={f}>
+                      {fieldMetaOf(f, options).label}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           )}
           {error && <p className="msg error">{error}</p>}

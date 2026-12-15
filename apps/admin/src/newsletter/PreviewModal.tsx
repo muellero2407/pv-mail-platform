@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { applyAudience, EXAMPLE_PERSON, PLACEHOLDER_RE, PLACEHOLDERS, type SegmentDefinition } from "@pv/shared";
+import { applyAudience, PLACEHOLDER_RE, placeholderValue, type SegmentDefinition } from "@pv/shared";
+import { examplePerson, placeholderLabel } from "./customPlaceholders";
 import { newsletterApi, type PreviewPerson } from "./api";
 import { previewPersonalize } from "./design";
 
-const LABEL = new Map(PLACEHOLDERS.map((p) => [p.key, p.label]));
 const nf = new Intl.NumberFormat("de-DE");
 
 /** Verwendete Platzhalter mit ihren Ersatztexten (ein Name kann mehrmals mit unterschiedlichem Ersatz vorkommen). */
@@ -11,7 +11,7 @@ function usedPlaceholders(text: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const m of text.matchAll(new RegExp(PLACEHOLDER_RE.source, "g"))) {
     const key = m[1]!.toLowerCase();
-    if (!LABEL.has(key)) continue;
+    if (!placeholderLabel(key)) continue;
     const set = out.get(key) ?? new Set<string>();
     set.add((m[2] ?? "").trim());
     out.set(key, set);
@@ -139,12 +139,12 @@ export function PreviewModal({
     }
   };
 
-  const data = person?.data ?? EXAMPLE_PERSON;
+  const data = person?.data ?? examplePerson();
   // Beispieldaten: alle Bausteine zeigen. Echter Kontakt: nur seine Fassung (bis die Prüfung da ist, ebenfalls alle).
   const shownHtml = applyAudience(html, person && audVisible ? (id) => audVisible[id] ?? true : null);
   const hiddenHere = person && audVisible ? audienceIds.filter((id) => audVisible[id] === false) : [];
   const who = scope === "recipients" ? "Empfänger" : "Kontakte";
-  const missingHere = usedKeys.filter((k) => !PLACEHOLDERS.find((p) => p.key === k)!.value(data));
+  const missingHere = usedKeys.filter((k) => !placeholderValue(k, data));
 
   return (
     <div className="modal" onClick={onClose}>
@@ -270,7 +270,7 @@ export function PreviewModal({
               {usedKeys.length > 0 && <h4>Platzhalter in dieser Mail</h4>}
               {person && missingHere.length > 0 && (
                 <p className="pv-note">
-                  Bei {person.name} fehlt: {missingHere.map((k) => LABEL.get(k)).join(", ")} – dort steht der Ersatztext.
+                  Bei {person.name} fehlt: {missingHere.map((k) => placeholderLabel(k)).join(", ")} – dort steht der Ersatztext.
                 </p>
               )}
               <ul className="pv-cov">
@@ -281,7 +281,7 @@ export function PreviewModal({
                   return (
                     <li key={k}>
                       <div className="pv-cov-head">
-                        <strong>{LABEL.get(k)}</strong>
+                        <strong>{placeholderLabel(k)}</strong>
                         {n !== undefined && (
                           <span className={n ? "pv-miss" : "pv-ok"}>
                             {n ? `fehlt bei ${nf.format(n)}` : "bei allen vorhanden"}

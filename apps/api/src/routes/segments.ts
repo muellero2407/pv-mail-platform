@@ -1,8 +1,31 @@
 import { DISTANCE_OPTIONS, EEG_END_LABEL, EEG_END_OPTIONS, MARKET_EEG_OPTIONS, MARKET_STORAGE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
 import { Hono } from "hono";
-import { allRules, normalizeSegment, SEGMENT_FIELDS, SEGMENT_LIMITS, segmentRefs, type SegmentDefinition, type SegmentField } from "@pv/shared";
+import {
+  allRules,
+  customFieldId,
+  isCustomFieldRef,
+  normalizeSegment,
+  SEGMENT_FIELDS,
+  SEGMENT_LIMITS,
+  segmentRefs,
+  type SegmentDefinition,
+  type SegmentField,
+  type SegmentRule,
+} from "@pv/shared";
+import { loadCustomFields } from "../custom-fields/store.js";
 import { newId } from "../lib/ids.js";
-import { countRecipients, definitionItemsSql, loadSegmentRefs, RECIPIENT_BASE, sampleRecipients, segmentRuleSql, segmentWhere, SegmentTooComplexError, type SegmentRefs } from "../segments/query.js";
+import {
+  countRecipients,
+  definitionItemsSql,
+  loadSegmentContext,
+  loadSegmentRefs,
+  RECIPIENT_BASE,
+  sampleRecipients,
+  segmentRuleSql,
+  segmentWhere,
+  SegmentTooComplexError,
+  type SegmentRefs,
+} from "../segments/query.js";
 import type { AppEnv } from "../types.js";
 
 const CONTACT_TYPES = [
@@ -95,6 +118,13 @@ export function segmentRoutes() {
         .all<{ id: string; name: string; n: number }>(),
       db.prepare(`SELECT id, name FROM segments ORDER BY name COLLATE NOCASE`).all<{ id: string; name: string }>(),
     ]);
+    const custom = [...(await loadCustomFields(db)).values()];
+    // Auswahlwerte eigener Felder unter "cf:<ID>" (Auswahl: Werte, berechnet: Stufen).
+    const customOptions = Object.fromEntries(
+      custom
+        .filter((f) => f.type === "select" || f.type === "calc")
+        .map((f) => [`cf:${f.id}`, (f.type === "calc" ? (f.calc?.bands ?? []).map((b) => b.label) : f.options).map((o) => ({ id: o, name: o }))]),
+    );
     const of = (kind: string) => lookups.results.filter((l) => l.kind === kind).map(({ id, name }) => ({ id, name }));
     const label = (s: string) => ({ id: s, name: SOURCE_LABEL[s] ?? s });
     return c.json({
@@ -124,6 +154,8 @@ export function segmentRoutes() {
       grid_operator: gridOps.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
       in_segment: segments.results,
+      ...customOptions,
+      customFields: custom,
     });
   });
 
@@ -133,9 +165,34 @@ export function segmentRoutes() {
    */
   app.post("/values", async (c) => {
     const body = await c.req.json<{ field?: unknown; values?: unknown }>().catch(() => null);
+    const db = c.env.DB;
+    if (typeof body?.field === "string" && isCustomFieldRef(body.field)) {
+      const fields = await loadCustomFields(db);
+      const f = fields.get(customFieldId(body.field));
+      if (!f) return c.json({ error: "invalid_field" }, 400);
+      if (f.type === "number" || f.type === "date") {
+        const col = f.type === "number" ? "v.num" : "v.value";
+        const r = await db
+          .prepare(
+            `SELECT MIN(${col}) AS min, MAX(${col}) AS max, COUNT(*) AS n FROM contacts c JOIN contact_field_values v ON v.contact_id = c.id AND v.field_id = ?
+             WHERE ${RECIPIENT_BASE}`,
+          )
+          .bind(f.id)
+          .first<{ min: number | string | null; max: number | string | null; n: number }>();
+        return c.json({ range: { min: r?.min ?? null, max: r?.max ?? null, withValue: r?.n ?? 0 } });
+      }
+      if (f.type !== "select" && f.type !== "calc") return c.json({ counts: {} });
+      const values = (f.type === "calc" ? (f.calc?.bands ?? []).map((b) => b.label) : f.options).slice(0, 60);
+      if (!values.length) return c.json({ counts: {} });
+      const stmts = values.map((v) => {
+        const r = segmentRuleSql({ field: `cf:${f.id}`, op: "any", values: [v] }, { fields });
+        return db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${RECIPIENT_BASE} AND (${r.sql})`).bind(...r.params);
+      });
+      const res = await db.batch<{ n: number }>(stmts);
+      return c.json({ counts: Object.fromEntries(values.map((v, i) => [v, res[i]?.results[0]?.n ?? 0])) });
+    }
     const field = typeof body?.field === "string" && body.field in SEGMENT_FIELDS ? (body.field as SegmentField) : null;
     if (!field) return c.json({ error: "invalid_field" }, 400);
-    const db = c.env.DB;
     const meta = SEGMENT_FIELDS[field];
     if (meta.kind === "number") {
       const expr = NUMBER_RANGE_EXPR[field]!;
@@ -165,10 +222,11 @@ export function segmentRoutes() {
     const selfId = typeof body?.id === "string" ? body.id : "";
     const db = c.env.DB;
     try {
-      const refs = await loadSegmentRefs(db, def);
+      const ctx = await loadSegmentContext(db, def);
+      const refs = ctx.refs ?? new Map();
       if (selfId && refersTo(def, refs, selfId)) return c.json({ error: "segment_cycle" }, 400);
-      const where = segmentWhere(def, { refs });
-      const items = definitionItemsSql(def, refs);
+      const where = segmentWhere(def, ctx);
+      const items = definitionItemsSql(def, ctx);
       const count = (sql: string, params: unknown[]) => db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${sql}`).bind(...params);
       const stmts = [count(RECIPIENT_BASE, []), count(where.sql, where.params)];
       for (const it of items) stmts.push(count(`${RECIPIENT_BASE} AND (${it.sql})`, it.params));
@@ -184,8 +242,8 @@ export function segmentRoutes() {
       const rows = items.map((_, i) => ({ alone: n(2 + i), after: def.match === "all" ? n(2 + items.length + i) : null }));
 
       // Beispiele: je Regel ✓/✗ (eine Abfrage; bei sehr vielen Werten ohne ✓/✗).
-      const sample = await sampleRecipients(db, def, 10, { refs });
-      const leaves = allRules(def).map((r) => segmentRuleSql(r, refs));
+      const sample = await sampleRecipients(db, def, 10, ctx);
+      const leaves = allRules(def).map((r: SegmentRule) => segmentRuleSql(r, ctx));
       let checks: Record<string, boolean[]> = {};
       const leafParams = leaves.flatMap((l) => l.params);
       if (sample.length && leaves.length && leafParams.length + sample.length <= 95) {

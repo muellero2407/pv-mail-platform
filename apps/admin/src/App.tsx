@@ -8,6 +8,7 @@ import { NewsletterPage } from "./NewsletterPage";
 import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
+import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 
 type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "werbung" | "einstellungen";
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
@@ -64,6 +65,11 @@ export function App() {
   const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
+
+  // Platzhalter aus eigenen Feldern für Editor und Vorschau.
+  useEffect(() => {
+    if (me) void loadCustomPlaceholders();
+  }, [me]);
 
   // Neue Leads seit dem letzten Besuch der Leads-Seite; beim Öffnen der Seite gilt alles als gesehen.
   useEffect(() => {

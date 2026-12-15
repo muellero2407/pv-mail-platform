@@ -3,6 +3,7 @@ import { AUTOMATION_TRIGGERS, buildFlow, isDealTrigger, flattenSteps, isValidEma
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
+import { loadCustomFields, prepareFieldWrites, stepFieldValue } from "../custom-fields/store.js";
 import { loadInterests } from "../tracking/interests.js";
 import { loadScoringSettings } from "../scoring/engine.js";
 import { INTEREST_PREFIX } from "../tracking/links.js";
@@ -346,7 +347,15 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
     for (const i of parse(a).triggerConfig.interests ?? [])
       if (!interestList.includes(i)) problems.push(`Auslöser: Interesse „${i}“ steht nicht mehr in der Interessen-Liste (Einstellungen → Interessen).`);
   }
+  const fields = await loadCustomFields(db);
   for (const s of flattenSteps(definition.steps)) {
+    if (s.type === "set_field" && s.fieldId) {
+      const f = fields.get(s.fieldId);
+      const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
+      if (!f) problems.push(`${n}: Das eigene Feld gibt es nicht mehr (Einstellungen → Eigene Felder).`);
+      else if (f.type === "calc") problems.push(`${n}: „${f.label}“ ist ein berechnetes Feld und kann nicht gesetzt werden.`);
+      else if (prepareFieldWrites(fields, { [f.id]: stepFieldValue(f, s.value, new Date()) }).errors.length) problems.push(`${n}: Der Wert passt nicht zum Feld „${f.label}“.`);
+    }
     if (s.type === "tag" && s.tag && !tagNames.has(s.tag))
       problems.push(`Schritt ${flow.get(s.id)?.label ?? "?"}: Merkmal „${s.tag}“ steht nicht in der Merkmal-Liste (Einstellungen → Merkmale).`);
     if (s.type !== "email" || !s.campaignId) continue;

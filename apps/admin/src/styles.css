@@ -640,3 +640,17 @@ label.scoring-check { white-space: normal; }
 .seg-picker-item .kind { font-size: .68rem; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; margin-left: 4px; }
 .seg-picker-item p { margin: 3px 0 0; font-size: .8rem; color: #5b6475; }
 @media (max-width: 700px) { .seg-picker-body { grid-template-columns: 1fr; } .seg-picker-cats { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #e3e6eb; } }
+
+/* Eigene Felder */
+.cf-editor { border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 14px; margin: 12px 0; background: var(--bg-soft, #fafafa); }
+.cf-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 10px 0; }
+.cf-type { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border, #ddd); border-radius: 8px; padding: 8px 10px; cursor: pointer; background: #fff; }
+.cf-type input { display: none; }
+.cf-type small { color: var(--muted, #666); font-size: 12px; }
+.cf-type.on { border-color: #4f9a14; box-shadow: 0 0 0 1px #4f9a14 inset; }
+.cf-calc { margin: 6px 0 10px; }
+.cf-box { margin: 0 0 6px; }
+.cf-box-row { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 8px; align-items: center; padding: 3px 0; font-size: 14px; }
+.cf-box-row dt { color: var(--muted, #666); }
+.cf-box-row dd { margin: 0; }
+.cf-box > button { margin-top: 6px; }

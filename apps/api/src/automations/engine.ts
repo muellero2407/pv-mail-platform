@@ -24,7 +24,8 @@ import {
   type AutomationTrigger,
   type ConditionRule,
 } from "@pv/shared";
-import { segmentRuleSql } from "../segments/query.js";
+import { segmentRuleSql, type SegmentContext } from "../segments/query.js";
+import { loadCustomFields, prepareFieldWrites, setContactFields, stepFieldValue } from "../custom-fields/store.js";
 import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campaigns/sending.js";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -441,6 +442,8 @@ async function executeStep(
     }
     case "tag":
       return applyTag(env.DB, contact.id, step.action, step.tag, now);
+    case "set_field":
+      return setFieldStep(env.DB, a, step, contact.id, run, now);
     case "end":
       return { kind: "end", note: "Automation an dieser Stelle beendet" };
     case "condition": {
@@ -455,6 +458,25 @@ async function executeStep(
     case "crm_task":
       return crmStep(env, a, step, contact, run, context, now);
   }
+}
+
+/** Eigenes Feld setzen/leeren. Testläufe ändern nichts. Feld gelöscht oder Wert ungültig → übersprungen. */
+async function setFieldStep(
+  db: D1Database,
+  a: AutomationRow,
+  step: Extract<AutomationStep, { type: "set_field" }>,
+  contactId: string,
+  run: RunRow,
+  now: Date,
+): Promise<StepResult> {
+  const fields = await loadCustomFields(db);
+  const f = fields.get(step.fieldId);
+  if (!f) return { kind: "next", note: "Feld nicht mehr vorhanden – übersprungen" };
+  if (run.is_test) return { kind: "next", note: `Testlauf: Feld „${f.label}“ wird NICHT geändert` };
+  const { writes, errors } = prepareFieldWrites(fields, { [f.id]: stepFieldValue(f, step.value, now) });
+  if (errors.length) return { kind: "next", note: `Wert für „${f.label}“ ungültig – übersprungen` };
+  await setContactFields(db, contactId, writes, `automation:${a.id}`, "automation", now.toISOString());
+  return { kind: "next", note: step.value === null ? `Feld „${f.label}“ geleert` : `Feld „${f.label}“ gesetzt` };
 }
 
 /**
@@ -694,7 +716,7 @@ export async function runAutomationTick(env: Env, now = new Date()): Promise<{ s
 
 const qs = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
-function conditionRuleSql(r: ConditionRule, runStartedAt: string): { sql: string; params: unknown[] } {
+function conditionRuleSql(r: ConditionRule, runStartedAt: string, ctx: SegmentContext): { sql: string; params: unknown[] } {
   const neg = r.op === "none" || r.op === "no";
   const wrap = (exists: string) => (neg ? `NOT EXISTS (${exists})` : `EXISTS (${exists})`);
   switch (r.field) {
@@ -719,14 +741,16 @@ function conditionRuleSql(r: ConditionRule, runStartedAt: string): { sql: string
       };
     }
     default:
-      return segmentRuleSql({ field: r.field, op: r.op, values: r.values });
+      return segmentRuleSql({ field: r.field, op: r.op, values: r.values }, ctx);
   }
 }
 
 /** Prüft die Regeln einer Bedingung für einen Kontakt (ohne Regeln: nicht erfüllt). */
 export async function evaluateCondition(db: D1Database, match: "all" | "any", rules: ConditionRule[], contactId: string, runStartedAt: string): Promise<boolean> {
   if (!rules.length) return false;
-  const parts = rules.map((r) => conditionRuleSql(r, runStartedAt));
+  // Eigene Felder: Definitionen nur laden, wenn die Bedingung sie nutzt (berechnete Felder brauchen sie).
+  const ctx: SegmentContext = rules.some((r) => r.field.startsWith("cf:")) ? { fields: await loadCustomFields(db) } : {};
+  const parts = rules.map((r) => conditionRuleSql(r, runStartedAt, ctx));
   const sql = parts.map((p) => `(${p.sql})`).join(match === "any" ? " OR " : " AND ");
   const row = await db
     .prepare(`SELECT 1 AS ok FROM contacts c WHERE c.id = ? AND (${sql})`)

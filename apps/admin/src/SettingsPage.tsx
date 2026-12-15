@@ -7,6 +7,7 @@ import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
 import { TestimonialsSettings } from "./TestimonialsSettings";
 import { TagsSettings } from "./TagsSettings";
+import { CustomFieldsSettings } from "./CustomFieldsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { WebVisitsSettings } from "./WebVisitsSettings";
 import { ExistingCustomersSettings } from "./ExistingCustomersSettings";
@@ -18,7 +19,7 @@ import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -27,6 +28,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
   { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
+  { id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
   { id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)" },
   { id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website" },
@@ -70,6 +72,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <InterestsSettings />
         ) : section === "merkmale" ? (
           <TagsSettings />
+        ) : section === "felder" ? (
+          <CustomFieldsSettings />
         ) : section === "scoring" ? (
           <ScoringSettings />
         ) : section === "bestandskunden" ? (

@@ -3,6 +3,7 @@
  * (gemeinsam mit Editor-Vorschau und Hilfe-Seite). Hier: Kontaktdaten dafür aus D1 laden.
  */
 import { personalize, type PersonalData } from "@pv/shared";
+import { emptyPlaceholderValues, placeholderValues } from "../custom-fields/store.js";
 
 export { personalize, type PersonalData };
 
@@ -24,5 +25,6 @@ export async function loadPersonalData(db: D1Database, contactId: string | null 
         .bind(contactId)
         .first<PersonalData>()
     : null;
-  return { ...(row ?? {}), email: email ?? row?.email ?? null };
+  const custom = contactId ? (await placeholderValues(db, [contactId])).get(contactId) : await emptyPlaceholderValues(db);
+  return { ...(row ?? {}), email: email ?? row?.email ?? null, custom: custom ?? {} };
 }

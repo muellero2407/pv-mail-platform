@@ -1,3 +1,5 @@
+import { customFieldId, isCustomFieldRef, type CustomFieldRef } from "./custom-fields.js";
+
 /**
  * Zielgruppen (Segmente): Regeln, nach denen Newsletter-Empfänger ausgewählt werden.
  * Gilt immer zusätzlich: Status `subscribed`, E-Mail vorhanden, nicht auf der Sperrliste.
@@ -43,10 +45,26 @@ export type SegmentField =
  * any = trifft auf einen der Werte zu, none = auf keinen; yes/no für Ja/Nein-Felder;
  * lt/gt/between/empty/set für Zahlen; in/notin für „ist in Zielgruppe“.
  */
-export type SegmentOp = "any" | "none" | "yes" | "no" | "lt" | "gt" | "between" | "empty" | "set" | "in" | "notin";
+export type SegmentOp =
+  | "any"
+  | "none"
+  | "yes"
+  | "no"
+  | "lt"
+  | "gt"
+  | "between"
+  | "empty"
+  | "set"
+  | "in"
+  | "notin"
+  /** Datum: in den letzten / nächsten N Tagen, vor mehr als N Tagen. */
+  | "within"
+  | "next"
+  | "older";
 
 export interface SegmentRule {
-  field: SegmentField;
+  /** Feste Felder oder eigene Felder (`cf:<ID>`, siehe custom-fields.ts). */
+  field: SegmentField | CustomFieldRef;
   op: SegmentOp;
   values: string[];
 }
@@ -65,7 +83,7 @@ export interface SegmentDefinition {
   groups?: SegmentGroup[];
 }
 
-export type FieldKind = "options" | "text" | "boolean" | "number" | "segment";
+export type FieldKind = "options" | "text" | "boolean" | "number" | "date" | "segment";
 
 export type SegmentCategory = "contact" | "region" | "plant" | "crm" | "behavior" | "segments" | "custom";
 
@@ -172,27 +190,43 @@ export const OPS_BY_KIND: Record<FieldKind, { op: SegmentOp; label: string }[]> 
     { op: "set", label: "ist vorhanden" },
     { op: "empty", label: "ist leer" },
   ],
+  date: [
+    { op: "within", label: "in den letzten … Tagen" },
+    { op: "next", label: "in den nächsten … Tagen" },
+    { op: "older", label: "vor mehr als … Tagen" },
+    { op: "lt", label: "vor dem" },
+    { op: "gt", label: "nach dem" },
+    { op: "between", label: "zwischen" },
+    { op: "set", label: "ist vorhanden" },
+    { op: "empty", label: "ist leer" },
+  ],
   segment: [
     { op: "in", label: "ist in" },
     { op: "notin", label: "ist nicht in" },
   ],
 };
 
+/** Feste Felder: Feldart aus SEGMENT_FIELDS; eigene Felder brauchen die Feldart vom Aufrufer. */
+const kindOf = (field: string, kind?: FieldKind): FieldKind | undefined => kind ?? SEGMENT_FIELDS[field as SegmentField]?.kind;
+
 /** Beschriftung eines Vergleichs (PLZ: „beginnt mit“). */
-export function opLabel(field: SegmentField, op: SegmentOp): string {
+export function opLabel(field: string, op: SegmentOp, kind?: FieldKind): string {
   if (field === "postal_code") return op === "none" ? "beginnt mit keinem von" : "beginnt mit einem von";
-  return OPS_BY_KIND[SEGMENT_FIELDS[field].kind].find((o) => o.op === op)?.label ?? op;
+  const k = kindOf(field, kind);
+  return (k && OPS_BY_KIND[k].find((o) => o.op === op)?.label) || op;
 }
 
-export const defaultOp = (field: SegmentField): SegmentOp => OPS_BY_KIND[SEGMENT_FIELDS[field].kind][0]!.op;
+export const defaultOp = (field: string, kind?: FieldKind): SegmentOp => OPS_BY_KIND[kindOf(field, kind) ?? "options"][0]!.op;
 
-/** Ist die Regel vollständig (sonst wird sie beim Speichern verworfen)? */
-export function ruleComplete(r: SegmentRule): boolean {
-  const kind = SEGMENT_FIELDS[r.field]?.kind;
-  if (kind === "boolean") return true;
-  if (kind === "number") {
-    if (r.op === "set" || r.op === "empty") return true;
-    const ok = r.values.filter((x) => NUMBER_RE.test(String(x).replace(",", ".")));
+/** Ist die Regel vollständig (sonst wird sie beim Speichern verworfen)? Eigene Felder: Feldart mitgeben. */
+export function ruleComplete(r: { field: string; op: SegmentOp; values: string[] }, kind?: FieldKind): boolean {
+  const k = kindOf(r.field, kind);
+  if (r.op === "yes" || r.op === "no" || r.op === "set" || r.op === "empty") return true;
+  if (k === "boolean") return true;
+  if (r.op === "within" || r.op === "next" || r.op === "older") return r.values.length === 1 && DAYS_RE.test(r.values[0] ?? "");
+  if (r.op === "lt" || r.op === "gt" || r.op === "between") {
+    const re = k === "date" ? DATE_RE : NUMBER_RE;
+    const ok = r.values.filter((x) => re.test(String(x).replace(",", ".")));
     return ok.length === (r.op === "between" ? 2 : 1) && ok.length === r.values.length;
   }
   return r.values.length > 0;
@@ -200,6 +234,44 @@ export function ruleComplete(r: SegmentRule): boolean {
 
 const SEGMENT_ID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const NUMBER_RE = /^-?\d{1,9}(\.\d{1,3})?$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAYS_RE = /^\d{1,5}$/;
+
+/** Regel auf ein eigenes Feld (Feldart beim Prüfen unbekannt → Werte nach Vergleich geprüft). */
+function normalizeCustomRule(field: CustomFieldRef, op: string, raw: string[]): SegmentRule | null {
+  const o = op as SegmentOp;
+  switch (o) {
+    case "yes":
+    case "no":
+    case "set":
+    case "empty":
+      return { field, op: o, values: [] };
+    case "within":
+    case "next":
+    case "older": {
+      const d = raw[0] ?? "";
+      return DAYS_RE.test(d) && Number(d) > 0 ? { field, op: o, values: [String(Number(d))] } : null;
+    }
+    case "lt":
+    case "gt":
+    case "between": {
+      const need = o === "between" ? 2 : 1;
+      const dates = raw.filter((x) => DATE_RE.test(x));
+      let vals = dates.length >= need ? dates.slice(0, need) : raw.map((x) => x.replace(",", ".")).filter((x) => NUMBER_RE.test(x)).slice(0, need);
+      if (vals.length < need) return null;
+      const isDate = DATE_RE.test(vals[0]!);
+      if (need === 2 && (isDate ? vals[0]! > vals[1]! : Number(vals[0]) > Number(vals[1]))) vals = [vals[1]!, vals[0]!];
+      return { field, op: o, values: vals };
+    }
+    case "any":
+    case "none": {
+      const vals = [...new Set(raw.map((x) => x.slice(0, 100)))].slice(0, SEGMENT_LIMITS.values);
+      return vals.length ? { field, op: o, values: vals } : null;
+    }
+    default:
+      return null;
+  }
+}
 
 export const EMPTY_SEGMENT: SegmentDefinition = { version: 1, match: "all", rules: [] };
 
@@ -207,11 +279,13 @@ export const EMPTY_SEGMENT: SegmentDefinition = { version: 1, match: "all", rule
 export function normalizeRule(r: unknown): SegmentRule | null {
   if (!r || typeof r !== "object") return null;
   const { field, op, values } = r as { field?: unknown; op?: unknown; values?: unknown };
-  if (typeof field !== "string" || !(field in SEGMENT_FIELDS)) return null;
+  if (typeof field !== "string" || typeof op !== "string") return null;
+  let vals = Array.isArray(values) ? values.filter((x): x is string | number => typeof x === "string" || typeof x === "number").map((x) => String(x).trim()).filter(Boolean) : [];
+  if (isCustomFieldRef(field)) return normalizeCustomRule(`cf:${customFieldId(field)}`, op, vals);
+  if (!(field in SEGMENT_FIELDS)) return null;
   const f = field as SegmentField;
   const kind = SEGMENT_FIELDS[f].kind;
-  if (typeof op !== "string" || !OPS_BY_KIND[kind].some((o) => o.op === op)) return null;
-  let vals = Array.isArray(values) ? values.filter((x): x is string | number => typeof x === "string" || typeof x === "number").map((x) => String(x).trim()).filter(Boolean) : [];
+  if (!OPS_BY_KIND[kind].some((o) => o.op === op)) return null;
   if (kind === "boolean") return { field: f, op: op as SegmentOp, values: [] };
   if (kind === "number") {
     if (op === "set" || op === "empty") return { field: f, op: op as SegmentOp, values: [] };
@@ -275,6 +349,9 @@ export const allRules = (def: SegmentDefinition): SegmentRule[] => [...def.rules
 export const segmentRefs = (def: SegmentDefinition): string[] => [...new Set(allRules(def).filter((r) => r.field === "in_segment").map((r) => r.values[0]!))];
 
 /** Hat die Definition überhaupt Bedingungen? */
+/** IDs der eigenen Felder, die die Definition verwendet. */
+export const customFieldRefs = (def: SegmentDefinition): string[] => [...new Set(allRules(def).filter((r) => isCustomFieldRef(r.field)).map((r) => customFieldId(r.field)))];
+
 export const hasConditions = (def: SegmentDefinition): boolean => def.rules.length > 0 || (def.groups?.length ?? 0) > 0;
 
 /** Teilt eine Texteingabe („90, 91 8“) in einzelne Werte. */

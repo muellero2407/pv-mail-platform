@@ -20,6 +20,9 @@ import {
   type AutomationStepType,
   type AutomationTrigger,
   type TriggerConfig,
+  type CustomField,
+  CUSTOM_FIELD_TYPES,
+  formatFieldValue,
 } from "@pv/shared";
 import { useCallback, useEffect, useState } from "react";
 import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
@@ -27,7 +30,7 @@ import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
 import { crmWriteApi, request } from "./api";
 import { segmentsApi, type SegmentOptions } from "./newsletter/api";
-import { RuleRow } from "./SegmentsPage";
+import { customFieldList, fieldMetaOf, RuleRow } from "./SegmentsPage";
 import { tagsApi, type TagItem } from "./TagsSettings";
 
 const STATUS: Record<string, [string, string]> = {
@@ -43,7 +46,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   cancelled: ["gestoppt", "neutral"],
   failed: ["Fehler", "error"],
 };
-const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", crm_note: "📝", crm_task: "☑", condition: "⑂", end: "⏹" };
+const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", set_field: "✎", crm_note: "📝", crm_task: "☑", condition: "⑂", end: "⏹" };
 const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "phone_type", "distance_km", "drive_min", "district", "grid_operator", "has_plant", "plant_storage", "plant_kwp", "plant_storage_kwh", "plant_year", "eeg_end", "eeg_end_year", "market_storage_rate", "market_eeg", "score"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
@@ -347,6 +350,7 @@ function AutomationEditor({ id }: { id: string }) {
     else if (type === "notify")
       step = { id: newStepId(), type, to: "", subject: "Neue Anfrage: {{vorname}} {{nachname}}", message: "Bitte innerhalb eines Werktags melden." };
     else if (type === "tag") step = { id: newStepId(), type, action: "add", tag: "" };
+    else if (type === "set_field") step = { id: newStepId(), type, fieldId: "", value: null };
     else if (type === "crm_note") step = { id: newStepId(), type, text: "", details: true };
     else if (type === "crm_task")
       step = { id: newStepId(), type, title: "Rückruf: {{vorname}} {{nachname}}", description: "", dueDays: 1, priority: "medium", assignedTo: "", details: true };
@@ -493,6 +497,7 @@ function AutomationEditor({ id }: { id: string }) {
                 defaultNotify={data.defaultNotify}
                 tags={tags}
                 interests={interests}
+                customFields={segOptions?.customFields ?? []}
               />
             )}
           </div>
@@ -716,8 +721,9 @@ function ConditionBody({
   optionsFor: (f: ConditionField) => { id: string; name: string }[] | undefined;
 }) {
   const setRules = (rules: ConditionRule[]) => onChange({ rules } as Partial<AutomationStep>);
+  const metaOf = (f: ConditionField) => fieldMetaOf(f, segOptions, (x) => CONDITION_FIELDS[x as Exclude<ConditionField, `cf:${string}`>]);
   const add = (field: ConditionField) => {
-    const kind = CONDITION_FIELDS[field].kind;
+    const kind = metaOf(field).kind;
     setRules([...s.rules, { field, op: OPS_BY_KIND[kind][0]!.op, values: [] }]);
   };
   return (
@@ -740,7 +746,7 @@ function ConditionBody({
           key={`${i}-${r.field}`}
           rule={r}
           options={segOptions}
-          fieldMeta={CONDITION_FIELDS[r.field]}
+          fieldMeta={metaOf(r.field)}
           optionList={optionsFor(r.field)}
           disabled={!editable}
           joiner={i > 0 ? (s.match === "any" ? "oder" : "und") : null}
@@ -759,17 +765,26 @@ function ConditionBody({
           <optgroup label="Verhalten">
             {CONDITION_ORDER.slice(0, 4).map((f) => (
               <option key={f} value={f}>
-                {CONDITION_FIELDS[f].label}
+                {metaOf(f).label}
               </option>
             ))}
           </optgroup>
           <optgroup label="Photovate & Kontaktdaten">
             {CONDITION_ORDER.slice(4).map((f) => (
               <option key={f} value={f}>
-                {CONDITION_FIELDS[f].label}
+                {metaOf(f).label}
               </option>
             ))}
           </optgroup>
+          {customFieldList(segOptions).length > 0 && (
+            <optgroup label="Eigene Felder">
+              {customFieldList(segOptions).map((f) => (
+                <option key={f} value={f}>
+                  {metaOf(f).label}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       )}
       <p className="hint">Wird geprüft, wenn der Kontakt diesen Schritt erreicht. Tipp: vorher „Warten“ einfügen, damit z. B. Zeit für einen Klick bleibt.</p>
@@ -789,6 +804,7 @@ function StepBody({
   defaultNotify,
   tags,
   interests,
+  customFields,
 }: {
   step: AutomationStep;
   trigger: AutomationTrigger;
@@ -801,8 +817,11 @@ function StepBody({
   defaultNotify: string[];
   tags: TagItem[];
   interests: string[];
+  customFields: CustomField[];
 }) {
   switch (s.type) {
+    case "set_field":
+      return <SetFieldBody step={s} editable={editable} onChange={onChange} fields={customFields} />;
     case "wait":
       return (
         <>
@@ -1005,6 +1024,106 @@ function StepBody({
         </div>
       );
   }
+}
+
+/** Schritt „Eigenes Feld setzen“: Feld wählen, Wert passend zur Feldart (oder leeren). */
+function SetFieldBody({
+  step: s,
+  editable,
+  onChange,
+  fields,
+}: {
+  step: Extract<AutomationStep, { type: "set_field" }>;
+  editable: boolean;
+  onChange: (p: Partial<AutomationStep>) => void;
+  fields: CustomField[];
+}) {
+  const editableFields = fields.filter((f) => f.type !== "calc");
+  const f = fields.find((x) => x.id === s.fieldId);
+  const clear = s.value === null;
+  const today = () => new Date().toISOString().slice(0, 10);
+  const valueInput = () => {
+    if (!f || clear) return null;
+    const v = s.value ?? "";
+    const set = (value: string) => onChange({ value } as Partial<AutomationStep>);
+    switch (f.type) {
+      case "select":
+        return (
+          <select value={v} onChange={(e) => set(e.target.value)} disabled={!editable} style={{ maxWidth: 260 }}>
+            <option value="">– Wert wählen –</option>
+            {f.options.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        );
+      case "boolean":
+        return (
+          <div className="seg">
+            <button type="button" disabled={!editable} className={v === "1" ? "on" : ""} onClick={() => set("1")}>ja</button>
+            <button type="button" disabled={!editable} className={v === "0" ? "on" : ""} onClick={() => set("0")}>nein</button>
+          </div>
+        );
+      case "date":
+        return (
+          <>
+            <div className="seg">
+              <button type="button" disabled={!editable} className={v === "today" ? "on" : ""} onClick={() => set("today")}>Tag des Durchlaufs</button>
+              <button type="button" disabled={!editable} className={v !== "today" ? "on" : ""} onClick={() => set(today())}>festes Datum</button>
+            </div>
+            {v !== "today" && <input type="date" value={v} onChange={(e) => set(e.target.value)} disabled={!editable} style={{ maxWidth: 180 }} />}
+          </>
+        );
+      default:
+        return (
+          <input
+            value={v}
+            onChange={(e) => set(e.target.value)}
+            disabled={!editable}
+            inputMode={f.type === "number" ? "decimal" : undefined}
+            placeholder={f.type === "number" ? `Zahl${f.unit ? ` in ${f.unit}` : ""}` : "Text"}
+            style={{ maxWidth: 260 }}
+          />
+        );
+    }
+  };
+  return (
+    <>
+      <div className="row wrap" style={{ alignItems: "center", gap: 8 }}>
+        <select value={s.fieldId} onChange={(e) => onChange({ fieldId: e.target.value, value: null } as Partial<AutomationStep>)} disabled={!editable} style={{ maxWidth: 280 }}>
+          <option value="">– Eigenes Feld wählen –</option>
+          {s.fieldId && !f && <option value={s.fieldId}>(gelöschtes Feld)</option>}
+          {editableFields.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label} ({CUSTOM_FIELD_TYPES.find((t) => t.id === x.type)?.label})
+            </option>
+          ))}
+        </select>
+        {f && (
+          <select
+            value={clear ? "clear" : "set"}
+            onChange={(e) => onChange({ value: e.target.value === "clear" ? null : "" } as Partial<AutomationStep>)}
+            disabled={!editable}
+            style={{ maxWidth: 140 }}
+          >
+            <option value="set">setzen auf</option>
+            <option value="clear">leeren</option>
+          </select>
+        )}
+        {valueInput()}
+        <a href="#/einstellungen/felder" className="small" target="_blank" rel="noreferrer">
+          Felder verwalten
+        </a>
+      </div>
+      {editableFields.length === 0 && <p className="hint">Noch keine eigenen Felder – anlegen unter Einstellungen → Eigene Felder.</p>}
+      {f && !clear && s.value && (
+        <p className="hint">
+          Ergebnis im Kontakt: „{s.value === "today" ? "Datum, an dem der Kontakt diesen Schritt erreicht" : formatFieldValue(f, s.value)}“. Ein vorhandener Wert wird überschrieben.
+        </p>
+      )}
+    </>
+  );
 }
 
 function TestRun({ automationId, disabled, beforeRun, onDone }: { automationId: string; disabled: boolean; beforeRun: () => Promise<boolean>; onDone: () => void }) {

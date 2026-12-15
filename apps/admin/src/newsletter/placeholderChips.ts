@@ -1,4 +1,5 @@
-import { PLACEHOLDER_RE, PLACEHOLDERS } from "@pv/shared";
+import { PLACEHOLDER_RE } from "@pv/shared";
+import { placeholderLabel } from "./customPlaceholders";
 
 /**
  * Platzhalter im Texteditor als Kästchen anzeigen: {{vorname|liebe Leserin}} wird im contentEditable zu
@@ -6,7 +7,6 @@ import { PLACEHOLDER_RE, PLACEHOLDERS } from "@pv/shared";
  * Gespeichert wird immer der Text – vor dem Speichern/Kopieren macht `tokensHtml` daraus wieder {{…}}.
  */
 
-const LABEL = new Map(PLACEHOLDERS.map((p) => [p.key, p.label]));
 const SYSTEM_LABEL: Record<string, string> = { unsubscribe_url: "Abmeldelink" };
 
 export interface ParsedToken {
@@ -34,7 +34,7 @@ export function makeChip(token: string): HTMLSpanElement {
 export function fillChip(span: HTMLElement, token: string) {
   const p = parseToken(token);
   const key = p?.key ?? token;
-  const label = LABEL.get(key) ?? SYSTEM_LABEL[key];
+  const label = placeholderLabel(key) ?? SYSTEM_LABEL[key];
   span.className = `ph-chip${label ? "" : " unknown"}`;
   span.contentEditable = "false";
   span.dataset.ph = token;
