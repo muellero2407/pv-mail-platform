@@ -252,7 +252,14 @@ export interface SegmentOption {
   id: string;
   name: string;
 }
-export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "drive_time" | "district", SegmentOption[]>;
+export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "drive_time" | "district" | "in_segment", SegmentOption[]>;
+export interface SegmentAnalysis {
+  all: number;
+  total: number;
+  /** Je Zeile (erst Regeln, dann Gruppen): erfüllen diese Zeile / übrig nach dieser Zeile (nur bei „alle“). */
+  items: { alone: number; after: number | null }[];
+  sample: (SegmentPreview["sample"][number] & { checks: boolean[] | null })[];
+}
 export interface SegmentListItem {
   id: string;
   name: string;
@@ -272,6 +279,13 @@ export const segmentsApi = {
   list: () => request<{ items: SegmentListItem[]; allSubscribers: number }>("/api/admin/segments"),
   get: (id: string) => request<{ id: string; name: string; definition: SegmentDefinition }>(`/api/admin/segments/${encodeURIComponent(id)}`),
   preview: (definition: SegmentDefinition) => request<SegmentPreview>("/api/admin/segments/preview", { method: "POST", body: JSON.stringify({ definition }) }),
+  analyze: (definition: SegmentDefinition, id: string | null) =>
+    request<SegmentAnalysis>("/api/admin/segments/analyze", { method: "POST", body: JSON.stringify({ definition, id }) }),
+  values: (field: string, values: string[]) =>
+    request<{ counts?: Record<string, number>; range?: { min: number | null; max: number | null; withValue: number } }>("/api/admin/segments/values", {
+      method: "POST",
+      body: JSON.stringify({ field, values }),
+    }),
   create: (name: string, definition: SegmentDefinition) => request<{ id: string }>("/api/admin/segments", { method: "POST", body: JSON.stringify({ name, definition }) }),
   save: (id: string, name: string, definition: SegmentDefinition) =>
     request<{ ok: true }>(`/api/admin/segments/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name, definition }) }),

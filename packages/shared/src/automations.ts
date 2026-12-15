@@ -3,7 +3,7 @@
  * Bedingungen verzweigen in einen Ja- und einen Nein-Zweig; danach geht es gemeinsam weiter.
  * Gemeinsame Typen und Prüfung für API und Admin.
  */
-import { normalizeSegment, SEGMENT_FIELDS, type FieldKind, type SegmentField, type SegmentOp } from "./segments.js";
+import { normalizeRule, SEGMENT_FIELDS, type SegmentFieldMeta, type SegmentField, type SegmentOp } from "./segments.js";
 
 export const AUTOMATION_TRIGGERS = [
   "lead.received",
@@ -92,7 +92,7 @@ export interface ConditionRule {
   values: string[];
 }
 
-export const CONDITION_FIELDS: Record<ConditionField, { label: string; kind: FieldKind; hint?: string }> = {
+export const CONDITION_FIELDS: Record<ConditionField, SegmentFieldMeta> = {
   subscribed: { label: "Ist Newsletter-Abonnent", kind: "boolean" },
   email_clicked: { label: "Hat in E-Mail geklickt", kind: "options", hint: "Zur Auswahl: Mails dieser Automation, die vor der Bedingung verschickt werden, und bereits versendete Newsletter. Gezählt wird nur ein echter Klick (ohne Virenscanner)." },
   email_opened: { label: "Hat E-Mail geöffnet", kind: "options", hint: "Öffnungen sind nur ein Richtwert (Bildersperren, Apple Mail) – Klicks sind verlässlicher" },
@@ -169,7 +169,8 @@ export function normalizeConditionRules(raw: unknown): ConditionRule[] {
     const o = r as { field?: unknown; op?: unknown; values?: unknown };
     if (typeof o.field !== "string") continue;
     if (o.field in SEGMENT_FIELDS) {
-      const n = normalizeSegment({ rules: [o] }).rules[0];
+      if (SEGMENT_FIELDS[o.field as SegmentField].segmentsOnly) continue;
+      const n = normalizeRule(o);
       if (n) out.push(n);
     } else if (EXTRA_FIELDS.has(o.field)) {
       const field = o.field as ConditionField;

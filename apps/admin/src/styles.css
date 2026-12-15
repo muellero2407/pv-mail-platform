@@ -595,3 +595,48 @@ label.scoring-check { white-space: normal; }
 .web-visit-list { list-style: none; padding: 0; margin: 4px 0; }
 .web-visit-list li { padding: 2px 0 2px 10px; border-left: 2px solid transparent; }
 .web-visit-list li.session { border-left-color: #6fc724; margin-top: 6px; }
+
+/* Zielgruppen-Baukasten: Gruppen, Feldauswahl, Zählung je Zeile, Trichter */
+.seg-words { background: #eef7e4; border-radius: 8px; padding: 10px 12px; margin: 12px 0 8px; font-size: .92rem; }
+.seg-words strong { color: #3f7a12; }
+.seg-group { border: 1px solid #e3e6eb; border-left: 4px solid #6FC724; border-radius: 10px; padding: 10px 10px 12px; background: #fcfdfb; position: relative; }
+.seg-group.sub { border-left-color: #7aa7e8; background: #fafcff; margin: 18px 0 8px; }
+.seg-group .seg-rule { margin-top: 16px; }
+.seg-group .seg-rule:first-of-type { margin-top: 4px; }
+.seg-rule-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-fieldbtn { background: #fff; color: #1d2433; border: 1px solid #c8ced8; border-radius: 8px; padding: 5px 10px; text-align: left; font-weight: 600; line-height: 1.2; }
+.seg-fieldbtn small { display: block; font-weight: 400; color: #5b6475; font-size: .72rem; }
+.seg-num { width: 110px !important; flex: 0 0 auto; }
+.seg-rule-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.seg-rowcount { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.1; margin-right: 4px; min-width: 64px; }
+.seg-rowcount strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.seg-rowcount small { font-size: .7rem; color: #5b6475; }
+.seg-rowcount.zero strong { color: #b42318; }
+.chip-n { font-style: normal; opacity: .65; margin-left: 5px; font-size: .78rem; }
+.button.dashed, button.dashed { border-style: dashed !important; }
+.seg-funnel { margin: 6px 0 12px; }
+.seg-frow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; font-size: .8rem; margin: 6px 0; }
+.seg-frow strong { font-variant-numeric: tabular-nums; }
+.seg-bar { height: 7px; background: #eef0f3; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+.seg-bar i { display: block; height: 100%; background: #4f9a14; border-radius: 4px; }
+.seg-sample li { cursor: pointer; padding: 6px 0; border-top: 1px solid #eef0f3; }
+.seg-why { margin-top: 6px; font-size: .8rem; }
+.seg-why .why-yes { color: #3f7a12; }
+.seg-why .why-no { color: #b42318; }
+.seg-rule-head select { width: auto; max-width: 220px; }
+.seg-rule-head > .secondary.danger { margin-left: 0; }
+.seg-picker-backdrop { position: fixed; inset: 0; background: rgba(16, 24, 40, .35); display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; z-index: 50; }
+.seg-picker { background: #fff; border-radius: 12px; width: min(760px, 94vw); max-height: 78vh; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
+.seg-picker-top { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid #e3e6eb; }
+.seg-picker-top input { flex: 1; font-size: 1rem; }
+.seg-picker-body { display: grid; grid-template-columns: 200px 1fr; min-height: 0; flex: 1; }
+.seg-picker-cats { border-right: 1px solid #e3e6eb; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.seg-picker-cats button { background: none; color: #1d2433; text-align: left; padding: 7px 9px; border-radius: 6px; font-weight: 400; }
+.seg-picker-cats button.on { background: #eef7e4; font-weight: 600; }
+.seg-picker-list { overflow: auto; padding: 8px; }
+.seg-picker-item { display: block; width: 100%; text-align: left; background: #fff; color: #1d2433; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; font-weight: 400; }
+.seg-picker-item:hover { border-color: #e3e6eb; background: #fafafa; }
+.seg-picker-item .src { float: right; font-size: .72rem; color: #5b6475; }
+.seg-picker-item .kind { font-size: .68rem; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; margin-left: 4px; }
+.seg-picker-item p { margin: 3px 0 0; font-size: .8rem; color: #5b6475; }
+@media (max-width: 700px) { .seg-picker-body { grid-template-columns: 1fr; } .seg-picker-cats { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #e3e6eb; } }

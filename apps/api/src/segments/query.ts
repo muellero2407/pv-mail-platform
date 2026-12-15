@@ -2,7 +2,7 @@
  * Zielgruppen → SQL. Alle Werte werden als Parameter gebunden (keine Werte im SQL-Text).
  * Grundbedingungen gelten IMMER: Status subscribed, E-Mail vorhanden, nicht auf der Sperrliste (E-Mail).
  */
-import type { SegmentDefinition, SegmentRule } from "@pv/shared";
+import { normalizeSegment, segmentRefs, SEGMENT_LIMITS, type SegmentDefinition, type SegmentRule } from "@pv/shared";
 
 /** D1 erlaubt höchstens 100 gebundene Parameter je Anweisung. */
 const MAX_PARAMS = 95;
@@ -24,17 +24,88 @@ export const RECIPIENT_BASE_WITH_CUSTOMERS = `(c.status = 'subscribed' OR (c.mar
   AND c.email IS NOT NULL AND c.email <> ''
   AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.channel = 'email' AND s.address = c.email)`;
 
+/** Gespeicherte Zielgruppen, auf die eine Definition verweist („ist in Zielgruppe“), nach ID. */
+export type SegmentRefs = Map<string, SegmentDefinition>;
+
 export interface RecipientOptions {
   /** Auch gekennzeichnete Bestandskunden (campaigns.include_customers). */
   customers?: boolean;
+  /** Aufgelöste Verweise auf andere Zielgruppen (siehe loadSegmentRefs). */
+  refs?: SegmentRefs;
+}
+
+/** Ausdrücke der Zahlenfelder (NULL = unbekannt/leer). */
+const NUMBER_EXPR: Partial<Record<SegmentRule["field"], string>> = {
+  distance_km: "c.distance_km",
+  drive_min: "c.drive_min",
+  plant_kwp: "c.plant_kwp",
+  plant_storage_kwh: "c.plant_storage_kwh",
+  plant_year: "CAST(substr(c.plant_commissioned, 1, 4) AS INTEGER)",
+  eeg_end_year: "(CAST(substr(c.plant_commissioned, 1, 4) AS INTEGER) + 20)",
+  score: "c.score",
+};
+
+function numberRuleSql(expr: string, r: SegmentRule): { sql: string; params: unknown[] } {
+  switch (r.op) {
+    case "empty":
+      return { sql: `${expr} IS NULL`, params: [] };
+    case "set":
+      return { sql: `${expr} IS NOT NULL`, params: [] };
+    case "lt":
+      return { sql: `${expr} < ?`, params: [Number(r.values[0])] };
+    case "gt":
+      return { sql: `${expr} > ?`, params: [Number(r.values[0])] };
+    default:
+      return { sql: `${expr} BETWEEN ? AND ?`, params: [Number(r.values[0]), Number(r.values[1])] };
+  }
+}
+
+/**
+ * Lädt die Zielgruppen, auf die `def` verweist (auch über mehrere Stufen, höchstens SEGMENT_LIMITS.refDepth).
+ * Nicht gefundene Verweise fehlen in der Map → die Regel trifft auf niemanden zu („ist nicht in“: auf alle).
+ */
+export async function loadSegmentRefs(db: D1Database, def: SegmentDefinition | null): Promise<SegmentRefs> {
+  const refs: SegmentRefs = new Map();
+  let todo = def ? segmentRefs(def) : [];
+  for (let depth = 0; depth < SEGMENT_LIMITS.refDepth && todo.length; depth++) {
+    const ids = todo.filter((id) => !refs.has(id));
+    if (!ids.length) break;
+    const rows = await db
+      .prepare(`SELECT id, definition FROM segments WHERE id IN (${placeholders(ids.length)})`)
+      .bind(...ids)
+      .all<{ id: string; definition: string }>();
+    todo = [];
+    for (const r of rows.results) {
+      let d: SegmentDefinition;
+      try {
+        d = normalizeSegment(JSON.parse(r.definition));
+      } catch {
+        continue;
+      }
+      refs.set(r.id, d);
+      todo.push(...segmentRefs(d));
+    }
+  }
+  return refs;
 }
 
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 const DEAL = `SELECT 1 FROM crm_deals d WHERE d.contact_id = c.id AND d.crm_deleted_at IS NULL`;
 
 /** SQL einer einzelnen Regel (für `FROM contacts c`), auch für Bedingungen in Automationen. */
-export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[] } {
+export function segmentRuleSql(r: SegmentRule, refs?: SegmentRefs, path: string[] = []): { sql: string; params: unknown[] } {
   const v = r.values;
+  const numExpr = NUMBER_EXPR[r.field];
+  if (numExpr) return numberRuleSql(numExpr, r);
+  if (r.field === "in_segment") {
+    const id = v[0] ?? "";
+    const ref = refs?.get(id);
+    // Unbekannt, Kreis oder zu tief verschachtelt: „ist in“ trifft niemanden, „ist nicht in“ alle.
+    if (!ref || path.includes(id) || path.length >= SEGMENT_LIMITS.refDepth) return { sql: r.op === "notin" ? "1" : "0", params: [] };
+    const inner = definitionSql(ref, refs, [...path, id]);
+    // coalesce: unbekannte Werte (NULL) zählen als „nicht in der Zielgruppe“.
+    return { sql: r.op === "notin" ? `NOT coalesce((${inner.sql}), 0)` : `coalesce((${inner.sql}), 0)`, params: inner.params };
+  }
   const neg = r.op === "none" || r.op === "no";
   const wrap = (exists: string) => (neg ? `NOT EXISTS (${exists})` : `EXISTS (${exists})`);
   switch (r.field) {
@@ -124,31 +195,60 @@ export function segmentRuleSql(r: SegmentRule): { sql: string; params: unknown[]
       return { sql: `coalesce(c.grid_operator_id, '') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "score_level":
       return { sql: `coalesce(c.score_level, 'cold') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    default:
+      // Zahlenfelder und Zielgruppen-Verweise werden oben behandelt.
+      return { sql: "0", params: [] };
   }
 }
 
+/** Bedingung einer Definition ohne Grundregel ("1" ohne Regeln). */
+function definitionSql(def: SegmentDefinition, refs?: SegmentRefs, path: string[] = []): { sql: string; params: unknown[] } {
+  const items = [
+    ...def.rules.map((r) => segmentRuleSql(r, refs, path)),
+    ...(def.groups ?? []).map((g) => {
+      const parts = g.rules.map((r) => segmentRuleSql(r, refs, path));
+      return { sql: parts.map((p) => `(${p.sql})`).join(g.match === "any" ? " OR " : " AND "), params: parts.flatMap((p) => p.params) };
+    }),
+  ];
+  if (!items.length) return { sql: "1", params: [] };
+  return { sql: items.map((p) => `(${p.sql})`).join(def.match === "any" ? " OR " : " AND "), params: items.flatMap((p) => p.params) };
+}
+
+/** Teilbedingungen in Anzeigereihenfolge: erst die Regeln, dann die Gruppen (für Zählung je Zeile). */
+export function definitionItemsSql(def: SegmentDefinition, refs?: SegmentRefs): { sql: string; params: unknown[] }[] {
+  return [
+    ...def.rules.map((r) => segmentRuleSql(r, refs)),
+    ...(def.groups ?? []).map((g) => definitionSql({ version: 1, match: g.match, rules: g.rules }, refs)),
+  ];
+}
+
+export const recipientBase = (opts: RecipientOptions = {}) => (opts.customers ? RECIPIENT_BASE_WITH_CUSTOMERS : RECIPIENT_BASE);
+
 /** WHERE-Bedingung (für `FROM contacts c`) samt Parametern. */
 export function segmentWhere(def: SegmentDefinition | null, opts: RecipientOptions = {}): { sql: string; params: unknown[] } {
-  const base = opts.customers ? RECIPIENT_BASE_WITH_CUSTOMERS : RECIPIENT_BASE;
-  const parts = (def?.rules ?? []).map(segmentRuleSql);
-  const params = parts.flatMap((p) => p.params);
-  if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
-  if (!parts.length) return { sql: base, params: [] };
-  const joined = parts.map((p) => `(${p.sql})`).join(def!.match === "any" ? " OR " : " AND ");
-  return { sql: `${base} AND (${joined})`, params };
+  const base = recipientBase(opts);
+  if (!def) return { sql: base, params: [] };
+  const cond = definitionSql(def, opts.refs);
+  if (cond.params.length > MAX_PARAMS) throw new SegmentTooComplexError();
+  if (cond.sql === "1") return { sql: base, params: [] };
+  return { sql: `${base} AND (${cond.sql})`, params: cond.params };
 }
 
 /** Nur die Regeln (ohne Empfänger-Grundbedingung) – für Bedingungen an Newsletter-Bausteinen. */
-export function conditionWhere(def: SegmentDefinition): { sql: string; params: unknown[] } {
-  const parts = def.rules.map(segmentRuleSql);
-  const params = parts.flatMap((p) => p.params);
-  if (params.length > MAX_PARAMS) throw new SegmentTooComplexError();
-  if (!parts.length) return { sql: "1", params: [] };
-  return { sql: parts.map((p) => `(${p.sql})`).join(def.match === "any" ? " OR " : " AND "), params };
+export function conditionWhere(def: SegmentDefinition, refs?: SegmentRefs): { sql: string; params: unknown[] } {
+  const cond = definitionSql(def, refs);
+  if (cond.params.length > MAX_PARAMS) throw new SegmentTooComplexError();
+  return cond;
+}
+
+/** Wie segmentWhere, lädt aber Verweise auf andere Zielgruppen selbst. */
+export async function recipientsWhere(db: D1Database, def: SegmentDefinition | null, opts: RecipientOptions = {}): Promise<{ sql: string; params: unknown[] }> {
+  const refs = opts.refs ?? (def && segmentRefs(def).length ? await loadSegmentRefs(db, def) : undefined);
+  return segmentWhere(def, { ...opts, refs });
 }
 
 export async function countRecipients(db: D1Database, def: SegmentDefinition | null, opts: RecipientOptions = {}): Promise<number> {
-  const w = segmentWhere(def, opts);
+  const w = await recipientsWhere(db, def, opts);
   const row = await db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${w.sql}`).bind(...w.params).first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -163,8 +263,8 @@ export interface RecipientSample {
   city: string | null;
 }
 
-export async function sampleRecipients(db: D1Database, def: SegmentDefinition | null, limit = 10): Promise<RecipientSample[]> {
-  const w = segmentWhere(def);
+export async function sampleRecipients(db: D1Database, def: SegmentDefinition | null, limit = 10, opts: RecipientOptions = {}): Promise<RecipientSample[]> {
+  const w = await recipientsWhere(db, def, opts);
   const rows = await db
     .prepare(
       `SELECT c.id, c.email, c.first_name, c.last_name, c.company, c.postal_code, c.city FROM contacts c

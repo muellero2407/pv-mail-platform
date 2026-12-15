@@ -3,7 +3,7 @@ import { AB_LIMITS, AUDIENCE_ID, isValidEmail, normalizeAbConfig, MAX_AUDIENCE_B
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
-import { conditionWhere, countRecipients, segmentWhere, SegmentTooComplexError } from "../segments/query.js";
+import { conditionWhere, countRecipients, recipientsWhere, SegmentTooComplexError } from "../segments/query.js";
 import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import { parseDefinition } from "./segments.js";
 import {
@@ -339,7 +339,7 @@ export function campaignRoutes(deps: AppDeps) {
   const previewScope = async (db: D1Database, campaign: CampaignRow) => {
     if (campaign.automation_id) return { sql: `c.email IS NOT NULL AND c.email <> ''`, params: [] as unknown[], scope: "contacts" as const };
     const seg = campaign.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(campaign.segment_id).first<{ definition: string }>() : null;
-    return { ...segmentWhere(seg ? parseDefinition(seg.definition) : null, { customers: campaign.include_customers === 1 }), scope: "recipients" as const };
+    return { ...(await recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, { customers: campaign.include_customers === 1 })), scope: "recipients" as const };
   };
 
   /** Echte Kontakte für die Vorschau: Suche (Name, E-Mail, Firma) oder `random=1`; je höchstens 10. */

@@ -1,8 +1,8 @@
 import { DISTANCE_OPTIONS, EEG_END_LABEL, EEG_END_OPTIONS, MARKET_EEG_OPTIONS, MARKET_STORAGE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
 import { Hono } from "hono";
-import { normalizeSegment, SEGMENT_LIMITS, type SegmentDefinition } from "@pv/shared";
+import { allRules, normalizeSegment, SEGMENT_FIELDS, SEGMENT_LIMITS, segmentRefs, type SegmentDefinition, type SegmentField } from "@pv/shared";
 import { newId } from "../lib/ids.js";
-import { countRecipients, sampleRecipients, SegmentTooComplexError } from "../segments/query.js";
+import { countRecipients, definitionItemsSql, loadSegmentRefs, RECIPIENT_BASE, sampleRecipients, segmentRuleSql, segmentWhere, SegmentTooComplexError, type SegmentRefs } from "../segments/query.js";
 import type { AppEnv } from "../types.js";
 
 const CONTACT_TYPES = [
@@ -40,13 +40,38 @@ async function safeCount(db: D1Database, def: SegmentDefinition | null): Promise
   }
 }
 
+/** Führt die Verweise bis zur Tiefe SEGMENT_LIMITS.refDepth aus und meldet, ob `selfId` darin vorkommt (Kreis). */
+function refersTo(def: SegmentDefinition, refs: SegmentRefs, selfId: string): boolean {
+  const seen = new Set<string>();
+  const walk = (d: SegmentDefinition): boolean =>
+    segmentRefs(d).some((id) => {
+      if (id === selfId) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      const r = refs.get(id);
+      return r ? walk(r) : false;
+    });
+  return walk(def);
+}
+
+/** Zahlen-Wertebereich eines Feldes unter den Abonnenten (für den Hinweis „Werte im Bestand“). */
+const NUMBER_RANGE_EXPR: Partial<Record<SegmentField, string>> = {
+  distance_km: "c.distance_km",
+  drive_min: "c.drive_min",
+  plant_kwp: "c.plant_kwp",
+  plant_storage_kwh: "c.plant_storage_kwh",
+  plant_year: "CAST(substr(c.plant_commissioned, 1, 4) AS INTEGER)",
+  eeg_end_year: "(CAST(substr(c.plant_commissioned, 1, 4) AS INTEGER) + 20)",
+  score: "c.score",
+};
+
 export function segmentRoutes() {
   const app = new Hono<AppEnv>();
 
   /** Auswahllisten für den Regel-Baukasten. */
   app.get("/options", async (c) => {
     const db = c.env.DB;
-    const [lookups, tags, sources, leadSources, districts, gridOps] = await Promise.all([
+    const [lookups, tags, sources, leadSources, districts, gridOps, segments] = await Promise.all([
       db.prepare(`SELECT kind, external_id AS id, name FROM crm_lookups WHERE system = 'photovate' ORDER BY name COLLATE NOCASE`).all<{
         kind: string;
         id: string;
@@ -68,6 +93,7 @@ export function segmentRoutes() {
            WHERE c.grid_operator_id IS NOT NULL GROUP BY c.grid_operator_id ORDER BY n DESC, name LIMIT 200`,
         )
         .all<{ id: string; name: string; n: number }>(),
+      db.prepare(`SELECT id, name FROM segments ORDER BY name COLLATE NOCASE`).all<{ id: string; name: string }>(),
     ]);
     const of = (kind: string) => lookups.results.filter((l) => l.kind === kind).map(({ id, name }) => ({ id, name }));
     const label = (s: string) => ({ id: s, name: SOURCE_LABEL[s] ?? s });
@@ -97,7 +123,84 @@ export function segmentRoutes() {
       market_eeg: MARKET_EEG_OPTIONS.map((id) => ({ id, name: `mindestens ${id}` })),
       grid_operator: gridOps.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),
       phone_type: PHONE_TYPES.map((id) => ({ id, name: PHONE_TYPE_LABEL[id] })),
+      in_segment: segments.results,
     });
+  });
+
+  /**
+   * Anzahl Abonnenten je Wert eines Feldes (Knöpfe „Wärmepumpe 254“) bzw. Wertebereich bei Zahlenfeldern.
+   * `values` = die angebotenen Werte (höchstens 60), gezählt mit derselben Regel wie beim Versand.
+   */
+  app.post("/values", async (c) => {
+    const body = await c.req.json<{ field?: unknown; values?: unknown }>().catch(() => null);
+    const field = typeof body?.field === "string" && body.field in SEGMENT_FIELDS ? (body.field as SegmentField) : null;
+    if (!field) return c.json({ error: "invalid_field" }, 400);
+    const db = c.env.DB;
+    const meta = SEGMENT_FIELDS[field];
+    if (meta.kind === "number") {
+      const expr = NUMBER_RANGE_EXPR[field]!;
+      const r = await db
+        .prepare(`SELECT MIN(${expr}) AS min, MAX(${expr}) AS max, COUNT(${expr}) AS n FROM contacts c WHERE ${RECIPIENT_BASE}`)
+        .first<{ min: number | null; max: number | null; n: number }>();
+      return c.json({ range: { min: r?.min ?? null, max: r?.max ?? null, withValue: r?.n ?? 0 } });
+    }
+    if (meta.kind !== "options") return c.json({ counts: {} });
+    const values = Array.isArray(body?.values) ? [...new Set(body.values.filter((x): x is string => typeof x === "string" && x.length <= 100))].slice(0, 60) : [];
+    if (!values.length) return c.json({ counts: {} });
+    const stmts = values.map((v) => {
+      const r = segmentRuleSql({ field, op: "any", values: [v] });
+      return db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${RECIPIENT_BASE} AND (${r.sql})`).bind(...r.params);
+    });
+    const res = await db.batch<{ n: number }>(stmts);
+    return c.json({ counts: Object.fromEntries(values.map((v, i) => [v, res[i]?.results[0]?.n ?? 0])) });
+  });
+
+  /**
+   * Auswertung einer (noch nicht gespeicherten) Definition: Gesamtzahl, Zählung je Zeile
+   * (`alone` = erfüllen diese Zeile, `after` = übrig nach dieser Zeile bei „alle“) und Beispiele mit ✓/✗ je Regel.
+   */
+  app.post("/analyze", async (c) => {
+    const body = await c.req.json<{ definition?: unknown; id?: unknown }>().catch(() => null);
+    const def = normalizeSegment(body?.definition);
+    const selfId = typeof body?.id === "string" ? body.id : "";
+    const db = c.env.DB;
+    try {
+      const refs = await loadSegmentRefs(db, def);
+      if (selfId && refersTo(def, refs, selfId)) return c.json({ error: "segment_cycle" }, 400);
+      const where = segmentWhere(def, { refs });
+      const items = definitionItemsSql(def, refs);
+      const count = (sql: string, params: unknown[]) => db.prepare(`SELECT COUNT(*) AS n FROM contacts c WHERE ${sql}`).bind(...params);
+      const stmts = [count(RECIPIENT_BASE, []), count(where.sql, where.params)];
+      for (const it of items) stmts.push(count(`${RECIPIENT_BASE} AND (${it.sql})`, it.params));
+      if (def.match === "all")
+        for (let i = 0; i < items.length; i++) {
+          const head = items.slice(0, i + 1);
+          stmts.push(count(`${RECIPIENT_BASE} AND ${head.map((h) => `(${h.sql})`).join(" AND ")}`, head.flatMap((h) => h.params)));
+        }
+      const res = await db.batch<{ n: number }>(stmts);
+      const n = (i: number) => res[i]?.results[0]?.n ?? 0;
+      const all = n(0);
+      const total = n(1);
+      const rows = items.map((_, i) => ({ alone: n(2 + i), after: def.match === "all" ? n(2 + items.length + i) : null }));
+
+      // Beispiele: je Regel ✓/✗ (eine Abfrage; bei sehr vielen Werten ohne ✓/✗).
+      const sample = await sampleRecipients(db, def, 10, { refs });
+      const leaves = allRules(def).map((r) => segmentRuleSql(r, refs));
+      let checks: Record<string, boolean[]> = {};
+      const leafParams = leaves.flatMap((l) => l.params);
+      if (sample.length && leaves.length && leafParams.length + sample.length <= 95) {
+        const cols = leaves.map((l, i) => `CASE WHEN (${l.sql}) THEN 1 ELSE 0 END AS k${i}`).join(", ");
+        const r = await db
+          .prepare(`SELECT c.id, ${cols} FROM contacts c WHERE c.id IN (${sample.map(() => "?").join(", ")})`)
+          .bind(...leafParams, ...sample.map((x) => x.id))
+          .all<Record<string, unknown>>();
+        checks = Object.fromEntries(r.results.map((row) => [String(row.id), leaves.map((_, i) => row[`k${i}`] === 1)]));
+      }
+      return c.json({ all, total, items: rows, sample: sample.map((s) => ({ ...s, checks: checks[s.id] ?? null })), definition: def });
+    } catch (e) {
+      if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
+      throw e;
+    }
   });
 
   app.get("/", async (c) => {
@@ -162,6 +265,7 @@ export function segmentRoutes() {
     const b = await readBody(c);
     if (!b) return c.json({ error: "invalid_json" }, 400);
     if (!b.name) return c.json({ error: "name_missing" }, 400);
+    if (refersTo(b.definition, await loadSegmentRefs(c.env.DB, b.definition), c.req.param("id"))) return c.json({ error: "segment_cycle" }, 400);
     if ((await safeCount(c.env.DB, b.definition)) === null) return c.json({ error: "segment_too_complex" }, 400);
     const r = await c.env.DB.prepare(`UPDATE segments SET name = ?, definition = ?, updated_at = ? WHERE id = ?`)
       .bind(b.name, JSON.stringify(b.definition), new Date().toISOString(), c.req.param("id"))
@@ -178,6 +282,11 @@ export function segmentRoutes() {
       .bind(id)
       .first<{ n: number }>();
     if ((used?.n ?? 0) > 0) return c.json({ error: "segment_in_use" }, 409);
+    const referenced = await db
+      .prepare(`SELECT name FROM segments WHERE id <> ? AND instr(definition, ?) > 0 LIMIT 3`)
+      .bind(id, `"${id}"`)
+      .all<{ name: string }>();
+    if (referenced.results.length) return c.json({ error: "segment_referenced", segments: referenced.results.map((r) => r.name) }, 409);
     // Entwürfe, die diese Zielgruppe nutzen, gehen zurück auf „alle Abonnenten“.
     await db.batch([
       db.prepare(`UPDATE campaigns SET segment_id = NULL WHERE segment_id = ? AND status = 'draft'`).bind(id),

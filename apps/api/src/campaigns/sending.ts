@@ -19,7 +19,7 @@ import { createMailProvider } from "../mail/factory.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 import { parseDefinition } from "../routes/segments.js";
-import { segmentWhere } from "../segments/query.js";
+import { recipientsWhere } from "../segments/query.js";
 import { extractLinks, forMessage, interestsFromDesign, prepareTrackedHtml, sameUrl, trackingToken } from "../tracking/links.js";
 
 /** Nach dieser Zeit gilt eine Reservierung als verwaist (Consumer abgebrochen). */
@@ -162,7 +162,7 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
 
 async function segmentWhereOf(db: D1Database, c: CampaignForSend) {
   const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
-  return segmentWhere(seg ? parseDefinition(seg.definition) : null, { customers: c.include_customers === 1 });
+  return recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, { customers: c.include_customers === 1 });
 }
 
 /** Empfänger der Zielgruppe, die noch keine Nachricht dieses Newsletters haben. */

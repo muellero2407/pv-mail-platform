@@ -2,6 +2,7 @@ import {
   AUTOMATION_TRIGGER_LABEL,
   buildFlow,
   CONDITION_FIELDS,
+  OPS_BY_KIND,
   CONDITION_LIMITS,
   flattenSteps,
   isDealTrigger,
@@ -43,7 +44,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   failed: ["Fehler", "error"],
 };
 const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", crm_note: "📝", crm_task: "☑", condition: "⑂", end: "⏹" };
-const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "phone_type", "distance", "drive_time", "district", "grid_operator", "has_plant", "plant_storage", "eeg_end", "market_storage_rate", "market_eeg"];
+const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "phone_type", "distance_km", "drive_min", "district", "grid_operator", "has_plant", "plant_storage", "plant_kwp", "plant_storage_kwh", "plant_year", "eeg_end", "eeg_end_year", "market_storage_rate", "market_eeg", "score"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
 type BranchPath = { id: string; branch: "yes" | "no" }[];
@@ -717,7 +718,7 @@ function ConditionBody({
   const setRules = (rules: ConditionRule[]) => onChange({ rules } as Partial<AutomationStep>);
   const add = (field: ConditionField) => {
     const kind = CONDITION_FIELDS[field].kind;
-    setRules([...s.rules, { field, op: kind === "boolean" ? "yes" : "any", values: [] }]);
+    setRules([...s.rules, { field, op: OPS_BY_KIND[kind][0]!.op, values: [] }]);
   };
   return (
     <>

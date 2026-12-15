@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { SEGMENT_FIELDS, SEGMENT_LIMITS, type SegmentDefinition, type SegmentField, type SegmentRule } from "@pv/shared";
-import { FIELD_ORDER, RuleRow } from "../SegmentsPage";
+import { defaultOp, ruleComplete, SEGMENT_FIELDS, SEGMENT_LIMITS, type SegmentDefinition, type SegmentField, type SegmentRule } from "@pv/shared";
+import { AUDIENCE_FIELD_ORDER, describeRule, RuleRow } from "../SegmentsPage";
 import { newsletterApi, segmentsApi, type SegmentOptions } from "./api";
 
 let optionsCache: Promise<SegmentOptions> | null = null;
@@ -10,14 +10,7 @@ const nf = new Intl.NumberFormat("de-DE");
 
 /** Kurzfassung einer Bedingung für das Kennzeichen auf der Arbeitsfläche. */
 export function audienceSummary(def: SegmentDefinition, options: SegmentOptions | null): string {
-  const parts = def.rules.map((r) => {
-    const meta = SEGMENT_FIELDS[r.field];
-    if (meta.kind === "boolean") return `${meta.label}: ${r.op === "yes" ? "ja" : "nein"}`;
-    const list = (options as Record<string, { id: string; name: string }[]> | null)?.[r.field] ?? [];
-    const names = r.values.map((v) => list.find((o) => o.id === v)?.name ?? v);
-    const shown = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
-    return `${meta.label} ${r.op === "none" ? "nicht " : ""}${shown}`;
-  });
+  const parts = def.rules.map((r) => describeRule(r, options as Record<string, { id: string; name: string }[]> | null));
   return parts.join(def.match === "any" ? " oder " : " und ");
 }
 
@@ -52,7 +45,7 @@ export function AudienceEditor({
   }, [on]);
 
   // Zählung (verzögert, nur vollständige Regeln)
-  const complete = def.rules.filter((r) => SEGMENT_FIELDS[r.field].kind === "boolean" || r.values.length);
+  const complete = def.rules.filter(ruleComplete);
   const key = JSON.stringify({ m: def.match, r: complete });
   useEffect(() => {
     if (!on || !complete.length) {
@@ -74,7 +67,7 @@ export function AudienceEditor({
   }, [on, key, campaignId, blockId]);
 
   const setRules = (rules: SegmentRule[]) => onChange({ ...def, rules });
-  const addRule = (field: SegmentField) => setRules([...def.rules, { field, op: SEGMENT_FIELDS[field].kind === "boolean" ? "yes" : "any", values: [] }]);
+  const addRule = (field: SegmentField) => setRules([...def.rules, { field, op: defaultOp(field), values: [] }]);
 
   return (
     <div className={`aud ${on ? "on" : ""}`}>
@@ -118,7 +111,7 @@ export function AudienceEditor({
               aria-label="Bedingung hinzufügen"
             >
               <option value="">+ Bedingung hinzufügen …</option>
-              {FIELD_ORDER.filter((f) => f !== "tag" || (options?.tag.length ?? 0) > 0).map((f) => (
+              {AUDIENCE_FIELD_ORDER.filter((f) => f !== "tag" || (options?.tag.length ?? 0) > 0).map((f) => (
                 <option key={f} value={f}>
                   {SEGMENT_FIELDS[f].label}
                 </option>
