@@ -25,7 +25,7 @@ export interface SendEmailInput {
   /** Bereits angelegte Nachricht (Newsletter-Versand über die Queue): wird verwendet statt eine neue anzulegen. */
   existingMessageId?: string;
   /**
-   * Newsletter „auch an Bestandskunden“ (§ 7 Abs. 3 UWG): Kontakte mit marketing_basis existing_customer
+   * Newsletter/Automations-Mail „auch an Bestandskunden“ (§ 7 Abs. 3 UWG): Kontakte mit marketing_basis existing_customer
    * und Status none/pending dürfen die Mail bekommen – dann immer mit Widerspruchshinweis.
    */
   allowExistingCustomer?: boolean;
@@ -126,7 +126,7 @@ export class SendService {
       const contactStatus = contact?.status ?? "missing";
       const asCustomer =
         contactStatus !== "subscribed" &&
-        input.kind === "campaign" &&
+        (input.kind === "campaign" || input.kind === "automation") &&
         input.allowExistingCustomer === true &&
         contact?.marketing_basis === EXISTING_CUSTOMER_BASIS &&
         (contactStatus === "none" || contactStatus === "pending");

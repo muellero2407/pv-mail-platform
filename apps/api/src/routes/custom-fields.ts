@@ -15,7 +15,7 @@ async function usage(db: D1Database, id: string): Promise<string[]> {
   const needle = id;
   const [segs, autos, calcs] = await db.batch<{ name: string }>([
     db.prepare(`SELECT name FROM segments WHERE instr(definition, ?) > 0 LIMIT 5`).bind(`cf:${needle}`),
-    db.prepare(`SELECT name FROM automations WHERE status <> 'archived' AND instr(definition, ?) > 0 LIMIT 5`).bind(needle),
+    db.prepare(`SELECT name FROM automations WHERE status <> 'archived' AND (instr(definition, ?) > 0 OR instr(trigger_config, ?) > 0) LIMIT 5`).bind(needle, needle),
     db.prepare(`SELECT label AS name FROM custom_fields WHERE id <> ? AND instr(config, ?) > 0 LIMIT 5`).bind(id, `cf:${needle}`),
   ]);
   return [

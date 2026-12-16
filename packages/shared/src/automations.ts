@@ -5,6 +5,7 @@
  */
 import { isCustomFieldRef, type CustomFieldRef } from "./custom-fields.js";
 import { normalizeRule, SEGMENT_FIELDS, type SegmentFieldMeta, type SegmentField, type SegmentOp } from "./segments.js";
+import { normalizeDateTrigger, type DateTriggerConfig } from "./date-trigger.js";
 
 export const AUTOMATION_TRIGGERS = [
   "lead.received",
@@ -15,6 +16,11 @@ export const AUTOMATION_TRIGGERS = [
   "contact.score_hot",
   "contact.birthday",
   "plant.anniversary",
+  "date.reached",
+  "segment.entered",
+  "email.clicked",
+  "web.visit",
+  "contact.field_set",
 ] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
@@ -27,11 +33,44 @@ export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "contact.score_hot": "Lead-Score: Kontakt wird heiß",
   "contact.birthday": "Geburtstag des Kontakts",
   "plant.anniversary": "Jahrestag der PV-Anlage (Inbetriebnahme)",
+  "date.reached": "Stichtag (Datum am Kontakt)",
+  "segment.entered": "Kommt neu in Zielgruppe",
+  "email.clicked": "Klick in E-Mail",
+  "web.visit": "Website-Besuch",
+  "contact.field_set": "Eigenes Feld geändert",
+};
+
+/** Auslöser-Auswahl: Themen mit Kurzbeschreibung. Geburtstag/Jahrestag sind in „Stichtag“ aufgegangen (bestehende laufen weiter). */
+export const TRIGGER_GROUPS: { label: string; triggers: AutomationTrigger[] }[] = [
+  { label: "Anfragen & Anmeldungen", triggers: ["lead.received", "contact.subscribed"] },
+  { label: "Datum & Zielgruppen", triggers: ["date.reached", "segment.entered"] },
+  { label: "Verhalten", triggers: ["email.clicked", "contact.interest", "web.visit", "contact.score_hot"] },
+  { label: "Photovate", triggers: ["crm.deal.created", "crm.deal.status_changed"] },
+  { label: "Kontaktdaten", triggers: ["contact.field_set"] },
+];
+export const LEGACY_TRIGGERS: readonly AutomationTrigger[] = ["contact.birthday", "plant.anniversary"];
+
+export const TRIGGER_INFO: Record<AutomationTrigger, { icon: string; text: string; example: string }> = {
+  "lead.received": { icon: "📨", text: "Neue echte Anfrage über Website-Formular, Google- oder Meta-Anzeige.", example: "Eingangsbestätigung schicken und Vertrieb informieren" },
+  "contact.subscribed": { icon: "✉️", text: "Jemand bestätigt die Newsletter-Anmeldung (Double-Opt-in).", example: "Willkommensstrecke mit 3 Mails" },
+  "date.reached": { icon: "📅", text: "Ein Datum am Kontakt ist erreicht – mit Abstand davor oder danach, einmalig oder jährlich.", example: "12 Monate vor Ende der EEG-Vergütung: Speicher anbieten" },
+  "segment.entered": { icon: "👥", text: "Ein Kontakt passt neu auf eine gespeicherte Zielgruppe (stündliche Prüfung).", example: "Neu „heiß“ und im Umkreis 50 km → Vertrieb anrufen lassen" },
+  "email.clicked": { icon: "🖱️", text: "Echter Klick in einem bestimmten Newsletter oder einer Automations-Mail.", example: "Klick im Speicher-Newsletter → Aufgabe in Photovate" },
+  "contact.interest": { icon: "💡", text: "Klick auf einen Button/ein Bild mit Interesse (z. B. Wärmepumpe).", example: "Interesse Wärmepumpe → passende Folge-Mail" },
+  "web.visit": { icon: "🌐", text: "Bekannter Kontakt besucht bestimmte Seiten Ihrer Website (nur mit Cookie-Einwilligung).", example: "3× Seite „Wärmepumpe“ in 14 Tagen → Vertrieb informieren" },
+  "contact.score_hot": { icon: "🔥", text: "Der Lead-Score erreicht die Schwelle „heiß“.", example: "Vertrieb benachrichtigen" },
+  "crm.deal.created": { icon: "🆕", text: "In Photovate wird ein neues Projekt angelegt.", example: "Projektstart-Mail an den Kunden" },
+  "crm.deal.status_changed": { icon: "🔁", text: "Ein Photovate-Projekt wechselt auf einen bestimmten Status.", example: "Status „Montage abgeschlossen“ → Bewertung erbitten" },
+  "contact.field_set": { icon: "✎", text: "Ein eigenes Feld wird gesetzt oder geändert (von Hand, Import oder Automation).", example: "Dachart = „Flachdach“ → Info-Mail zur Aufständerung" },
+  "contact.birthday": { icon: "🎂", text: "Geburtstag des Kontakts (jährlich). Neu: „Stichtag“ verwenden.", example: "Glückwunsch-Mail" },
+  "plant.anniversary": { icon: "☀️", text: "Jahrestag der Inbetriebnahme (jährlich). Neu: „Stichtag“ verwenden.", example: "Jahres-Check anbieten" },
 };
 
 /** Jährliche Auslöser (Geburtstag, Anlagen-Jahrestag): einmal je Kontakt und Jahr, täglich um ANNIVERSARY_HOUR Uhr. */
 export const ANNUAL_TRIGGERS: readonly AutomationTrigger[] = ["contact.birthday", "plant.anniversary"];
 export const isAnnualTrigger = (t: string): boolean => (ANNUAL_TRIGGERS as readonly string[]).includes(t);
+/** Auslöser, die je Anlass genau einmal starten („mehrfach durchlaufen“ gibt es dort nicht). */
+export const isOccasionTrigger = (t: string): boolean => isAnnualTrigger(t) || t === "date.reached";
 export const ANNIVERSARY_HOUR = 9;
 export const MAX_PLANT_YEARS = 60;
 
@@ -53,9 +92,30 @@ export interface TriggerConfig {
   interests?: string[];
   /** Nur bei Anlagen-Jahrestag: nur diese Jahrestage (z. B. 1, 5, 10; leer = jedes Jahr ab dem ersten). */
   years?: number[];
+  /** Stichtag: Datum, Abstand, einmalig/jährlich. */
+  date?: DateTriggerConfig;
+  /** Stichtag: nur Kontakte dieser Zielgruppe; „Kommt neu in Zielgruppe“: die Zielgruppe (Pflicht). */
+  segmentId?: string;
+  /** „Kommt neu in Zielgruppe“: wer beim Einschalten schon drin ist, startet sofort (sonst nur neue). */
+  startExisting?: boolean;
+  /** Klick in E-Mail: diese Newsletter/Automations-Mails (leer = jede). */
+  campaignIds?: string[];
+  /** Website-Besuch: Seiten-Adresse enthält (leer = jede Seite). */
+  pages?: string[];
+  /** Website-Besuch: mindestens so viele Seitenaufrufe … */
+  minVisits?: number;
+  /** … innerhalb so vieler Tage. */
+  withinDays?: number;
+  /** Eigenes Feld geändert: das Feld (Pflicht). */
+  fieldId?: string;
+  /** Eigenes Feld geändert: nur bei diesen neuen Werten (leer = jede Änderung, auch Leeren). */
+  fieldValues?: string[];
   /** Darf ein Kontakt die Automation mehrfach durchlaufen? Standard: nein. */
   allowReentry?: boolean;
 }
+
+export const WEB_VISIT_TRIGGER_LIMITS = { pages: 10, minVisits: 50, withinDays: 90 } as const;
+const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 export type WaitUnit = "minutes" | "hours" | "days";
 export type CrmTaskPriority = "low" | "medium" | "high";
@@ -65,7 +125,8 @@ export const CRM_STEP_TYPES = ["crm_note", "crm_task"] as const;
 
 export type AutomationStep =
   | { id: string; type: "wait"; amount: number; unit: WaitUnit; businessHours?: boolean }
-  | { id: string; type: "email"; campaignId: string; mode: "marketing" | "lead_reply" }
+  /** customers: Werbe-Mail auch an gekennzeichnete Bestandskunden (§ 7 Abs. 3 UWG, mit Widerspruchshinweis). */
+  | { id: string; type: "email"; campaignId: string; mode: "marketing" | "lead_reply"; customers?: boolean }
   | { id: string; type: "notify"; to: string; subject: string; message: string }
   | { id: string; type: "tag"; action: "add" | "remove"; tag: string }
   /** Eigenes Feld setzen (value) oder leeren (value null). Wert wird beim Aktivieren gegen das Feld geprüft. */
@@ -154,6 +215,42 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
   if (type === "plant.anniversary" && Array.isArray(r.years)) {
     out.years = [...new Set(r.years.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PLANT_YEARS))].sort((a, b) => a - b).slice(0, 20);
   }
+  const ulid = (v: unknown) => (typeof v === "string" && ULID_RE.test(v) ? v : undefined);
+  if (type === "date.reached") {
+    out.date = normalizeDateTrigger(r.date);
+    const seg = ulid(r.segmentId);
+    if (seg) out.segmentId = seg;
+    if (out.date.repeat === "yearly" && Array.isArray(r.years)) {
+      out.years = [...new Set(r.years.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_PLANT_YEARS))].sort((a, b) => a - b).slice(0, 20);
+    }
+    delete out.allowReentry; // je Datum bzw. Jahr genau einmal
+  }
+  if (type === "segment.entered") {
+    const seg = ulid(r.segmentId);
+    if (seg) out.segmentId = seg;
+    out.startExisting = r.startExisting === true;
+  }
+  if (type === "email.clicked" && Array.isArray(r.campaignIds)) {
+    out.campaignIds = [...new Set(r.campaignIds.map(ulid).filter((x): x is string => !!x))].slice(0, 30);
+  }
+  if (type === "web.visit") {
+    out.pages = Array.isArray(r.pages)
+      ? [...new Set(r.pages.filter((x): x is string => typeof x === "string").map((x) => x.trim().toLowerCase().slice(0, 120)).filter(Boolean))].slice(0, WEB_VISIT_TRIGGER_LIMITS.pages)
+      : [];
+    const n = (v: unknown, def: number, max: number) => {
+      const x = Math.round(Number(v));
+      return Number.isFinite(x) && x >= 1 ? Math.min(x, max) : def;
+    };
+    out.minVisits = n(r.minVisits, 1, WEB_VISIT_TRIGGER_LIMITS.minVisits);
+    out.withinDays = n(r.withinDays, 14, WEB_VISIT_TRIGGER_LIMITS.withinDays);
+  }
+  if (type === "contact.field_set") {
+    const f = ulid(r.fieldId);
+    if (f) out.fieldId = f;
+    out.fieldValues = Array.isArray(r.fieldValues)
+      ? [...new Set(r.fieldValues.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 200)).filter(Boolean))].slice(0, 40)
+      : [];
+  }
   if (isDealTrigger(type)) {
     const ids = (v: unknown) =>
       Array.isArray(v) ? [...new Set(v.filter((x): x is string | number => typeof x === "string" || typeof x === "number").map((x) => String(x).slice(0, 64)).filter(Boolean))].slice(0, 40) : [];
@@ -218,7 +315,13 @@ export function normalizeDefinition(raw: unknown): AutomationDefinition {
           break;
         }
         case "email":
-          steps.push({ id, type: "email", campaignId: str(o.campaignId, 40), mode: o.mode === "lead_reply" ? "lead_reply" : "marketing" });
+          steps.push({
+            id,
+            type: "email",
+            campaignId: str(o.campaignId, 40),
+            mode: o.mode === "lead_reply" ? "lead_reply" : "marketing",
+            ...(o.mode !== "lead_reply" && o.customers === true ? { customers: true } : {}),
+          });
           break;
         case "notify":
           steps.push({ id, type: "notify", to: str(o.to, 400), subject: str(o.subject, 150), message: str(o.message, 2000) });
@@ -316,6 +419,8 @@ export function activationProblems(
 ): string[] {
   const out: string[] = [];
   if (type === "crm.deal.status_changed" && !opts.trigger?.statuses?.length) out.push("Auslöser: Bitte mindestens einen Projektstatus wählen, bei dem die Automation startet.");
+  if (type === "segment.entered" && !opts.trigger?.segmentId) out.push("Auslöser: Bitte die Zielgruppe wählen.");
+  if (type === "contact.field_set" && !opts.trigger?.fieldId) out.push("Auslöser: Bitte das eigene Feld wählen.");
   const all = flattenSteps(def.steps);
   const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");

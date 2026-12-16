@@ -345,6 +345,12 @@ export function segmentRoutes() {
       .bind(id, `"${id}"`)
       .all<{ name: string }>();
     if (referenced.results.length) return c.json({ error: "segment_referenced", segments: referenced.results.map((r) => r.name) }, 409);
+    // Auslöser von Automationen („Kommt neu in Zielgruppe“, Stichtag „nur Zielgruppe“).
+    const autos = await db
+      .prepare(`SELECT name FROM automations WHERE status <> 'archived' AND (instr(trigger_config, ?) > 0 OR instr(definition, ?) > 0) LIMIT 3`)
+      .bind(`"${id}"`, `"${id}"`)
+      .all<{ name: string }>();
+    if (autos.results.length) return c.json({ error: "segment_referenced", segments: autos.results.map((r) => `Automation „${r.name}“`) }, 409);
     // Entwürfe, die diese Zielgruppe nutzen, gehen zurück auf „alle Abonnenten“.
     await db.batch([
       db.prepare(`UPDATE campaigns SET segment_id = NULL WHERE segment_id = ? AND status = 'draft'`).bind(id),

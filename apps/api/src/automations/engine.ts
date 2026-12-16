@@ -13,7 +13,7 @@ import {
   activationProblems,
   buildFlow,
   isDealTrigger,
-  isAnnualTrigger,
+  isOccasionTrigger,
   normalizeDefinition,
   normalizeTriggerConfig,
   nextBusinessTime,
@@ -26,6 +26,7 @@ import {
 } from "@pv/shared";
 import { segmentRuleSql, type SegmentContext } from "../segments/query.js";
 import { loadCustomFields, prepareFieldWrites, setContactFields, stepFieldValue } from "../custom-fields/store.js";
+import { formatFieldValue } from "@pv/shared";
 import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campaigns/sending.js";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -38,6 +39,7 @@ import { notifyRecipients } from "../leads/notify.js";
 import { photovateConfigured } from "../crm/run.js";
 import { dueDateAfterBusinessDays, enqueueCrmWrite, loadCrmWriteSettings } from "../crm/writes.js";
 import { forMessage, INTEREST_PREFIX, prepareTrackedHtml, trackingToken } from "../tracking/links.js";
+import { intakeWebVisits, runDateTriggerTick, runSegmentTriggerTick } from "./triggers.js";
 
 const CURSOR_KEY = "automation_cursor";
 /** Ereignisse werden mit etwas Überlappung gelesen (verschiedene Worker schreiben nahezu gleichzeitig); Doppeltes verhindert der Unique-Index. */
@@ -91,10 +93,14 @@ interface TriggerEvent {
   id: string;
   type: string;
   contact_id: string | null;
+  campaign_id: string | null;
   data: string;
   occurred_at: string;
   created_at: string;
 }
+
+/** Ereignis-Typ → Auslöser (Klick und Feld-Ereignis heißen anders als der Auslöser). */
+const TRIGGER_OF_EVENT: Record<string, AutomationTrigger> = { "email.click": "email.clicked", "contact.fields_set": "contact.field_set" };
 
 export async function intakeEvents(env: Env, now = new Date()): Promise<number> {
   const db = env.DB;
@@ -109,19 +115,22 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
     .all<AutomationRow>();
   let created = 0;
   let newest = cursor;
+  const settled = new Date(now.getTime() - INTEREST_SETTLE_MS).toISOString();
   if (automations.results.length) {
     const events = await db
       .prepare(
-        `SELECT id, type, contact_id, data, occurred_at, created_at FROM events
+        `SELECT id, type, contact_id, campaign_id, data, occurred_at, created_at FROM events
          WHERE created_at >= ? AND contact_id IS NOT NULL
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
              OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
-             OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot', 'contact.birthday', 'plant.anniversary')
-             -- Interessen erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
-             OR (type = 'contact.interest' AND occurred_at <= ?))
+             OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot', 'contact.birthday', 'plant.anniversary',
+                         'date.reached', 'segment.entered', 'contact.fields_set')
+             -- Klicks erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
+             OR (type = 'contact.interest' AND occurred_at <= ?)
+             OR (type = 'email.click' AND coalesce(json_extract(data, '$.auto'), 0) = 0 AND occurred_at <= ?))
          ORDER BY created_at, id LIMIT ?`,
       )
-      .bind(from, new Date(now.getTime() - INTEREST_SETTLE_MS).toISOString(), INTAKE_LIMIT)
+      .bind(from, settled, settled, INTAKE_LIMIT)
       .all<TriggerEvent>();
     for (const e of events.results) {
       if (e.created_at > newest) newest = e.created_at;
@@ -138,8 +147,24 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
         year?: number;
         years?: number;
         commissioned?: string;
+        automationId?: string;
+        date?: string;
+        occurrence?: string;
+        label?: string;
+        segmentId?: string;
+        fields?: string[];
+        by?: string;
+        auto?: boolean;
       };
-      const candidates = automations.results.filter((a) => a.trigger_type === e.type && a.activated_at && e.occurred_at >= a.activated_at);
+      const triggerType = TRIGGER_OF_EVENT[e.type] ?? e.type;
+      const candidates = automations.results.filter(
+        (a) =>
+          a.trigger_type === triggerType &&
+          a.activated_at &&
+          e.occurred_at >= a.activated_at &&
+          // Stichtag/Zielgruppe: Ereignis gilt nur für die Automation, die es gefunden hat.
+          (e.type !== "date.reached" && e.type !== "segment.entered" ? true : data.automationId === a.id),
+      );
       if (!candidates.length) continue;
       // Photovate-Projekt: aktuelle Projektart nachschlagen (steht nicht im Ereignis).
       let deal: { project_type_id: string | null } | null = null;
@@ -176,14 +201,41 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
           context = { trigger: e.type, occasion: `${e.type}:${year}`, years: typeof data.years === "number" ? data.years : null, commissioned: data.commissioned ?? null };
           // Je Kontakt einmal im Jahr (auch ohne „mehrfach durchlaufen“).
           dedupe = { key: "occasion", value: `${e.type}:${year}`, perContact: true };
+        } else if (e.type === "date.reached") {
+          const occ = typeof data.occurrence === "string" ? data.occurrence : (data.date ?? e.occurred_at.slice(0, 10));
+          context = { trigger: e.type, occasion: `date:${occ}`, date: data.date ?? null, years: typeof data.years === "number" ? data.years : null, label: data.label ?? null };
+          // Je Kontakt und Anlass genau einmal (neues Datum = neuer Anlass).
+          dedupe = { key: "occasion", value: `date:${occ}`, perContact: true };
+        } else if (e.type === "segment.entered") {
+          const seg = data.segmentId ? await db.prepare(`SELECT name FROM segments WHERE id = ?`).bind(data.segmentId).first<{ name: string }>() : null;
+          context = { trigger: e.type, segmentId: data.segmentId ?? null, segmentName: seg?.name ?? null };
+        } else if (e.type === "email.click") {
+          if (data.auto) continue;
+          if (!e.campaign_id) continue;
+          if (trigger.campaignIds?.length && !trigger.campaignIds.includes(e.campaign_id)) continue;
+          context = { trigger: "email.clicked", campaignId: e.campaign_id, link: data.link ?? null };
+          // Je Kontakt und E-Mail einmal (mit „mehrfach“: bei jedem Klick).
+          dedupe = { key: "campaignId", value: e.campaign_id, perContact: true };
+        } else if (e.type === "contact.fields_set") {
+          const fieldId = trigger.fieldId;
+          if (!fieldId || !Array.isArray(data.fields) || !data.fields.includes(fieldId)) continue;
+          // Eigene Änderungen dieser Automation lösen sie nicht erneut aus (sonst Endlosschleife).
+          if (data.by === `automation:${a.id}`) continue;
+          const cur = await db
+            .prepare(`SELECT value FROM contact_field_values WHERE contact_id = ? AND field_id = ?`)
+            .bind(e.contact_id, fieldId)
+            .first<{ value: string | null }>();
+          const value = cur?.value ?? null;
+          if (trigger.fieldValues?.length && !trigger.fieldValues.some((v) => v.toLowerCase() === (value ?? "").toLowerCase())) continue;
+          context = { trigger: "contact.field_set", fieldId, value };
         } else if (e.type === "contact.score_hot") {
           // Standard: einmal je Kontakt; mit Mehrfach-Durchlauf jedes Mal, wenn er erneut heiß wird.
           context = { trigger: e.type, score: typeof data.score === "number" ? data.score : null };
         } else {
           context = { trigger: e.type, leadId: data.leadId ?? null, source: data.source ?? null };
         }
-        // Jährliche Anlässe immer einmal je Kontakt und Jahr – unabhängig von „mehrfach durchlaufen“.
-        const reentry = !!trigger.allowReentry && !isAnnualTrigger(e.type);
+        // Jährliche Anlässe/Stichtage immer einmal je Kontakt und Anlass – unabhängig von „mehrfach durchlaufen“.
+        const reentry = !!trigger.allowReentry && !isOccasionTrigger(e.type);
         if (await startRun(db, a, definition, e.contact_id!, { eventId: e.id, context, allowReentry: reentry, dedupe, now })) created++;
       }
     }
@@ -210,7 +262,7 @@ export interface StartOptions {
   now: Date;
   test?: boolean;
   /** Statt „einmal je Kontakt“: einmal je Wert von context[key] (optional zusätzlich je Kontakt). */
-  dedupe?: { key: "dealId" | "interest" | "occasion"; value: string; perContact?: boolean };
+  dedupe?: { key: "dealId" | "interest" | "occasion" | "campaignId"; value: string; perContact?: boolean };
 }
 
 /** Legt einen Durchlauf an. false, wenn schon vorhanden (gleiches Ereignis bzw. Kontakt ohne Mehrfach-Durchlauf). */
@@ -614,6 +666,23 @@ export async function contextDetails(env: Env, c: ContactRow, context: Record<st
     }
   }
   if (context.trigger === "contact.birthday") rows.push(["Anlass", "Geburtstag"]);
+  if (context.trigger === "date.reached") {
+    const d = typeof context.date === "string" ? ` – Datum ${context.date.split("-").reverse().join(".")}` : "";
+    rows.push(["Anlass", `${typeof context.label === "string" && context.label ? `Stichtag: ${context.label}` : "Stichtag erreicht"}${d}`]);
+  }
+  if (context.trigger === "segment.entered") rows.push(["Anlass", `Neu in Zielgruppe${typeof context.segmentName === "string" ? ` „${context.segmentName}“` : ""}`]);
+  if (context.trigger === "email.clicked" && typeof context.campaignId === "string") {
+    const camp = await env.DB.prepare(`SELECT name, subject FROM campaigns WHERE id = ?`).bind(context.campaignId).first<{ name: string | null; subject: string | null }>();
+    if (camp) rows.push(["Geklickt in", camp.subject || camp.name]);
+  }
+  if (context.trigger === "web.visit" && typeof context.path === "string") {
+    const n = typeof context.visits === "number" && context.visits > 1 ? ` (${context.visits} Aufrufe in ${String(context.withinDays ?? "")} Tagen)` : "";
+    rows.push(["Website-Besuch", `${typeof context.host === "string" ? context.host : ""}${context.path}${n}`]);
+  }
+  if (context.trigger === "contact.field_set" && typeof context.fieldId === "string") {
+    const f = (await loadCustomFields(env.DB)).get(context.fieldId);
+    if (f) rows.push([`Feld „${f.label}“`, context.value === null || context.value === undefined ? "(geleert)" : formatFieldValue(f, String(context.value))]);
+  }
   if (context.trigger === "plant.anniversary") {
     const since = typeof context.commissioned === "string" ? ` (Inbetriebnahme ${context.commissioned.split("-").reverse().join(".")})` : "";
     rows.push(["Anlass", typeof context.years === "number" ? `PV-Anlage seit ${context.years} ${context.years === 1 ? "Jahr" : "Jahren"} in Betrieb${since}` : "Jahrestag der PV-Anlage"]);
@@ -638,7 +707,16 @@ async function sendStepEmail(
   const leadReply = step.mode === "lead_reply";
   if (leadReply && a.trigger_type !== "lead.received") return { kind: "fail", note: "Antwort auf Anfrage nur beim Auslöser „Neue Anfrage“" };
   if (!contact.email) return { kind: "next", note: "Übersprungen: keine E-Mail-Adresse" };
-  if (!leadReply && contact.status !== "subscribed") return { kind: "next", note: "Übersprungen: keine Newsletter-Einwilligung" };
+  // Bestandskunden (§ 7 Abs. 3 UWG): nur wenn am Schritt erlaubt und der Kontakt gekennzeichnet ist; dann ohne Messung.
+  let asCustomer = false;
+  if (!leadReply && contact.status !== "subscribed") {
+    if (step.customers && (contact.status === "none" || contact.status === "pending")) {
+      const b = await db.prepare(`SELECT marketing_basis FROM contacts WHERE id = ?`).bind(contact.id).first<{ marketing_basis: string | null }>();
+      asCustomer = b?.marketing_basis === "existing_customer";
+    }
+    if (!asCustomer)
+      return { kind: "next", note: step.customers ? "Übersprungen: weder Abonnent noch gekennzeichneter Bestandskunde" : "Übersprungen: keine Newsletter-Einwilligung" };
+  }
   const c = await loadCampaign(db, step.campaignId);
   if (!c?.html || !c.text || !c.subject) return { kind: "fail", note: "E-Mail ist noch nicht fertig gestaltet (Betreff/Inhalt fehlt)" };
 
@@ -655,7 +733,7 @@ async function sendStepEmail(
 
   let html = c.html;
   // Messung nur bei Werbe-Mails an Abonnenten (Einwilligung umfasst die Messung); Antworten auf Anfragen nie.
-  if (!leadReply && trackingEnabled(env)) {
+  if (!leadReply && !asCustomer && trackingEnabled(env)) {
     await registerLinks(db, c, iso);
     html = forMessage(prepareTrackedHtml(c.html, env.PUBLIC_BASE_URL, await linkIds(db, c.id)), await trackingToken(env.UNSUBSCRIBE_SECRET!, messageId));
   }
@@ -672,10 +750,11 @@ async function sendStepEmail(
     campaignId: c.id,
     automationRunId: run.id,
     existingMessageId: messageId,
+    allowExistingCustomer: asCustomer,
   });
   switch (r.status) {
     case "sent":
-      return { kind: "next", note: `E-Mail „${c.subject}“ verschickt` };
+      return { kind: "next", note: `E-Mail „${c.subject}“ verschickt${asCustomer ? " (Bestandskunde, mit Widerspruchshinweis)" : ""}` };
     case "not_subscribed":
       return { kind: "next", note: "Übersprungen: keine Newsletter-Einwilligung" };
     case "suppressed":
@@ -705,7 +784,12 @@ export async function runTestNow(env: Env, runId: string, provider?: MailProvide
 /** Minuten-Takt (nur Admin-Worker). */
 export async function runAutomationTick(env: Env, now = new Date()): Promise<{ started: number; steps: number }> {
   if (env.WORKER_ROLE === "public") return { started: 0, steps: 0 };
-  const started = await intakeEvents(env, now);
+  // Selbst suchende Auslöser legen Ereignisse an (Stichtag, Zielgruppe) bzw. starten direkt (Website-Besuch).
+  const log = (what: string) => (e: unknown) => console.error(`${what} fehlgeschlagen:`, e instanceof Error ? e.message : String(e));
+  await runDateTriggerTick(env, now).catch(log("Stichtag-Prüfung"));
+  await runSegmentTriggerTick(env, now).catch(log("Zielgruppen-Prüfung"));
+  const web = await intakeWebVisits(env, now).catch((e: unknown) => (log("Website-Besuche")(e), 0));
+  const started = web + (await intakeEvents(env, now));
   const steps = await processDueRuns(env, undefined, () => new Date());
   return { started, steps };
 }

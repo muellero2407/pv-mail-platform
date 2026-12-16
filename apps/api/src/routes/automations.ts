@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { AUTOMATION_TRIGGERS, buildFlow, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
+import { resetTriggerStateStmts, triggerPreview } from "../automations/triggers.js";
+import { loadWebVisitSettings } from "../web/visits.js";
 import { ADDRESS_PLACEHOLDER } from "../campaigns/sending.js";
 import { newId } from "../lib/ids.js";
 import { loadCustomFields, prepareFieldWrites, stepFieldValue } from "../custom-fields/store.js";
@@ -57,6 +59,14 @@ export function automationRoutes(deps: AppDeps = {}) {
       .bind(id, name, trigger, now, now, c.get("user").email)
       .run();
     return c.json({ id }, 201);
+  });
+
+  /** Vorschau eines Auslösers (noch nicht gespeichert): wie viele Kontakte passen, Stichtage je Monat. */
+  app.post("/trigger-preview", async (c) => {
+    const body = await c.req.json<{ type?: unknown; config?: unknown }>().catch(() => null);
+    if (!body || !isTrigger(body.type)) return c.json({ error: "invalid_trigger" }, 400);
+    const cfg = normalizeTriggerConfig(body.type, body.config);
+    return c.json({ preview: await triggerPreview(c.env.DB, body.type, cfg) });
   });
 
   app.get("/:id", async (c) => {
@@ -117,6 +127,8 @@ export function automationRoutes(deps: AppDeps = {}) {
       .prepare(`UPDATE automations SET name = ?, trigger_type = ?, trigger_config = ?, definition = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
       .bind(name, trigger, JSON.stringify(cfg), JSON.stringify(def), now, c.get("user").email, a.id)
       .run();
+    // Auslöser geändert: Stichtag/Zielgruppe beginnen ihre Prüfung neu (sonst falscher Ausgangsstand).
+    if (trigger !== a.trigger_type || JSON.stringify(cfg) !== JSON.stringify(parse(a).triggerConfig)) await db.batch(resetTriggerStateStmts(db, a.id));
     // Nicht mehr verwendete, nie verschickte Mails dieser Automation aufräumen.
     const used = new Set(flattenSteps(def.steps).flatMap((s) => (s.type === "email" ? [s.campaignId] : [])));
     for (const id of ownIds) {
@@ -297,6 +309,16 @@ export function automationRoutes(deps: AppDeps = {}) {
         ? { trigger: a.trigger_type, occasion: "test", years: null, test: true }
         : a.trigger_type === "plant.anniversary"
         ? await plantTestContext(db, contact.id)
+        : a.trigger_type === "date.reached"
+        ? { trigger: a.trigger_type, occasion: "test", date: null, years: null, label: "Testlauf", test: true }
+        : a.trigger_type === "segment.entered"
+        ? { trigger: a.trigger_type, segmentId: parse(a).triggerConfig.segmentId ?? null, segmentName: null, test: true }
+        : a.trigger_type === "email.clicked"
+        ? { trigger: a.trigger_type, campaignId: parse(a).triggerConfig.campaignIds?.[0] ?? null, link: null, test: true }
+        : a.trigger_type === "web.visit"
+        ? { trigger: a.trigger_type, host: "", path: parse(a).triggerConfig.pages?.[0] ?? "/", visits: null, test: true }
+        : a.trigger_type === "contact.field_set"
+        ? { trigger: a.trigger_type, fieldId: parse(a).triggerConfig.fieldId ?? null, value: null, test: true }
         : deal
         ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
         : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
@@ -348,6 +370,28 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
       if (!interestList.includes(i)) problems.push(`Auslöser: Interesse „${i}“ steht nicht mehr in der Interessen-Liste (Einstellungen → Interessen).`);
   }
   const fields = await loadCustomFields(db);
+  const tc = parse(a).triggerConfig;
+  if (tc.segmentId) {
+    const seg = await db.prepare(`SELECT 1 FROM segments WHERE id = ?`).bind(tc.segmentId).first();
+    if (!seg) problems.push("Auslöser: Die gewählte Zielgruppe gibt es nicht mehr.");
+  }
+  if (a.trigger_type === "date.reached" && tc.date?.source.startsWith("cf:")) {
+    const f = fields.get(tc.date.source.slice(3));
+    if (!f || f.type !== "date") problems.push("Auslöser: Das gewählte Datumsfeld gibt es nicht mehr (Einstellungen → Eigene Felder).");
+  }
+  if (a.trigger_type === "contact.field_set" && tc.fieldId) {
+    const f = fields.get(tc.fieldId);
+    if (!f) problems.push("Auslöser: Das gewählte Feld gibt es nicht mehr (Einstellungen → Eigene Felder).");
+    else if (f.type === "calc") problems.push("Auslöser: Berechnete Felder ändern sich nicht von selbst – bitte „Kommt neu in Zielgruppe“ verwenden.");
+  }
+  if (a.trigger_type === "web.visit" && !(await loadWebVisitSettings(db)).enabled)
+    problems.push("Auslöser: Website-Besuche sind ausgeschaltet (Einstellungen → Website-Besuche).");
+  if (a.trigger_type === "email.clicked") {
+    for (const id of tc.campaignIds ?? []) {
+      const camp = await db.prepare(`SELECT 1 FROM campaigns WHERE id = ?`).bind(id).first();
+      if (!camp) problems.push("Auslöser: Eine der gewählten E-Mails gibt es nicht mehr.");
+    }
+  }
   for (const s of flattenSteps(definition.steps)) {
     if (s.type === "set_field" && s.fieldId) {
       const f = fields.get(s.fieldId);
