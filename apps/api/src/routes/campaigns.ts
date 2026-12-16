@@ -23,7 +23,7 @@ import { createMailProvider } from "../mail/factory.js";
 import { SendService, UNSUBSCRIBE_PLACEHOLDER } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { campaignStats } from "../tracking/stats.js";
-import { loadInsights } from "../tracking/insights.js";
+import { loadInsights, loadSendTime } from "../tracking/insights.js";
 import { markDealContactsStale } from "../enrichment/engine.js";
 import { cleanAttribution, loadAttributionSettings, saveAttributionSettings } from "../tracking/attribution.js";
 import { loadInterests } from "../tracking/interests.js";
@@ -140,6 +140,7 @@ export function campaignRoutes(deps: AppDeps) {
 
   /** Auswertung über alle Newsletter (Vergleich, beste Versandzeit, Themen). */
   app.get("/insights", async (c) => c.json(await loadInsights(c.env.DB)));
+  app.get("/send-time", async (c) => c.json(await loadSendTime(c.env.DB)));
 
   /** Einstellungen der Wirkungs-Zuordnung (welche Projektstatus gelten als Auftrag, Zeitfenster). */
   app.get("/attribution", async (c) => {

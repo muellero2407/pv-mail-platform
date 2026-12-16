@@ -676,3 +676,10 @@ label.scoring-check { white-space: normal; }
 .trigger-month .bar { width: 70%; min-height: 2px; background: #4f9a14; border-radius: 4px 4px 0 0; }
 .trigger-month .count { color: #1d2433; font-variant-numeric: tabular-nums; }
 .trigger-month .label { white-space: nowrap; }
+/* Versandzeit-Empfehlung im Versand-Dialog */
+.sendtime { border: 1px solid #d9e8c9; background: #f6fbf0; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.sendtime-head { display: flex; gap: 8px; align-items: flex-start; }
+.sendtime-slots { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.sendtime-slots button { display: inline-flex; flex-direction: column; align-items: flex-start; padding: 5px 10px; font-size: .85rem; line-height: 1.25; }
+.sendtime-slots button.on { background: #404040; color: #fff; border-color: #404040; }
+.sendtime-date { font-size: .75rem; opacity: .75; }

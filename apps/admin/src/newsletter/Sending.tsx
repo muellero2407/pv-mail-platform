@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, request } from "../api";
-import { AB_LIMITS, AB_METRIC_LABEL, type AbConfig, type AbState } from "@pv/shared";
+import { AB_LIMITS, AB_METRIC_LABEL, WEEKDAY_LONG, describeSlot, nextSlotDate, type AbConfig, type AbState, type SendTimeRecommendation } from "@pv/shared";
 import { segmentsApi } from "./api";
 
 export interface Progress {
@@ -34,6 +34,7 @@ export const sendApi = {
       method: "POST",
       body: JSON.stringify({ ...(scheduledAt ? { scheduledAt } : {}), ...(ab ? { ab } : {}) }),
     }),
+  sendTime: () => request<SendTimeRecommendation>(`/api/admin/campaigns/send-time`),
   progress: (id: string) => request<{ campaign: SendCampaign; progress: Progress }>(`${base(id)}/progress`),
   action: (id: string, action: "unschedule" | "pause" | "resume" | "cancel") => request<{ ok: true }>(`${base(id)}/${action}`, { method: "POST", body: "{}" }),
 };
@@ -98,9 +99,18 @@ export function SendDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [sendTime, setSendTime] = useState<SendTimeRecommendation | null>(null);
+
   useEffect(() => {
     segmentsApi.campaignRecipients(campaignId).then(setRecipients).catch((e: unknown) => setError(errText(e)));
+    // Empfehlung ist nur ein Hinweis – Fehler beim Laden stören den Versand nicht.
+    sendApi.sendTime().then(setSendTime).catch(() => undefined);
   }, [campaignId]);
+
+  function planFor(slot: { weekday: number; hour: number }) {
+    setMode("later");
+    setWhen(localInput(nextSlotDate(slot, new Date())));
+  }
 
   const group = recipients ? Math.max(1, Math.floor((recipients.count * (ab?.percent ?? 0)) / 200)) : 0;
   const abTooFew = !!ab && !!recipients && recipients.count < AB_LIMITS.minRecipients;
@@ -172,6 +182,8 @@ export function SendDialog({
             {!whenValid && <div className="hint" style={{ color: "#b91c1c" }}>Bitte einen Zeitpunkt in der Zukunft wählen.</div>}
           </div>
         )}
+
+        {sendTime && <SendTimeHint rec={sendTime} whenValue={mode === "later" ? when : null} onPick={planFor} />}
 
         {ab && (
           <div className="ab-send">
@@ -246,6 +258,60 @@ export function SendDialog({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Vorschlag für die Versandzeit aus der Auswertung (Öffnungen/Klicks je Wochentag und Uhrzeit). */
+function SendTimeHint({ rec, whenValue, onPick }: { rec: SendTimeRecommendation; whenValue: string | null; onPick: (slot: { weekday: number; hour: number }) => void }) {
+  const [open, setOpen] = useState(false);
+  const best = rec.slots[0];
+  if (!best) return null;
+  const chosen = whenValue ? new Date(whenValue) : null;
+  const isChosen = (s: { weekday: number; hour: number }) =>
+    !!chosen && !Number.isNaN(chosen.getTime()) && (chosen.getDay() + 6) % 7 === s.weekday && chosen.getHours() === s.hour && chosen.getMinutes() === 0;
+  const pct = (x: number) => `${Math.round(x * 100)} %`;
+  const fmtDay = (s: { weekday: number; hour: number }) =>
+    nextSlotDate(s, new Date()).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className="sendtime">
+      <div className="sendtime-head">
+        <span aria-hidden>🕘</span>
+        <div style={{ flex: 1 }}>
+          <strong>Empfohlene Versandzeit: {describeSlot(best)}</strong>
+          <div className="hint" style={{ margin: 0 }}>
+            {rec.basis === "own"
+              ? `Hier haben Ihre Empfänger in den letzten 180 Tagen am meisten geöffnet und geklickt (${pct(best.share)} aller Reaktionen zwischen 6 und 22 Uhr).`
+              : `Allgemeiner Erfahrungswert – für eine eigene Empfehlung fehlen noch Daten (bisher ${rec.campaigns} gemessene${rec.campaigns === 1 ? "r" : ""} Newsletter, ${nf.format(rec.opens)} Öffnungen, ${nf.format(rec.clicks)} Klicks).`}
+          </div>
+        </div>
+      </div>
+      <div className="sendtime-slots">
+        {rec.slots.map((s, i) => (
+          <button key={`${s.weekday}-${s.hour}`} type="button" className={`secondary${isChosen(s) ? " on" : ""}`} onClick={() => onPick(s)} title={`Für ${fmtDay(s)} Uhr planen`}>
+            {i === 0 ? "★ " : ""}
+            {describeSlot(s, false)}
+            {rec.basis === "own" ? ` · ${pct(s.share)}` : ""}
+            <span className="sendtime-date">{fmtDay(s)}</span>
+          </button>
+        ))}
+      </div>
+      {rec.biased && rec.usualSlot && (
+        <p className="hint" style={{ marginBottom: 0 }}>
+          Hinweis: Die meisten bisherigen Newsletter gingen {WEEKDAY_LONG[rec.usualSlot.weekday]} zwischen {rec.usualSlot.hour} und {rec.usualSlot.hour + 3} Uhr raus. Viele lesen
+          direkt nach dem Eingang – die Empfehlung spiegelt deshalb vor allem diese Zeit. Probieren Sie ruhig einmal einen anderen Tag, dann wird sie genauer.
+        </p>
+      )}
+      <button type="button" className="linklike" onClick={() => setOpen(!open)}>
+        {open ? "Weniger" : "Wie wird das berechnet?"}
+      </button>
+      {open && (
+        <p className="hint" style={{ marginBottom: 0 }}>
+          Gezählt werden echte Öffnungen und Klicks der letzten 180 Tage nach Wochentag und Uhrzeit (deutsche Zeit) – ohne automatische Öffnungen durch Apple Mail und
+          ohne Klicks von Virenscannern. Ein Klick zählt dreifach, weil er verlässlicher ist. Bewertet werden 3-Stunden-Fenster zwischen 6 und 22 Uhr; vorgeschlagen wird der
+          Beginn des Fensters, damit die Mail zur aktivsten Zeit im Postfach liegt. Ein Klick auf einen Vorschlag stellt „Später senden“ auf den nächsten passenden Termin.
+        </p>
+      )}
     </div>
   );
 }

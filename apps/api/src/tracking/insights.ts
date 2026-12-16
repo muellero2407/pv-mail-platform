@@ -1,4 +1,5 @@
 /** Auswertung über alle Newsletter (Ausbau 4d): Vergleich, beste Versandzeit, Themen. */
+import { recommendSendTime, type SendTimeRecommendation } from "@pv/shared";
 import { campaignImpact, loadAttributionSettings, type CampaignImpact } from "./attribution.js";
 
 const HUMAN = "coalesce(json_extract(data, '$.auto'), 0) = 0";
@@ -76,4 +77,44 @@ export async function loadInsights(db: D1Database, now = new Date()): Promise<In
     heat,
     topics: topics!.results as Insights["topics"],
   };
+}
+
+/** Wochentag (0 = Mo) und Stunde in deutscher Zeit. */
+function berlinSlot(utc: Date): { weekday: number; hour: number } {
+  const local = new Date(utc.getTime() + berlinOffsetHours(utc) * 3_600_000);
+  return { weekday: (local.getUTCDay() + 6) % 7, hour: local.getUTCHours() };
+}
+
+/** Versandzeit-Empfehlung für den Versand-Dialog (gleiche Datengrundlage wie die Zeitkarte der Auswertung). */
+export async function loadSendTime(db: D1Database, now = new Date()): Promise<SendTimeRecommendation> {
+  const since = new Date(now.getTime() - 180 * 86_400_000).toISOString();
+  const [hours, starts] = await db.batch([
+    db
+      .prepare(
+        `SELECT type, strftime('%Y-%m-%dT%H', occurred_at) AS h, COUNT(*) AS n FROM events
+         WHERE type IN ('email.open','email.click') AND occurred_at >= ? AND ${HUMAN} GROUP BY type, h`,
+      )
+      .bind(since),
+    db
+      .prepare(
+        `SELECT started_at FROM campaigns
+         WHERE channel = 'email' AND automation_id IS NULL AND started_at IS NOT NULL AND started_at >= ?
+           AND status IN ('sent','sending','paused','cancelled')`,
+      )
+      .bind(since),
+  ]);
+  const grid = () => Array.from({ length: 7 }, () => Array<number>(24).fill(0));
+  const opens = grid();
+  const clicks = grid();
+  for (const r of hours!.results as { type: string; h: string; n: number }[]) {
+    const utc = new Date(`${r.h}:00:00Z`);
+    if (Number.isNaN(utc.getTime())) continue;
+    const { weekday, hour } = berlinSlot(utc);
+    (r.type === "email.open" ? opens : clicks)[weekday]![hour]! += r.n;
+  }
+  const sendSlots = (starts!.results as { started_at: string }[])
+    .map((r) => new Date(r.started_at))
+    .filter((d) => !Number.isNaN(d.getTime()))
+    .map(berlinSlot);
+  return recommendSendTime(opens, clicks, sendSlots);
 }
