@@ -47,6 +47,7 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isIsoDate = (s: unknown): s is string => typeof s === "string" && ISO_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 
 export function normalizeDateTrigger(raw: unknown): DateTriggerConfig {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_DATE_TRIGGER };
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const source: DateSource =
     r.source === "eeg_end" || r.source === "plant_commissioned" || r.source === "birth_date"

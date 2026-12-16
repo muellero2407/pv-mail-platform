@@ -60,6 +60,15 @@ async function raw<T>(path: string, init?: RequestInit): Promise<{ ok: boolean; 
   return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as T };
 }
 
+export interface TriggerPreview {
+  total: number;
+  subscribers: number;
+  customers: number;
+  months?: { month: string; count: number }[];
+  past?: number;
+  next?: { day: string; count: number }[];
+}
+
 const base = "/api/admin/automations";
 const u = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
@@ -78,6 +87,8 @@ export const automationsApi = {
   runs: (id: string, status?: string) => request<{ items: RunItem[] }>(`${u(id)}/runs${status ? `?status=${status}` : ""}`),
   log: (id: string, runId: string) => request<{ items: LogItem[] }>(`${u(id)}/runs/${encodeURIComponent(runId)}/log`),
   cancelRun: (id: string, runId: string) => request<{ ok: true }>(`${u(id)}/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", body: "{}" }),
+  preview: (type: AutomationTrigger, config: TriggerConfig) =>
+    request<{ preview: TriggerPreview | null }>(`${base}/trigger-preview`, { method: "POST", body: JSON.stringify({ type, config }) }),
   test: (id: string, email: string) =>
     raw<{ status?: string; error?: string; problems?: string[]; log?: LogItem[] }>(`${u(id)}/test`, { method: "POST", body: JSON.stringify({ email }) }),
 };

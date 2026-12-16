@@ -6,13 +6,8 @@ import {
   CONDITION_LIMITS,
   flattenSteps,
   isDealTrigger,
-  isAnnualTrigger,
-  ANNIVERSARY_HOUR,
   type ConditionField,
   type ConditionRule,
-  AUTOMATION_TRIGGERS,
-  LEAD_SOURCE_LABEL,
-  LEAD_SOURCES,
   STEP_LABEL,
   CRM_TASK_PRIORITY_LABEL,
   type CrmTaskPriority,
@@ -29,9 +24,10 @@ import { automationsApi, type AutomationDetail, type AutomationListItem, type Lo
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
 import { crmWriteApi, request } from "./api";
-import { segmentsApi, type SegmentOptions } from "./newsletter/api";
+import { segmentsApi, type SegmentListItem, type SegmentOptions } from "./newsletter/api";
 import { customFieldList, fieldMetaOf, RuleRow } from "./SegmentsPage";
 import { tagsApi, type TagItem } from "./TagsSettings";
+import { reentryLabel, TriggerChooser, TriggerConfigEditor, TriggerPreviewBox, triggerHint } from "./AutomationTriggers";
 
 const STATUS: Record<string, [string, string]> = {
   draft: ["Entwurf", "neutral"],
@@ -119,13 +115,7 @@ function AutomationList() {
             </label>
             <label style={{ flex: 1 }}>
               Auslöser
-              <select value={trigger} onChange={(e) => setTrigger(e.target.value as AutomationTrigger)}>
-                {AUTOMATION_TRIGGERS.map((t) => (
-                  <option key={t} value={t}>
-                    {AUTOMATION_TRIGGER_LABEL[t]}
-                  </option>
-                ))}
-              </select>
+              <TriggerChooser value={trigger} onChange={setTrigger} />
             </label>
             <button type="button" onClick={() => void create()}>
               Anlegen
@@ -188,44 +178,6 @@ function AutomationList() {
 // ---------------------------------------------------------------------------
 
 /** Mehrfachauswahl mit Häkchen (Photovate-Status/-Projektarten). */
-function IdChecklist(props: {
-  label: string;
-  items: { id: string; name: string }[];
-  value: string[];
-  disabled: boolean;
-  onChange: (v: string[]) => void;
-  missingLabel?: string;
-  emptyLabel?: string;
-}) {
-  const known = new Set(props.items.map((i) => i.id));
-  const missing = props.value.filter((v) => !known.has(v));
-  return (
-    <fieldset className="id-checklist">
-      <legend className="small muted">{props.label}</legend>
-      {!props.items.length && <span className="small muted">{props.emptyLabel ?? "Noch keine Werte aus Photovate geladen."}</span>}
-      <div className="id-checklist-items">
-        {props.items.map((i) => (
-          <label key={i.id} className="check-inline">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={props.value.includes(i.id)}
-              onChange={(e) => props.onChange(e.target.checked ? [...props.value, i.id] : props.value.filter((x) => x !== i.id))}
-            />
-            {i.name}
-          </label>
-        ))}
-        {missing.map((m) => (
-          <label key={m} className="check-inline warn-text">
-            <input type="checkbox" disabled={props.disabled} checked onChange={() => props.onChange(props.value.filter((x) => x !== m))} />
-            ({props.missingLabel ?? "in Photovate nicht mehr vorhanden"}: {m})
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
 function AutomationEditor({ id }: { id: string }) {
   const [data, setData] = useState<AutomationDetail | null>(null);
   const [name, setName] = useState("");
@@ -238,6 +190,7 @@ function AutomationEditor({ id }: { id: string }) {
   const [newsletters, setNewsletters] = useState<CampaignListItem[]>([]);
   const [adding, setAdding] = useState<string | null>(null);
   const [segOptions, setSegOptions] = useState<SegmentOptions | null>(null);
+  const [segments, setSegments] = useState<SegmentListItem[]>([]);
   const [interests, setInterests] = useState<string[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
   const [runsKey, setRunsKey] = useState(0);
@@ -257,6 +210,10 @@ function AutomationEditor({ id }: { id: string }) {
 
   useEffect(() => {
     segmentsApi.options().then(setSegOptions).catch(() => setSegOptions(null));
+    segmentsApi
+      .list()
+      .then((r) => setSegments(r.items))
+      .catch(() => setSegments([]));
     tagsApi
       .list()
       .then((r) => setTags(r.items))
@@ -569,91 +526,22 @@ function AutomationEditor({ id }: { id: string }) {
               <span className="flow-icon">⚡</span>
               <strong>Auslöser</strong>
             </div>
-            <select value={trigger} onChange={(e) => (setTrigger(e.target.value as AutomationTrigger), setDirty(true))} disabled={!editable}>
-              {AUTOMATION_TRIGGERS.map((t) => (
-                <option key={t} value={t}>
-                  {AUTOMATION_TRIGGER_LABEL[t]}
-                </option>
-              ))}
-            </select>
-            {trigger === "lead.received" && (
-              <div className="flow-sources">
-                <span className="small muted">Quellen:</span>
-                {LEAD_SOURCES.map((s) => (
-                  <label key={s} className="check-inline">
-                    <input
-                      type="checkbox"
-                      disabled={!editable}
-                      checked={!cfg.sources?.length || cfg.sources.includes(s)}
-                      onChange={(e) => {
-                        const all = cfg.sources?.length ? cfg.sources : [...LEAD_SOURCES];
-                        const next = e.target.checked ? [...new Set([...all, s])] : all.filter((x) => x !== s);
-                        setCfg({ ...cfg, sources: next.length === LEAD_SOURCES.length ? [] : next });
-                        setDirty(true);
-                      }}
-                    />
-                    {LEAD_SOURCE_LABEL[s]}
-                  </label>
-                ))}
-              </div>
+            <TriggerChooser value={trigger} disabled={!editable} onChange={(t) => t !== trigger && (setTrigger(t), setCfg({}), setDirty(true))} />
+            <TriggerConfigEditor
+              trigger={trigger}
+              cfg={cfg}
+              editable={editable}
+              setCfg={(c) => (setCfg(c), setDirty(true))}
+              ctx={{ segOptions, segments, interests, newsletters, ownEmails: data.emails.map((e) => ({ id: e.id, subject: e.subject })) }}
+            />
+            <TriggerPreviewBox trigger={trigger} cfg={cfg} />
+            <p className="hint">{triggerHint(trigger)}</p>
+            {reentryLabel(trigger) && (
+              <label className="check-inline">
+                <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
+                {reentryLabel(trigger)}
+              </label>
             )}
-            {trigger === "contact.interest" && (
-              <IdChecklist
-                label="Startet bei echtem Klick auf (leer = jedes Interesse):"
-                items={interests.map((i) => ({ id: i, name: i }))}
-                missingLabel="nicht mehr in der Interessen-Liste"
-                emptyLabel="Noch keine Interessen angelegt (Einstellungen → Interessen)."
-                value={cfg.interests ?? []}
-                disabled={!editable}
-                onChange={(v) => (setCfg({ ...cfg, interests: v }), setDirty(true))}
-              />
-            )}
-            {trigger === "plant.anniversary" && <YearsPicker value={cfg.years ?? []} disabled={!editable} onChange={(v) => (setCfg({ ...cfg, years: v }), setDirty(true))} />}
-            {isDealTrigger(trigger) && (
-              <>
-                <IdChecklist
-                  label={trigger === "crm.deal.status_changed" ? "Startet, wenn der Projektstatus wechselt auf:" : "Nur Projekte mit Status (leer = jeder):"}
-                  items={segOptions?.deal_status ?? []}
-                  value={cfg.statuses ?? []}
-                  disabled={!editable}
-                  onChange={(v) => (setCfg({ ...cfg, statuses: v }), setDirty(true))}
-                />
-                <IdChecklist
-                  label="Nur diese Projektarten (leer = alle):"
-                  items={segOptions?.project_type ?? []}
-                  value={cfg.projectTypes ?? []}
-                  disabled={!editable}
-                  onChange={(v) => (setCfg({ ...cfg, projectTypes: v }), setDirty(true))}
-                />
-              </>
-            )}
-            <p className="hint">
-              {trigger === "lead.received"
-                ? "Startet bei jeder neuen (echten) Anfrage. Test-Leads lösen nichts aus. Eine Anfrage ist keine Newsletter-Einwilligung."
-                : trigger === "contact.subscribed"
-                  ? "Startet, wenn jemand die Newsletter-Anmeldung per Bestätigungslink abschließt (nicht bei Importen)."
-                  : trigger === "contact.interest"
-                    ? "Startet, wenn ein Kontakt in einem Newsletter oder einer Automations-Mail auf einen Button/ein Bild mit diesem Interesse klickt. Klicks von Virenscannern zählen nicht. Je Kontakt und Interesse einmal. Interessen pflegen Sie unter Einstellungen → Interessen."
-                    : trigger === "contact.birthday"
-                    ? `Startet jedes Jahr am Geburtstag um ${ANNIVERSARY_HOUR} Uhr (29. Februar: in anderen Jahren am 28.). Geburtsdatum kommt aus Photovate bzw. dem HubSpot-Import – nur Kontakte mit gepflegtem Geburtsdatum. Glückwunsch-Mails sind Werbung: sie gehen nur an Abonnenten. Je Kontakt einmal im Jahr.`
-                    : trigger === "plant.anniversary"
-                    ? `Startet jedes Jahr am Tag der Inbetriebnahme um ${ANNIVERSARY_HOUR} Uhr, erstmals ein Jahr danach. Das Datum stammt aus dem Marktstammdatenregister bzw. den Registrierungsbestätigungen (PDF) – nur Kontakte mit zugeordneter PV-Anlage (Einstellungen → PV-Anlagen). Platzhalter {{anlage_jahre}} = Jahre in Betrieb. Mails nur an Abonnenten; je Kontakt einmal im Jahr.`
-                    : trigger === "contact.score_hot"
-                    ? "Startet, wenn ein Kontakt durch eine neue Aktion die Schwelle „heiß“ erreicht (Einstellungen → Lead-Scoring). Ideal mit „Team benachrichtigen“ – die Mail enthält den aktuellen Score. Je Kontakt einmal."
-                    : trigger === "crm.deal.status_changed"
-                    ? "Der Photovate-Abgleich läuft alle 15 Minuten – so lange kann es dauern, bis die Automation startet. Nur Projekte, deren Kunde hier als Kontakt vorhanden ist. Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."
-                    : "Startet, wenn in Photovate ein neues Projekt angelegt wird (Abgleich alle 15 Minuten; nicht beim Erstimport). Werbe-Mails gehen nur an Abonnenten; Benachrichtigung und Merkmal funktionieren für alle."}
-            </p>
-            {!isAnnualTrigger(trigger) && <label className="check-inline">
-              <input type="checkbox" disabled={!editable} checked={!!cfg.allowReentry} onChange={(e) => (setCfg({ ...cfg, allowReentry: e.target.checked }), setDirty(true))} />
-              {isDealTrigger(trigger)
-                ? "Dasselbe Projekt darf mehrfach durchlaufen (z. B. bei erneutem Statuswechsel)"
-                : trigger === "contact.interest"
-                  ? "Bei jedem erneuten Klick wieder starten"
-                  : trigger === "contact.score_hot"
-                  ? "Erneut starten, wenn der Kontakt abkühlt und später wieder heiß wird"
-                  : "Kontakte dürfen mehrfach durchlaufen"}
-            </label>}
           </div>
 
           {renderList(steps, [])}
@@ -852,7 +740,7 @@ function StepBody({
         <>
           <div className="row wrap" style={{ alignItems: "center" }}>
             <select value={s.mode} onChange={(e) => onChange({ mode: e.target.value as "marketing" | "lead_reply" })} disabled={!editable} style={{ maxWidth: 360 }}>
-              <option value="marketing">Werbe-Mail (nur an Newsletter-Abonnenten)</option>
+              <option value="marketing">{s.customers ? "Werbe-Mail (Abonnenten + Bestandskunden)" : "Werbe-Mail (nur an Newsletter-Abonnenten)"}</option>
               <option value="lead_reply" disabled={trigger !== "lead.received"}>
                 Antwort auf die Anfrage (ohne Werbung)
               </option>
@@ -861,6 +749,12 @@ function StepBody({
               {email?.has_content ? "✎ E-Mail bearbeiten" : "✎ E-Mail gestalten"}
             </button>
           </div>
+          {s.mode === "marketing" && (
+            <label className="check-inline" title="Nur Kontakte, die unter Einstellungen → Bestandskunden gekennzeichnet sind und nicht widersprochen haben.">
+              <input type="checkbox" checked={!!s.customers} onChange={(e) => onChange({ customers: e.target.checked })} disabled={!editable} />
+              Auch an Bestandskunden (§ 7 Abs. 3 UWG) – nur für eigene ähnliche Angebote; die Mail bekommt automatisch den Widerspruchshinweis, bei Bestandskunden wird nicht gemessen
+            </label>
+          )}
           {editable && newsletters.length > 0 && (
             <label className="small" style={{ display: "block", marginTop: 8 }}>
               Inhalt aus vorhandenem Newsletter übernehmen
@@ -904,7 +798,9 @@ function StepBody({
           <p className="hint">
             {s.mode === "lead_reply"
               ? "Geht auch ohne Newsletter-Einwilligung raus – darum nur sachliche Antwort (Eingangsbestätigung, Ansprechpartner), keine Werbung. Ohne Öffnungs-/Klickmessung."
-              : "Kontakte ohne Newsletter-Einwilligung werden bei diesem Schritt übersprungen. Abgemeldete und gesperrte Adressen stoppen die Automation."}
+              : s.customers
+                ? "Geht an Abonnenten und an gekennzeichnete Bestandskunden (Einstellungen → Bestandskunden). Alle anderen werden übersprungen. Abgemeldete und gesperrte Adressen stoppen die Automation."
+                : "Kontakte ohne Newsletter-Einwilligung werden bei diesem Schritt übersprungen. Abgemeldete und gesperrte Adressen stoppen die Automation."}
           </p>
         </>
       );
@@ -1326,30 +1222,3 @@ function EmployeeSelect({ value, disabled, onChange }: { value: string; disabled
   );
 }
 
-/** Jahrestag der Anlage: jedes Jahr oder nur bestimmte (1, 5, 10 …). */
-function YearsPicker({ value, disabled, onChange }: { value: number[]; disabled: boolean; onChange: (v: number[]) => void }) {
-  const [text, setText] = useState(value.join(", "));
-  useEffect(() => setText(value.join(", ")), [value.join(",")]);
-  const parse = (t: string) => [...new Set(t.split(/[^0-9]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 60))].sort((a, b) => a - b).slice(0, 20);
-  return (
-    <div className="flow-sources" style={{ flexDirection: "column", alignItems: "stretch" }}>
-      <label className="check-inline">
-        <input type="radio" disabled={disabled} checked={!value.length} onChange={() => onChange([])} /> jedes Jahr (ab dem 1. Jahrestag)
-      </label>
-      <label className="check-inline">
-        <input type="radio" disabled={disabled} checked={!!value.length} onChange={() => onChange(parse(text).length ? parse(text) : [1, 5, 10, 15, 20])} /> nur an diesen Jahrestagen:
-        <input
-          style={{ width: 160, marginLeft: 6 }}
-          value={value.length ? text : ""}
-          placeholder="z. B. 1, 5, 10, 20"
-          disabled={disabled || !value.length}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={() => {
-            const v = parse(text);
-            onChange(v.length ? v : [1]);
-          }}
-        />
-      </label>
-    </div>
-  );
-}

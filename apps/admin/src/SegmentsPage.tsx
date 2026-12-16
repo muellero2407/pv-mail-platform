@@ -28,7 +28,7 @@ import { segmentsApi, type SegmentAnalysis, type SegmentListItem, type SegmentOp
 const ERRORS: Record<string, string> = {
   segment_too_complex: "Zu viele Bedingungen bzw. Werte – bitte vereinfachen.",
   segment_cycle: "Diese Zielgruppe verweist (auch über Umwege) auf sich selbst – bitte die Bedingung „Ist in Zielgruppe“ ändern.",
-  segment_referenced: "Diese Zielgruppe wird in einer anderen Zielgruppe verwendet („Ist in Zielgruppe“) und kann nicht gelöscht werden.",
+  segment_referenced: "Diese Zielgruppe wird in einer anderen Zielgruppe („Ist in Zielgruppe“) oder als Auslöser einer Automation verwendet und kann nicht gelöscht werden.",
   name_missing: "Bitte einen Namen eingeben.",
   segment_in_use: "Diese Zielgruppe wurde schon für einen versendeten Newsletter verwendet und kann nicht gelöscht werden.",
 };
