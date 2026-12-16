@@ -63,7 +63,12 @@
   ],
 
   // Bilder für Newsletter (R2 mit EU-Gerichtsbarkeit, im Dashboard angelegt). Ausgeliefert über den Public-Worker (/f/img/…).
-  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" }],
+  // BACKUPS: automatische Datensicherung (Bucket „pv-mail-backups“, EU, vom Nutzer im Dashboard angelegt) – nur Admin-Worker,
+  // der Public-Worker hat eigene r2_buckets ohne BACKUPS.
+  "r2_buckets": [
+    { "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" },
+    { "binding": "BACKUPS", "bucket_name": "pv-mail-backups", "jurisdiction": "eu" }
+  ],
 
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.
   // Secrets für diesen Worker (im Dashboard als Geheimnis): UNSUBSCRIBE_SECRET (gleicher Wert wie beim Admin-Worker),

@@ -15,6 +15,7 @@ import { GeoSettings } from "./GeoSettings";
 import { GridSettings } from "./GridSettings";
 import { PlantsSettings } from "./PlantsSettings";
 import { LeadsPage } from "./LeadsPage";
+import { AutoBackupCard } from "./AutoBackupCard";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
@@ -123,6 +124,7 @@ function SystemSection({ email }: { email: string }) {
           </p>
         </section>
         <TestMailCard defaultTo={email} />
+        <AutoBackupCard />
         <BackupCard />
       </div>
     </>
@@ -236,7 +238,7 @@ function BackupCard() {
 
   return (
     <section className="card">
-      <h2>Datensicherung</h2>
+      <h2>Datensicherung von Hand</h2>
       <p>
         Lädt den kompletten Datenbestand als eine Datei herunter: Kontakte, Einwilligungen, Sperrliste, Anfragen, Newsletter mit Inhalt,
         Zielgruppen, Automationen, Statistik und Einstellungen. Keine Zugangsschlüssel (die liegen nicht in der Datenbank).
@@ -257,7 +259,7 @@ function BackupCard() {
       <p className="hint">
         {lastSaved ? `Letzte Sicherung in diesem Browser: ${new Date(lastSaved).toLocaleString("de-DE")}. ` : ""}
         Bilder der Mediathek sind nicht in der Datei (sie liegen bei Cloudflare R2; die Datei enthält ihre Liste). Zusätzlich lässt sich die
-        Datenbank bei Cloudflare auf jeden Zeitpunkt der letzten 7 Tage zurücksetzen.
+        Datenbank bei Cloudflare auf jeden Zeitpunkt der letzten 30 Tage zurücksetzen (Time Travel).
       </p>
     </section>
   );

@@ -1,6 +1,19 @@
 import { Hono } from "hono";
 import { insertEventStmt } from "../lib/events.js";
 import type { AppEnv } from "../types.js";
+import {
+  BACKUP_HOUR,
+  RETENTION_LIMITS,
+  deleteBackup,
+  isBackupId,
+  listBackupIds,
+  loadBackupState,
+  readManifest,
+  readPart,
+  runBackupTick,
+  saveBackupState,
+  startBackup,
+} from "../backup/auto.js";
 
 /**
  * Einstellungen → System → Datensicherung (Wunsch des Nutzers 2026-12-13).
@@ -29,6 +42,97 @@ export function backupRoutes() {
       await insertEventStmt(db, { type: "backup.downloaded", contactId: null, data: { by: c.get("user").email, tables: tables.length } }).run();
     }
     return c.json({ tables, createdAt: new Date().toISOString() });
+  });
+
+  /** Automatische Sicherung: Einstellungen, Stand und vorhandene Sicherungen (neueste zuerst). */
+  app.get("/auto", async (c) => {
+    const state = await loadBackupState(c.env.DB);
+    const bucket = c.env.BACKUPS;
+    const backups: { id: string; complete: boolean; trigger?: string; finishedAt?: string; rows?: number; bytes?: number; tables?: number }[] = [];
+    if (bucket) {
+      for (const id of (await listBackupIds(bucket)).slice(0, 120)) {
+        if (id === state.run?.id) continue;
+        const m = await readManifest(bucket, id);
+        backups.push(m ? { id, complete: true, trigger: m.trigger, finishedAt: m.finishedAt, rows: m.rows, bytes: m.bytes, tables: m.tables.length } : { id, complete: false });
+      }
+    }
+    const run = state.run ? { id: state.run.id, trigger: state.run.trigger, startedAt: state.run.startedAt, tablesDone: state.run.tableIdx, tablesTotal: state.run.tables.length, rows: state.run.rows } : null;
+    return c.json({
+      available: Boolean(bucket),
+      enabled: state.enabled,
+      retentionDays: state.retentionDays,
+      hour: BACKUP_HOUR,
+      limits: RETENTION_LIMITS,
+      last: state.last,
+      lastError: state.lastError,
+      run,
+      backups,
+    });
+  });
+
+  app.put("/auto", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { enabled?: unknown; retentionDays?: unknown } | null;
+    if (!body) return c.json({ error: "invalid_json" }, 400);
+    const state = await loadBackupState(c.env.DB);
+    if (typeof body.enabled === "boolean") state.enabled = body.enabled;
+    if (body.retentionDays !== undefined) {
+      const d = Number(body.retentionDays);
+      if (!Number.isInteger(d) || d < RETENTION_LIMITS.min || d > RETENTION_LIMITS.max) return c.json({ error: "invalid_retention" }, 400);
+      state.retentionDays = d;
+    }
+    await saveBackupState(c.env.DB, state, c.get("user").email);
+    return c.json({ ok: true });
+  });
+
+  /** Jetzt sichern (läuft im Minuten-Takt; die Seite treibt sie mit /auto/step zusätzlich voran). */
+  app.post("/auto/run", async (c) => {
+    if (!c.env.BACKUPS) return c.json({ error: "backup_bucket_missing" }, 503);
+    const ok = await startBackup(c.env, "manual", c.get("user").email);
+    if (!ok) return c.json({ error: "backup_running" }, 409);
+    return c.json({ ok: true });
+  });
+
+  /** Ein Schritt der laufenden Sicherung (geöffnete Seite, damit man nicht auf den Takt warten muss). */
+  app.post("/auto/step", async (c) => {
+    if (!c.env.BACKUPS) return c.json({ error: "backup_bucket_missing" }, 503);
+    const state = await loadBackupState(c.env.DB);
+    if (!state.run) return c.json({ result: "idle" });
+    return c.json({ result: await runBackupTick(c.env) });
+  });
+
+  app.get("/auto/:id/manifest", async (c) => {
+    const id = c.req.param("id");
+    if (!c.env.BACKUPS || !isBackupId(id)) return c.json({ error: "not_found" }, 404);
+    const m = await readManifest(c.env.BACKUPS, id);
+    if (!m) return c.json({ error: "not_found" }, 404);
+    if (c.req.query("start") === "1") {
+      await insertEventStmt(c.env.DB, { type: "backup.downloaded", contactId: null, data: { by: c.get("user").email, backup: id } }).run();
+    }
+    return c.json(m);
+  });
+
+  app.get("/auto/:id/part", async (c) => {
+    const id = c.req.param("id");
+    const table = c.req.query("table") ?? "";
+    const part = Number.parseInt(c.req.query("part") ?? "", 10);
+    if (!c.env.BACKUPS || !isBackupId(id) || !/^[a-z_][a-z0-9_]*$/.test(table) || !Number.isInteger(part) || part < 0) return c.json({ error: "not_found" }, 404);
+    const rows = await readPart(c.env.BACKUPS, id, table, part);
+    if (!rows) return c.json({ error: "not_found" }, 404);
+    return c.json({ rows });
+  });
+
+  app.delete("/auto/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!c.env.BACKUPS || !isBackupId(id)) return c.json({ error: "not_found" }, 404);
+    const state = await loadBackupState(c.env.DB);
+    if (state.run?.id === id) return c.json({ error: "backup_running" }, 409);
+    const files = await deleteBackup(c.env.BACKUPS, id);
+    if (state.last?.id === id) {
+      state.last = null;
+      await saveBackupState(c.env.DB, state);
+    }
+    await insertEventStmt(c.env.DB, { type: "backup.deleted", contactId: null, data: { by: c.get("user").email, backup: id, files } }).run();
+    return c.json({ ok: true, files });
   });
 
   /** Eine Seite einer Tabelle, geordnet nach rowid. */

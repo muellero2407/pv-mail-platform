@@ -7,6 +7,8 @@ export interface Env {
   DB: D1Database;
   /** Newsletter-Bilder (R2, EU). Optional, bis der Bucket angelegt ist. */
   IMAGES?: R2Bucket;
+  /** Automatische Datensicherung (R2 `pv-mail-backups`, EU, nur Admin-Worker). Optional, bis der Bucket angelegt ist. */
+  BACKUPS?: R2Bucket;
   /** Versand-Queue (nur Admin-Worker). Nachrichten: { campaignId, messageIds }. */
   SEND_QUEUE?: Queue<SendJob>;
   /** Empfänger je Queue-Nachricht (Standard 10; Free-Tarif: ~10 ms CPU je Aufruf). */

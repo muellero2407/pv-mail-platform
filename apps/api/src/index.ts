@@ -10,6 +10,7 @@ import { runConversionTick } from "./ads/conversions.js";
 import { runScoringTick } from "./scoring/engine.js";
 import { runEnrichmentTick } from "./enrichment/engine.js";
 import { runWebVisitCleanupTick } from "./web/visits.js";
+import { runBackupTick } from "./backup/auto.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -57,6 +58,10 @@ export default {
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Nächtliche Datensicherung nach R2 (in Etappen, zuletzt – stört so keinen anderen Takt).
+        await runBackupTick(env).catch((e: unknown) => {
+          console.error("Datensicherung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
       })(),
     );
