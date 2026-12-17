@@ -1,4 +1,4 @@
-import { DISTANCE_OPTIONS, EEG_END_LABEL, EEG_END_OPTIONS, MARKET_EEG_OPTIONS, MARKET_STORAGE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES } from "@pv/shared";
+import { DISTANCE_OPTIONS, EEG_END_LABEL, EEG_END_OPTIONS, MARKET_EEG_OPTIONS, MARKET_STORAGE_OPTIONS, DRIVE_TIME_OPTIONS, ACTIVE_WITHIN, EMAIL_TYPE_LABEL, EMAIL_TYPES, FIRST_CHANNEL_LABEL, FIRST_CHANNELS, LIFECYCLE_LABEL, LIFECYCLE_STAGES, PHONE_TYPE_LABEL, PHONE_TYPES, ENERGY_FACTORS, ENERGY_TYPES } from "@pv/shared";
 import { Hono } from "hono";
 import {
   allRules,
@@ -145,6 +145,7 @@ export function segmentRoutes() {
       first_channel: FIRST_CHANNELS.map((id) => ({ id, name: FIRST_CHANNEL_LABEL[id] })),
       active_within: ACTIVE_WITHIN.map((id) => ({ id, name: `${id} Tagen` })),
       email_type: EMAIL_TYPES.map((id) => ({ id, name: EMAIL_TYPE_LABEL[id] })),
+      energy_type: [...ENERGY_FACTORS.map((id) => ({ id, name: `${id} – ${ENERGY_TYPES[id].name.replace(/^Der /, "")}` })), { id: "none", name: "ohne Typ / nicht ausgefüllt" }],
       distance: DISTANCE_OPTIONS.map((id) => ({ id, name: `${id} km` })),
       drive_time: DRIVE_TIME_OPTIONS.map((id) => ({ id, name: `${id} Minuten` })),
       district: districts.results.map((d) => ({ id: d.id, name: `${d.name} (${d.n})` })),

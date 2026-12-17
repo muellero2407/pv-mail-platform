@@ -226,7 +226,7 @@ export function crmRoutes(deps: AppDeps) {
                 score, score_level, score_hot_at, score_updated_at,
                 lifecycle_stage, first_channel, first_seen_at, last_activity_at, email_type, phone_type, enrichment, enriched_at,
                 geo_district, geo_state, distance_km, drive_km, drive_min, grid_operator_id, grid_operator_share, grid_operator_manual,
-                marketing_basis, marketing_basis_at, marketing_basis_by
+                marketing_basis, marketing_basis_at, marketing_basis_by, energy_type, energy_type_secondary, energy_data, energy_at
          FROM contacts WHERE id = ?`,
       )
       .bind(id)

@@ -44,6 +44,36 @@ function embedSnippet(formUrl: string): string {
 </script>`;
 }
 
+function energySnippet(pageUrl: string): string {
+  return `<div id="mc-energiekonzept"></div>
+<script>
+(function () {
+  var box = document.getElementById("mc-energiekonzept");
+  if (!box) return;
+  var keys = ["gclid","gbraid","wbraid","fbclid","utm_source","utm_medium","utm_campaign","utm_term","utm_content"];
+  var p = new URLSearchParams(location.search);
+  var q = new URLSearchParams({ embed: "1", source: "energiekonzept", page: location.origin + location.pathname });
+  keys.forEach(function (k) { if (p.get(k)) q.set(k, p.get(k)); });
+  var f = document.createElement("iframe");
+  f.src = "${pageUrl}?" + q.toString();
+  f.title = "Energiekonzept";
+  f.style.cssText = "width:100%;height:900px;border:0;display:block;";
+  box.appendChild(f);
+  window.addEventListener("message", function (e) {
+    if (e.source !== f.contentWindow || !e.data) return;
+    if (e.data.type === "pv-anfrage-height") f.style.height = (e.data.height + 20) + "px";
+    if (e.data.type === "pv-anfrage-top") {
+      var top = f.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight * 0.5) window.scrollTo({ top: window.scrollY + top - 80, behavior: "smooth" });
+    }
+    if (e.data.type === "pv-anfrage-scroll" && typeof e.data.offset === "number") {
+      window.scrollTo({ top: window.scrollY + f.getBoundingClientRect().top + e.data.offset - 80, behavior: "smooth" });
+    }
+  });
+})();
+</script>`;
+}
+
 /** `list`: eingegangene Leads (Hauptmenü). `setup`: Formulare und Lead-Quellen einrichten (Einstellungen). */
 export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
   const [q, setQ] = useState("");
@@ -185,6 +215,29 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
           </div>
         </div>
       </section>
+      {data?.webhooks.energy && (
+        <section className="card">
+          <h2>Energiekonzept (Landingpage)</h2>
+          <p className="small">
+            Interaktiver Konfigurator: Interessenten beantworten Fragen zu Zuhause, Wünschen und Technik und erhalten ein
+            persönliches Energiekonzept (auch per E-Mail). Mit dem Absenden entsteht eine Anfrage hier unter Leads; die Antworten
+            und der interne Beratungstyp stehen im Kontaktfenster. Der Beratungstyp wird dem Kunden nie angezeigt.
+          </p>
+          <p className="small">
+            Direkt aufrufen:{" "}
+            <a href={`${data.webhooks.energy}?source=vorschau`} target="_blank" rel="noopener noreferrer">
+              {data.webhooks.energy}
+            </a>
+          </p>
+          <p className="small">Einbau-Code (WordPress: Block „Individuelles HTML“ auf einer eigenen Seite, am besten volle Breite):</p>
+          <textarea className="snippet" readOnly value={energySnippet(data.webhooks.energy)} rows={8} onFocus={(e) => e.currentTarget.select()} />
+          <div className="row wrap">
+            <button type="button" className="secondary small-button" onClick={() => void copy("energy", energySnippet(data.webhooks.energy!))}>
+              {copied === "energy" ? "Kopiert" : "Einbau-Code kopieren"}
+            </button>
+          </div>
+        </section>
+      )}
       <section className="card">
         <h2>Google-Ads-Lead-Formulare</h2>
         <p className="small">

@@ -22,6 +22,7 @@ export type SegmentField =
   | "first_channel"
   | "active_within"
   | "email_type"
+  | "energy_type"
   | "phone_type"
   | "distance"
   | "drive_time"
@@ -130,6 +131,7 @@ export const SEGMENT_FIELDS: Record<SegmentField, SegmentFieldMeta> = {
   first_channel: { label: "Erstkontakt über", kind: "options", hint: "wie der Kontakt zum ersten Mal zu uns kam", cat: "contact", src: "berechnet" },
   active_within: { label: "Aktiv in den letzten", kind: "options", hint: "echte Klicks/Öffnungen, Anfragen, Anmeldungen", cat: "behavior", src: "Klicks, Anfragen, Anmeldungen" },
   email_type: { label: "E-Mail-Art", kind: "options", cat: "contact", src: "berechnet" },
+  energy_type: { label: "Beratungstyp (Energiekonzept)", kind: "options", hint: "aus dem Energiekonzept auf der Website: A Macher, B Netzwerker, C Beständige, D Analytiker – eigenes Modell, kein Persönlichkeitstest. Gewertet wird der Haupttyp.", cat: "behavior", src: "Energiekonzept" },
   distance: { label: "Im Umkreis von", kind: "options", hint: "Luftlinie von der PLZ des Kontakts zum Firmensitz (Einstellungen → Umkreis & Regionen)", cat: "region", src: "berechnet aus PLZ", legacy: true },
   drive_time: { label: "Fahrzeit bis", kind: "options", hint: "Auto, vom Firmensitz zur PLZ des Kontakts (OpenRouteService; nur wenn eingerichtet)", cat: "region", src: "OpenRouteService", legacy: true },
   district: { label: "Landkreis / kreisfreie Stadt", kind: "options", hint: "aus der PLZ", cat: "region", src: "berechnet aus PLZ" },

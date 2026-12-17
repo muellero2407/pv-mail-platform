@@ -1,5 +1,6 @@
 import { SOCIAL_ICONS } from "../brand/social-icons.js";
 import { LATO_WOFF2 } from "../brand/fonts.js";
+import { ENERGY_FONTS } from "../brand/energy-assets.js";
 import { isValidEmail } from "@pv/shared";
 import { Hono, type Context } from "hono";
 import { confirmSubscription, checkConfirmToken, requestSubscription } from "../doi/service.js";
@@ -50,8 +51,10 @@ export function formRoutes(deps: AppDeps) {
     return c.body(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
   });
   app.get("/fonts/:name", (c) => {
-    const m = /^lato-(400|700)\.woff2$/.exec(c.req.param("name"));
-    const b64 = m?.[1] ? LATO_WOFF2[m[1]] : undefined;
+    const name = c.req.param("name");
+    const m = /^lato-(400|700)\.woff2$/.exec(name);
+    const e = /^(barlow(?:-condensed)?-\d00)\.woff2$/.exec(name);
+    const b64 = m?.[1] ? LATO_WOFF2[m[1]] : e?.[1] ? ENERGY_FONTS[e[1]] : undefined;
     if (!b64) return c.text("Not Found", 404);
     c.header("Content-Type", "font/woff2");
     c.header("Cache-Control", "public, max-age=31536000, immutable");

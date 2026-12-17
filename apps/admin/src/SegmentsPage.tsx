@@ -45,6 +45,7 @@ export const FIELD_ORDER: SegmentField[] = [
   "lead_source",
   "first_channel",
   "email_type",
+  "energy_type",
   "phone_type",
   "distance_km",
   "drive_min",

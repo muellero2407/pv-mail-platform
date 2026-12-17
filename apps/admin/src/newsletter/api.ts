@@ -252,7 +252,7 @@ export interface SegmentOption {
   id: string;
   name: string;
 }
-export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "phone_type" | "distance" | "drive_time" | "district" | "in_segment", SegmentOption[]> & {
+export type SegmentOptions = Record<"contact_type" | "crm_tag" | "tag" | "deal_status" | "project_type" | "source" | "lead_source" | "score_level" | "lifecycle_stage" | "first_channel" | "active_within" | "email_type" | "energy_type" | "phone_type" | "distance" | "drive_time" | "district" | "in_segment", SegmentOption[]> & {
   /** Eigene Felder (Einstellungen → Eigene Felder); Auswahlwerte stehen unter "cf:<ID>". */
   customFields?: CustomField[];
   [cf: `cf:${string}`]: SegmentOption[] | undefined;

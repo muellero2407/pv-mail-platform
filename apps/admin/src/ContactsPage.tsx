@@ -19,6 +19,7 @@ import { PlantsBox } from "./PlantsBox";
 import { WebVisitsBox } from "./WebVisitsBox";
 import { CrmActionsBox } from "./CrmActionsBox";
 import { CustomFieldsBox } from "./CustomFieldsBox";
+import { EnergyTypeBox } from "./EnergyTypeBox";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
@@ -211,6 +212,7 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
               </>
             )}
             {data.grid && <GridOperatorBox contactId={c.id} plz={/^\d{5}$/.test((c.postal_code ?? "").trim()) ? (c.postal_code ?? "").trim() : null} initial={data.grid} />}
+            {c.energy_at && <EnergyTypeBox primary={c.energy_type ?? null} secondary={c.energy_type_secondary ?? null} data={c.energy_data ?? null} at={c.energy_at} />}
             <CustomFieldsBox contactId={c.id} />
             <PlantsBox contactId={c.id} />
             <WebVisitsBox contactId={c.id} />

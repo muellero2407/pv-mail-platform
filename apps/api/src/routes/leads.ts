@@ -113,7 +113,7 @@ export function leadRoutes() {
       items: rows.results,
       total: total?.n ?? 0,
       summary: summary.results,
-      webhooks: { google_ads: `${base}/webhooks/google-ads/leads`, meta_ads: `${base}/webhooks/meta/leads`, landingpage: `${base}/webhooks/leads`, form: `${base}/f/anfrage` },
+      webhooks: { google_ads: `${base}/webhooks/google-ads/leads`, meta_ads: `${base}/webhooks/meta/leads`, landingpage: `${base}/webhooks/leads`, form: `${base}/f/anfrage`, energy: `${base}/f/energiekonzept` },
     });
   });
 

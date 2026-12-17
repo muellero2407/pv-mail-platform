@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { accessAuth } from "./auth/access.js";
 import { adminRoutes } from "./routes/admin.js";
 import { leadFormRoutes } from "./routes/lead-form.js";
+import { energyConceptRoutes } from "./routes/energy-concept.js";
 import { formRoutes } from "./routes/forms.js";
 import { trackRoutes } from "./routes/track.js";
 import { webVisitPublicRoutes } from "./routes/web-visits.js";
@@ -38,6 +39,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/t", trackRoutes());
   app.route("/f", formRoutes(deps));
   app.route("/f", leadFormRoutes(deps));
+  app.route("/f", energyConceptRoutes(deps));
   app.route("/f", webVisitPublicRoutes());
 
   // Admin-API: nur mit Cloudflare-Access-Login

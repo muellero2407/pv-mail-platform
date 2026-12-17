@@ -181,6 +181,10 @@ export interface ContactDetail {
     marketing_basis?: string | null;
     marketing_basis_at?: string | null;
     marketing_basis_by?: string | null;
+    energy_type?: string | null;
+    energy_type_secondary?: string | null;
+    energy_data?: string | null;
+    energy_at?: string | null;
     score?: number;
     score_level?: "hot" | "warm" | "cold";
     score_hot_at?: string | null;
@@ -399,7 +403,7 @@ export interface LeadList {
   items: LeadRow[];
   total: number;
   summary: LeadSummary[];
-  webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string };
+  webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string; energy?: string };
 }
 
 export type LeadFieldKey = "first_name" | "last_name" | "company" | "email" | "phone" | "street" | "postal_code" | "city";

@@ -3,7 +3,8 @@ import { requestSubscription } from "../doi/service.js";
 import { consentText } from "../doi/texts.js";
 import { verifyTurnstile } from "../doi/turnstile.js";
 import { sameSecret } from "../leads/google-ads.js";
-import { CLICK_ID_KEYS, LANDING_MAX_BODY, parseLandingLead, UTM_KEYS } from "../leads/landingpage.js";
+import { CLICK_ID_KEYS, LANDING_MAX_BODY, parseLandingLead, UTM_KEYS, type LandingParseResult } from "../leads/landingpage.js";
+import type { MailProvider } from "../mail/mail-provider.js";
 import { notifyTeam } from "../leads/notify.js";
 import { ingestLead } from "../leads/service.js";
 import { escapeHtml } from "../lib/encoding.js";
@@ -26,6 +27,20 @@ const ERRORS: Record<string, string> = {
 async function handleLead(c: Context<AppEnv>, deps: AppDeps, body: Record<string, unknown>, origin: string | null) {
   const parsed = parseLandingLead(body, { leadId: newId(), pageUrl: c.req.header("referer") ?? null });
   if (!parsed.ok) return c.json({ error: parsed.error, message: ERRORS[parsed.error] ?? parsed.error }, 400);
+  return storeLandingLead(c, deps, parsed, origin);
+}
+
+/**
+ * Speichert eine geprüfte Website-Anfrage, startet ggf. das Double-Opt-in, benachrichtigt das Team.
+ * `afterStore` läuft nur für neu gespeicherte Anfragen (z. B. Energiekonzept: Typ am Kontakt, Kunden-Mail).
+ */
+export async function storeLandingLead(
+  c: Context<AppEnv>,
+  deps: AppDeps,
+  parsed: Extract<LandingParseResult, { ok: true }>,
+  origin: string | null,
+  afterStore?: (r: { leadId: string; contactId: string | null; provider: MailProvider; now: Date }) => Promise<void>,
+) {
   const { lead } = parsed;
   const now = new Date();
   const result = await ingestLead(c.env.DB, lead, now.toISOString());
@@ -53,13 +68,20 @@ async function handleLead(c: Context<AppEnv>, deps: AppDeps, body: Record<string
       console.error("DOI zur Anfrage fehlgeschlagen:", err instanceof Error ? err.message : String(err));
     }
   }
+  if (afterStore) {
+    try {
+      await afterStore({ leadId: result.leadId, contactId: result.contactId, provider, now });
+    } catch (err) {
+      console.error("Nachbearbeitung der Anfrage fehlgeschlagen:", err instanceof Error ? err.message : String(err));
+    }
+  }
   await notifyTeam(c.env, provider, lead);
   // Website-Besuche: Kennung an die einbettende Seite (das Skript speichert sie nur mit Einwilligung).
   const visitor = await visitorTokenIfEnabled(c.env, result.contactId).catch(() => null);
   return c.json(visitor ? { ok: true, visitor } : { ok: true });
 }
 
-async function readJson(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
+export async function readJson(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
   if (!(c.req.header("content-type") ?? "").toLowerCase().startsWith("application/json")) return null;
   const raw = await c.req.text();
   if (raw.length > LANDING_MAX_BODY) return null;
