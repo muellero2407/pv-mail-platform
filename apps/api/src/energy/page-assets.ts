@@ -222,9 +222,55 @@ label.ck input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(-
 
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .ok-box p { margin: 0 0 8px; }
+/* Kompakt: Start und Fragen passen ohne Scrollen auf einen Bildschirm */
+.start { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); grid-template-areas: "text photo" "benefits benefits"; gap: 26px 34px; align-items: center; }
+.start-text { grid-area: text; }
+.start-photo { grid-area: photo; align-self: stretch; min-height: 300px; position: relative; }
+.start-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.start .kicker { font-size: 1.25rem; }
+.start .outline-title { font-size: clamp(2.6rem, 6vw, 4.2rem); margin: 2px 0 16px; }
+.start h1.h-under { font-size: clamp(1.6rem, 3vw, 2.2rem); text-decoration-thickness: 2px; text-underline-offset: 5px; margin-bottom: 12px; }
+.start .lead { font-size: 1rem; margin: 0 0 20px; }
+.start-cta { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.start-cta .unsure { margin: 0; }
+.start .trust { margin-top: 14px; gap: 6px 18px; font-size: .82rem; }
+.start .benefit-cards { grid-area: benefits; margin: 0; gap: 8px; }
+.start .bcard { flex-direction: row; text-align: left; padding: 12px 14px; gap: 10px; }
+.start .bcard svg { width: 28px; height: 28px; flex: none; }
+.start .bcard span { font-size: .88rem; }
+@media (max-width: 820px) {
+  .start { grid-template-columns: 1fr; grid-template-areas: "photo" "text" "benefits"; gap: 18px; }
+  .start-photo { min-height: 0; height: 150px; margin: -16px -16px 0; }
+  .start .outline-title { font-size: 2.9rem; margin-bottom: 12px; }
+  .start .benefit-cards { grid-template-columns: 1fr 1fr; }
+  .start .bcard { padding: 9px 10px; }
+  .start .bcard svg { width: 22px; height: 22px; }
+  .start .bcard span { font-size: .8rem; }
+  .start .btn { width: 100%; justify-content: center; padding: 14px 12px; font-size: 1.02rem; white-space: nowrap; }
+}
+@media (max-width: 680px) {
+  html { font-size: 17px; }
+  .progress-wrap { margin-bottom: 16px; }
+  .sections { display: none; }
+  .q-icon, .q-icon svg { width: 34px; height: 34px; margin-bottom: 6px; }
+  .q-title { font-size: 1.45rem; margin-bottom: 6px; }
+  .q-help { font-size: .95rem; line-height: 1.45; }
+  details.explain { margin-bottom: 10px; }
+  .opts, .scale, .techgrid { margin-top: 12px; }
+  .opts { gap: 6px; }
+  .opt { min-height: 50px; padding: 10px 14px; }
+  .scale { gap: 6px; }
+  .scale .opt { min-height: 46px; padding: 8px 14px; }
+  .unsure { margin-top: 8px; }
+  .nav { margin-top: 16px; }
+  .btn { padding: 14px 24px; font-size: 1.1rem; }
+  main { padding-bottom: 24px; }
+}
+@media (min-width: 681px) { main { padding-bottom: 40px; } }
 body.embed header.top { display: none; }
 body.embed main { padding-top: 16px; }
 body.embed .hero-photo { margin-top: -16px; }
+@media (max-width: 820px) { body.embed .start-photo { margin-top: -16px; } }
 `;
 
 export const ENERGY_PAGE_SCRIPT = `(() => {
@@ -305,14 +351,16 @@ export const ENERGY_PAGE_SCRIPT = `(() => {
     const benefits = [["target", "Persönliche Anlagen&shy;empfehlung"], ["chart", "Individuelles Energieprofil"], ["medal", "Kostenlos &amp; unverbindlich"], ["clock", "Nur wenige Minuten"], ["people", "Ohne Vorkenntnisse"]];
     const resume = Object.keys(state.a).length > 0;
     app.innerHTML = \`<div class="screen start">
-      <div class="hero-photo"><img src="/f/ek/haus.jpg" alt="Firmensitz der Müller systems GmbH in Bad Königshofen" width="1222" height="680">
-        <div class="hero-overlay"><span class="kicker">Ihr persönliches</span><span class="outline-title"><span class="fill">Energie</span><span class="stroke">konzept</span></span></div></div>
-      <h1 class="h-under">Welche Photovoltaikanlage passt zu <em>Ihrem Leben?</em></h1>
-      <p class="lead">Jedes Zuhause ist anders. Finden Sie heraus, welche Funktionen Ihre persönliche Photovoltaikanlage besitzen sollte und wie Sie Ihre Energiezukunft optimal gestalten können.</p>
+      <div class="start-text">
+        <span class="kicker">Ihr persönliches</span><span class="outline-title"><span class="fill">Energie</span><span class="stroke">konzept</span></span>
+        <h1 class="h-under">Welche Photovoltaikanlage passt zu <em>Ihrem Leben?</em></h1>
+        <p class="lead">Jedes Zuhause ist anders. Finden Sie heraus, welche Funktionen Ihre persönliche Photovoltaikanlage besitzen sollte und wie Sie Ihre Energiezukunft optimal gestalten können.</p>
+        <div class="start-cta"><button class="btn" data-act="start">\${resume ? "Weiter, wo ich aufgehört habe" : "Jetzt mein Energiekonzept erstellen"} <span aria-hidden="true">→</span></button>
+        \${resume ? \`<button class="unsure" data-act="reset">Von vorne beginnen</button>\` : ""}</div>
+        <div class="trust"><span>⏱ ca. 3–5 Minuten</span><span>🔒 Ergebnis sofort, ohne Anmeldung</span><span>📍 Ihr Fachbetrieb aus Bad Königshofen</span></div>
+      </div>
+      <div class="start-photo"><img src="/f/ek/haus.jpg" alt="Firmensitz der Müller systems GmbH in Bad Königshofen" width="1222" height="680"></div>
       <div class="benefit-cards">\${benefits.map(([i, t]) => \`<div class="bcard">\${icon(i)}<span>\${t}</span></div>\`).join("")}</div>
-      <button class="btn" data-act="start">\${resume ? "Weiter, wo ich aufgehört habe" : "Jetzt mein Energiekonzept erstellen"} <span aria-hidden="true">→</span></button>
-      \${resume ? \`<p><button class="unsure" data-act="reset">Von vorne beginnen</button></p>\` : ""}
-      <div class="trust"><span>⏱ ca. 3–5 Minuten</span><span>🔒 Ergebnis sofort, ohne Anmeldung</span><span>📍 Ihr Fachbetrieb aus Bad Königshofen</span></div>
     </div>\`;
   }
 
