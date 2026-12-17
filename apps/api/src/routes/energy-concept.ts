@@ -8,6 +8,8 @@ import {
   ENERGY_SECTIONS,
   energyAnswerLabels,
   energyInterests,
+  energyKeyFacts,
+  energyLeadMessage,
   evaluateEnergyConcept,
   normalizeEnergyAnswers,
   SCALE_LABELS,
@@ -152,11 +154,9 @@ export function energyConceptRoutes(deps: AppDeps) {
     const persona = computeEnergyPersona(answers);
     const wantsConsultation = body.wantsConsultation === true;
     const interests = energyInterests(answers, result.recommendations);
-    const top = result.recommendations.filter((r) => r.tier === 1).map((r) => r.title);
 
     // Lesbare Antworten (für Anfrage, Team-Mail, Photovate-Notiz) – OHNE Beratungstyp.
     const readable: Record<string, string> = { Interesse: interests.join(", "), Beratungswunsch: wantsConsultation ? "ja" : "nein" };
-    if (top.length) readable["Empfehlungen (besonders wichtig)"] = top.join(", ");
     for (const [k, v] of energyAnswerLabels(answers)) readable[k] = v;
 
     const parsed = parseLandingLead(
@@ -167,7 +167,7 @@ export function energyConceptRoutes(deps: AppDeps) {
         email: body.email,
         phone: body.phone,
         postalCode: body.postalCode,
-        message: `Energiekonzept über die Website erstellt.${wantsConsultation ? " Beratungsgespräch gewünscht." : ""}\n\n${result.summary}`,
+        message: energyLeadMessage(energyKeyFacts(answers, result, wantsConsultation)),
         answers: readable,
         newsletter: body.newsletter === true,
         formName: s(body.formName).replace(/[^\w.-]/g, "").slice(0, 60) || "energiekonzept",

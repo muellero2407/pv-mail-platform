@@ -30,6 +30,7 @@ const ERRORS: Record<string, string> = {
   contact_has_other_leads: "Der Kontakt hat weitere Anfragen und wird deshalb nicht mitgelöscht.",
   not_found: "Die Anfrage gibt es nicht mehr.",
 };
+const TIER_LABEL: Record<1 | 2 | 3, string> = { 1: "Besonders wichtig", 2: "Sinnvolle Ergänzung", 3: "Optional" };
 const errText = (e: unknown) => (e instanceof ApiError ? (ERRORS[e.message] ?? e.message) : e instanceof Error ? e.message : String(e));
 
 type Draft = Record<LeadFieldKey | "message", string>;
@@ -51,6 +52,7 @@ export function LeadModal({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [tab, setTab] = useState<"overview" | "answers" | "energy">("overview");
 
   const load = () =>
     leadApi
@@ -62,6 +64,7 @@ export function LeadModal({
       .catch((e: unknown) => setMsg({ kind: "error", text: errText(e) }));
 
   useEffect(() => {
+    setTab("overview");
     void load();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -74,6 +77,12 @@ export function LeadModal({
   const name = l ? [l.fields.first_name, l.fields.last_name].filter(Boolean).join(" ") || l.fields.company || l.fields.email || "Anfrage" : "Anfrage";
   const localContact = !!ct && !ct.photovate_id;
   const emailLocked = localContact && ct.status !== "none";
+  const energy = l?.energy ?? null;
+  // Automatisch erzeugte Nachricht einer Energiekonzept-Anfrage: steht als „Auf einen Blick“ da, nicht doppelt.
+  const autoEnergyMessage = !!energy && !l?.edited && !!l?.message?.startsWith("Energiekonzept über die Website erstellt.");
+  const tabs: { id: "overview" | "answers" | "energy"; label: string }[] = [{ id: "overview", label: "Übersicht" }];
+  if (l?.answers.length) tabs.push({ id: "answers", label: `Formularantworten (${l.answers.length})` });
+  if (energy) tabs.push({ id: "energy", label: "Energiekonzept" });
 
   async function save() {
     if (!data || !draft) return;
@@ -223,59 +232,127 @@ export function LeadModal({
               </form>
             ) : (
               <>
-                <div className="contact-grid">
-                  <dl>
-                    {FIELDS.map((f) => (
-                      <FieldRow key={f.key} label={f.label} value={l.fields[f.key]} />
-                    ))}
-                  </dl>
-                  <dl>
-                    <dt>Eingang</dt>
-                    <dd>{fmt(l.received_at)}</dd>
-                    <FieldRow label="Formular" value={l.form_name} />
-                    <FieldRow label="Kampagne" value={l.campaign_name ?? l.campaign_id} />
-                    <FieldRow label="Werbeklick" value={l.click_id_type} />
-                    {Object.entries(l.utm).map(([k, v]) => (
-                      <FieldRow key={k} label={k} value={v} />
-                    ))}
-                    <FieldRow label="Seite" value={l.page_url} />
-                    {l.interests.length > 0 && <FieldRow label="Interesse" value={l.interests.join(", ")} />}
-                    {l.newsletter_requested && <FieldRow label="Newsletter" value="angefragt (Bestätigung per E-Mail)" />}
-                  </dl>
+                <div className="tabs" role="tablist" style={{ marginTop: 12 }}>
+                  {tabs.map((t) => (
+                    <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+                      {t.label}
+                    </button>
+                  ))}
                 </div>
-                {l.message && (
+
+                {tab === "overview" && (
                   <>
-                    <h3 className="contact-section">Nachricht</h3>
-                    <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{l.message}</p>
-                  </>
-                )}
-                {l.answers.length > 0 && (
-                  <>
-                    <h3 className="contact-section">Antworten im Formular</h3>
                     <div className="contact-grid">
                       <dl>
-                        {l.answers.map((a, i) => (
-                          <FieldRow key={i} label={a.question} value={a.answer} />
+                        {FIELDS.map((f) => (
+                          <FieldRow key={f.key} label={f.label} value={l.fields[f.key]} />
                         ))}
                       </dl>
+                      <dl>
+                        <dt>Eingang</dt>
+                        <dd>{fmt(l.received_at)}</dd>
+                        <FieldRow label="Formular" value={l.form_name} />
+                        <FieldRow label="Kampagne" value={l.campaign_name ?? l.campaign_id} />
+                        <FieldRow label="Werbeklick" value={l.click_id_type} />
+                        {Object.entries(l.utm).map(([k, v]) => (
+                          <FieldRow key={k} label={k} value={v} />
+                        ))}
+                        <FieldRow label="Seite" value={l.page_url} />
+                        {l.interests.length > 0 && <FieldRow label="Interesse" value={l.interests.join(", ")} />}
+                        {l.newsletter_requested && <FieldRow label="Newsletter" value="angefragt (Bestätigung per E-Mail)" />}
+                      </dl>
                     </div>
+                    {energy && (
+                      <>
+                        <h3 className="contact-section">Auf einen Blick</h3>
+                        <ul className="lead-facts">
+                          {energy.facts.map((f) => (
+                            <li key={f.label}>
+                              <strong>{f.label}:</strong> {f.value}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="small muted" style={{ margin: "6px 0 0" }}>
+                          Alle Antworten und das ausführliche Ergebnis stehen in den Reitern oben.
+                        </p>
+                      </>
+                    )}
+                    {l.message && !autoEnergyMessage && (
+                      <>
+                        <h3 className="contact-section">Nachricht</h3>
+                        <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{l.message}</p>
+                      </>
+                    )}
+                    <h3 className="contact-section">Kontakt</h3>
+                    {ct ? (
+                      <div className="row wrap" style={{ alignItems: "center" }}>
+                        <button type="button" className="linklike" onClick={() => onOpenContact(ct.id)}>
+                          {[ct.first_name, ct.last_name].filter(Boolean).join(" ") || ct.company || ct.email || "Kontakt öffnen"}
+                        </button>
+                        <span className={`badge ${ct.status === "subscribed" ? "ok" : "neutral"}`}>{CONTACT_STATUS[ct.status] ?? ct.status}</span>
+                        <span className="small muted">{ct.photovate_id ? "in Photovate" : "nur bei uns"}</span>
+                        {data.otherLeads > 0 && <span className="small muted">· {data.otherLeads} weitere Anfrage(n)</span>}
+                      </div>
+                    ) : (
+                      <p className="small muted">{l.is_test ? "Test-Anfrage – kein Kontakt angelegt." : "Kein Kontakt verknüpft."}</p>
+                    )}
+                  </>
+                )}
+
+                {tab === "answers" && (
+                  <div className="contact-grid lead-answers">
+                    <dl>
+                      {l.answers.map((a, i) => (
+                        <FieldRow key={i} label={a.question} value={a.answer} />
+                      ))}
+                    </dl>
+                  </div>
+                )}
+
+                {tab === "energy" && energy && (
+                  <>
+                    <h3 className="contact-section" style={{ marginTop: 0 }}>Energieprofil</h3>
+                    <div className="energy-scores">
+                      {energy.profile.map((p) => (
+                        <div key={p.label}>
+                          <span>{p.label}</span>
+                          <span className="bar">
+                            <i style={{ width: `${p.value ?? 0}%` }} />
+                          </span>
+                          <span className="small muted">{p.value === null ? "–" : p.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {([1, 2, 3] as const).map((tier) => {
+                      const list = energy.recommendations.filter((r) => r.tier === tier);
+                      if (!list.length) return null;
+                      return (
+                        <div key={tier}>
+                          <h3 className="contact-section">{TIER_LABEL[tier]}</h3>
+                          <ul className="lead-recos">
+                            {list.map((r) => (
+                              <li key={r.title}>
+                                <strong>{r.title}</strong>
+                                <span className="small muted"> – {r.reason}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                    <h3 className="contact-section">Zusammenfassung (wie für den Kunden)</h3>
+                    <p style={{ margin: 0 }}>{energy.summary}</p>
+                    {autoEnergyMessage && l.message && (
+                      <details style={{ marginTop: 12 }}>
+                        <summary className="small">Nachricht der Anfrage (wie an Photovate übertragen)</summary>
+                        <p style={{ whiteSpace: "pre-wrap", margin: "8px 0 0" }} className="small">
+                          {l.message}
+                        </p>
+                      </details>
+                    )}
                   </>
                 )}
               </>
-            )}
-
-            <h3 className="contact-section">Kontakt</h3>
-            {ct ? (
-              <div className="row wrap" style={{ alignItems: "center" }}>
-                <button type="button" className="linklike" onClick={() => onOpenContact(ct.id)}>
-                  {[ct.first_name, ct.last_name].filter(Boolean).join(" ") || ct.company || ct.email || "Kontakt öffnen"}
-                </button>
-                <span className={`badge ${ct.status === "subscribed" ? "ok" : "neutral"}`}>{CONTACT_STATUS[ct.status] ?? ct.status}</span>
-                <span className="small muted">{ct.photovate_id ? "in Photovate" : "nur bei uns"}</span>
-                {data.otherLeads > 0 && <span className="small muted">· {data.otherLeads} weitere Anfrage(n)</span>}
-              </div>
-            ) : (
-              <p className="small muted">{l.is_test ? "Test-Anfrage – kein Kontakt angelegt." : "Kein Kontakt verknüpft."}</p>
             )}
 
             {!editing && (

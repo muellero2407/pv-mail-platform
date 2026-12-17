@@ -691,3 +691,9 @@ label.scoring-check { white-space: normal; }
 .energy-scores > div.on { font-weight: 600; }
 .energy-scores .bar { height: 8px; background: #eceff3; border-radius: 4px; overflow: hidden; }
 .energy-scores .bar i { display: block; height: 100%; background: #4f9a14; }
+
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 8px 14px; color: #5b6475; font: inherit; cursor: pointer; }
+.tabs button.active { color: #1d4ed8; border-bottom-color: #1d4ed8; font-weight: 600; }
+.lead-facts, .lead-recos { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.contact-grid.lead-answers { grid-template-columns: 1fr; }
+.lead-answers dl { grid-template-columns: minmax(160px, 34%) 1fr; }

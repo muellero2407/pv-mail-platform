@@ -563,3 +563,32 @@ export function energyInterests(a: EnergyAnswers, recos: EnergyRecommendation[])
   if (gte(a, "q_backup", 4)) out.push("Notstrom");
   return out;
 }
+
+/** Wichtigste Angaben als Stichpunkte (Anfrage „Auf einen Blick“, Nachricht, Team-Mail, Photovate-Notiz) – ohne Beratungstyp. */
+export function energyKeyFacts(a: EnergyAnswers, result: EnergyResult, wantsConsultation: boolean): [string, string][] {
+  const labels = new Map(energyAnswerLabels(a));
+  const out: [string, string][] = [["Beratungsgespräch", wantsConsultation ? "gewünscht" : "nicht gewünscht"]];
+  for (const k of ["Situation", "Gebäude", "Zeitraum", "Stromverbrauch"]) {
+    const v = labels.get(k);
+    if (v && v !== "keine Angabe") out.push([k, v]);
+  }
+  const top = ENERGY_PROFILE.map((p) => ({ label: p.label, v: result.profile[p.id] }))
+    .filter((p): p is { label: string; v: number } => p.v !== null && p.v >= 50)
+    .sort((x, y) => y.v - x.v)
+    .slice(0, 3)
+    .map((p) => p.label);
+  if (top.length) out.push(["Wichtigste Wünsche", top.join(", ")]);
+  const t1 = result.recommendations.filter((r) => r.tier === 1).map((r) => r.title);
+  if (t1.length) out.push(["Besonders wichtig", t1.join(", ")]);
+  const techs = labels.get("Vorhanden/geplant");
+  if (techs && techs !== "nichts davon") out.push(["Vorhanden/geplant", techs]);
+  const invest = labels.get("Investitionsstrategie");
+  if (invest && invest !== "keine Angabe") out.push(["Investition", invest]);
+  return out;
+}
+
+export const ENERGY_MESSAGE_INTRO = "Energiekonzept über die Website erstellt.";
+/** Kurze Nachricht der Anfrage: Einleitung + Stichpunkte. Die ausführliche Zusammenfassung steht im Reiter „Energiekonzept“. */
+export function energyLeadMessage(facts: [string, string][]): string {
+  return `${ENERGY_MESSAGE_INTRO}\n\n${facts.map(([k, v]) => `• ${k}: ${v}`).join("\n")}`;
+}

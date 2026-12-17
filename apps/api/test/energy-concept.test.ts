@@ -76,6 +76,22 @@ describe("Energiekonzept-Konfigurator", () => {
     expect(JSON.stringify(raw.answers)).not.toMatch(/Beständige|Macher/);
     expect(raw.energyConcept.persona.primary).toBe("C");
     expect(raw.energyConcept.consent).toMatchObject({ given: true });
+    // Kurze Nachricht mit Stichpunkten statt Fließtext
+    expect(raw.message).toMatch(/^Energiekonzept über die Website erstellt\.\n\n• Beratungsgespräch: gewünscht/);
+    expect(raw.message).toContain("• Besonders wichtig: ");
+    expect(raw.message).not.toContain("das berechnen wir gerne");
+
+    // Cockpit: Anfrage mit Stichpunkten, Profil und Empfehlungen – ohne Beratungstyp
+    const devEnv = { ...ecEnv, ENVIRONMENT: "development", DEV_ACCESS_EMAIL: "team@example.test" } as typeof env;
+    const { app } = setup();
+    const detail = (await (
+      await app.request(`http://localhost/api/admin/leads/${lead!.id}`, { headers: { "cf-access-jwt-assertion": "dev" } }, devEnv)
+    ).json()) as { lead: { energy: { facts: { label: string; value: string }[]; profile: unknown[]; recommendations: { tier: number }[]; summary: string } } };
+    expect(detail.lead.energy.facts[0]).toEqual({ label: "Beratungsgespräch", value: "gewünscht" });
+    expect(detail.lead.energy.profile).toHaveLength(8);
+    expect(detail.lead.energy.recommendations.some((r) => r.tier === 1)).toBe(true);
+    expect(detail.lead.energy.summary).toContain("das berechnen wir gerne");
+    expect(JSON.stringify(detail)).not.toMatch(/Beständige|Macher|persona/);
 
     const contact = await env.DB.prepare(`SELECT status, energy_type, energy_data FROM contacts WHERE id = ?`).bind(lead!.contact_id).first<Record<string, string>>();
     expect(contact).toMatchObject({ status: "none", energy_type: "C" });

@@ -1,5 +1,12 @@
 import { Hono } from "hono";
-import { isValidEmail, normalizeEmail } from "@pv/shared";
+import {
+  ENERGY_PROFILE,
+  energyKeyFacts,
+  evaluateEnergyConcept,
+  isValidEmail,
+  normalizeEmail,
+  normalizeEnergyAnswers,
+} from "@pv/shared";
 import { removeContacts } from "../crm/writeback.js";
 import { newId } from "../lib/ids.js";
 import { normalizePhone } from "../leads/landingpage.js";
@@ -9,6 +16,27 @@ import type { AppEnv } from "../types.js";
 const EDIT_FIELDS = ["first_name", "last_name", "company", "email", "phone", "street", "postal_code", "city"] as const;
 type EditField = (typeof EDIT_FIELDS)[number];
 const MAX_LEN: Record<EditField, number> = { first_name: 100, last_name: 100, company: 200, email: 254, phone: 40, street: 200, postal_code: 20, city: 100 };
+
+/**
+ * Energiekonzept einer Anfrage für das Cockpit: Stichpunkte, Profil, Empfehlungen, Zusammenfassung.
+ * Wird aus den gespeicherten Antworten neu berechnet (gleiche Regeln wie auf der Seite) – so haben auch
+ * ältere Anfragen die Stichpunkte. Der Beratungstyp steht bewusst nur im Kontaktfenster.
+ */
+function energyDetail(v: unknown) {
+  if (!v || typeof v !== "object") return null;
+  const ec = v as Record<string, unknown>;
+  const answers = normalizeEnergyAnswers(ec.answers);
+  if (!Object.keys(answers).length) return null;
+  const result = evaluateEnergyConcept(answers);
+  const wantsConsultation = ec.wantsConsultation === true;
+  return {
+    wantsConsultation,
+    facts: energyKeyFacts(answers, result, wantsConsultation).map(([label, value]) => ({ label, value })),
+    profile: ENERGY_PROFILE.map((p) => ({ label: p.label, value: result.profile[p.id] })),
+    recommendations: result.recommendations.map((r) => ({ tier: r.tier, title: r.title, reason: r.reason })),
+    summary: typeof ec.summary === "string" ? ec.summary : result.summary,
+  };
+}
 
 function parseJson(v: string | null): Record<string, unknown> {
   if (!v) return {};
@@ -171,6 +199,7 @@ export function leadRoutes() {
         page_url: str(raw.pageUrl),
         newsletter_requested: raw.newsletterRequested === true,
         edited: raw.edited ?? null,
+        energy: energyDetail(raw.energyConcept),
       },
       contact,
       otherLeads: otherLeads?.n ?? 0,

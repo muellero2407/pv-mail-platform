@@ -408,6 +408,14 @@ export interface LeadList {
 
 export type LeadFieldKey = "first_name" | "last_name" | "company" | "email" | "phone" | "street" | "postal_code" | "city";
 
+export interface LeadEnergy {
+  wantsConsultation: boolean;
+  facts: { label: string; value: string }[];
+  profile: { label: string; value: number | null }[];
+  recommendations: { tier: 1 | 2 | 3; title: string; reason: string }[];
+  summary: string;
+}
+
 export interface LeadDetail {
   lead: {
     id: string;
@@ -428,6 +436,7 @@ export interface LeadDetail {
     page_url: string | null;
     newsletter_requested: boolean;
     edited: { at: string; by: string } | null;
+    energy: LeadEnergy | null;
   };
   contact: { id: string; first_name: string | null; last_name: string | null; company: string | null; email: string | null; phone: string | null; status: string; photovate_id: string | null } | null;
   otherLeads: number;
