@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, ApiError, overviewApi, type Me } from "./api";
 import { AutomationsPage } from "./AutomationsPage";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
 import { AdsPage } from "./AdsPage";
+// Karte mit MapLibre (~1 MB) nur laden, wenn sie geöffnet wird.
+const MapPage = lazy(() => import("./map/MapPage").then((m) => ({ default: m.MapPage })));
 import { NewsletterPage } from "./NewsletterPage";
 import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 
-type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "werbung" | "einstellungen";
+type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "werbung" | "karte" | "einstellungen";
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const automationIdFromHash = (): string | null => /^#\/automationen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
@@ -35,6 +37,7 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/kontakte")) return "kontakte";
   if (h.startsWith("#/leads")) return "leads";
   if (h.startsWith("#/werbung")) return "werbung";
+  if (h.startsWith("#/karte")) return "karte";
   if (h.startsWith("#/einstellungen")) return "einstellungen";
   return "start";
 };
@@ -141,6 +144,7 @@ export function App() {
             )}
           </a>
           <a href="#/werbung" className={page === "werbung" ? "active" : ""}>Werbung</a>
+          <a href="#/karte" className={page === "karte" ? "active" : ""}>Karte</a>
         </nav>
         <span className="spacer" />
         <a href="#/einstellungen" className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
@@ -149,7 +153,7 @@ export function App() {
         <span className="muted">{me.email}</span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" ? "page-list" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" ? "page-list" : ""} ${page === "karte" ? "page-map" : ""}`}>
         {page === "einstellungen" ? (
           <SettingsPage section={section} email={me.email} />
         ) : page === "automationen" ? (
@@ -162,6 +166,10 @@ export function App() {
           <LeadsPage />
         ) : page === "werbung" ? (
           <AdsPage />
+        ) : page === "karte" ? (
+          <Suspense fallback={<div className="card">Karte wird geladen …</div>}>
+            <MapPage />
+          </Suspense>
         ) : page === "newsletter" ? (
           <NewsletterPage id={newsletterId} />
         ) : (

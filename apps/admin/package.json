@@ -10,7 +10,9 @@
     "test": "echo 'keine Tests im Admin (Phase 1)'"
   },
   "dependencies": {
+    "@protomaps/basemaps": "5.7.2",
     "@pv/shared": "workspace:*",
+    "maplibre-gl": "6.22.0",
     "mjml-browser": "4.15.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
