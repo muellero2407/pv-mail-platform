@@ -8,6 +8,7 @@ import { ApiError, request } from "../api";
 import { ContactModal } from "../ContactsPage";
 import { MarketUnitsModal } from "../MarketUnits";
 import { BasemapCard, type BasemapInfo } from "./BasemapCard";
+import { UnitRegister } from "./UnitDetail";
 
 /**
  * Karte der PV-Anlagen (Wunsch des Nutzers 2026-12-18).
@@ -324,6 +325,18 @@ export function MapPage() {
             "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, ["case", ["get", "ours"], 1.5, 0], 12, 2] as unknown as number,
           },
         });
+        map.addLayer({
+          id: "unit-selected",
+          type: "circle",
+          source: "units",
+          filter: ["==", ["get", "see"], -1],
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 6, 14, 13] as unknown as number,
+            "circle-color": "rgba(0,0,0,0)",
+            "circle-stroke-color": "#e0a100",
+            "circle-stroke-width": 3,
+          },
+        });
         mapRef.current = map;
         setMapReady(true);
       });
@@ -373,6 +386,13 @@ export function MapPage() {
     (map.getSource("units") as GeoJSONSource).setData({ type: "FeatureCollection", features: unitFeatures });
   }, [mapReady, data, view, filters.metric, filters.show, ourBySee]);
 
+  // Ausgewählte Anlage hervorheben.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map || !map.getLayer("unit-selected")) return;
+    map.setFilter("unit-selected", ["==", ["get", "see"], selected?.kind === "unit" ? selected.unit[0] : -1]);
+  }, [mapReady, selected]);
+
   // Hinweis beim Überfahren, Auswahl beim Klick.
   useEffect(() => {
     const map = mapRef.current;
@@ -388,7 +408,7 @@ export function MapPage() {
         const u = unitBySee.get(Number(p.see));
         if (!u) return;
         const owner = ourBySee.get(u[0]);
-        html = `<strong>${fmt1.format(u[2])} kWp</strong> · ${ymText(u[3])}${owner ? `<br><span class="map-tip-ours">Unsere Anlage: ${escapeHtml(owner[0]!.name)}</span>` : ""}`;
+        html = `<strong>${fmt1.format(u[2])} kWp</strong> · ${ymText(u[3])}${owner ? `<br><span class="map-tip-ours">Unsere Anlage: ${escapeHtml(owner[0]!.name)}</span>` : ""}<br><span class="map-tip-hint">Klicken für Details</span>`;
       } else {
         html = `<strong>${escapeHtml(String(p.plz))} ${escapeHtml(String(p.place))}</strong><br>${fmt.format(Number(p.n))} Anlagen · ${fmt.format(Number(p.kwp))} kWp${Number(p.ours) ? `<br><span class="map-tip-ours">davon unsere: ${fmt.format(Number(p.ours))}</span>` : ""}`;
       }
@@ -402,6 +422,8 @@ export function MapPage() {
       const f = e.features?.[0];
       if (!f) return;
       const p = f.properties as Record<string, unknown>;
+      // Das Detailfenster liegt links oben über der Karte – angeklickte Stelle notfalls daneben schieben.
+      if (e.point.x < 400 && map.getCanvas().clientWidth > 800) map.panBy([e.point.x - 560, 0], { duration: 400 });
       if (f.layer.id === "units") {
         const u = unitBySee.get(Number(p.see));
         if (u) setSelected({ kind: "unit", unit: u });
@@ -552,10 +574,12 @@ export function MapPage() {
           </p>
         </section>
 
-        {sel && data && <Detail sel={sel} data={data} view={view} ourBySee={ourBySee} ours={ours} onContact={setOpenContact} onMarket={setMarketPlz} onClose={() => setSelected(null)} />}
       </aside>
-      <div className="map-canvas" ref={mapEl}>
-        {data === undefined && <div className="map-loading">Karte wird geladen …</div>}
+      <div className="map-main">
+        <div className="map-canvas" ref={mapEl}>
+          {data === undefined && <div className="map-loading">Karte wird geladen …</div>}
+        </div>
+        {sel && data && <Detail sel={sel} data={data} view={view} ourBySee={ourBySee} ours={ours} onContact={setOpenContact} onMarket={setMarketPlz} onClose={() => setSelected(null)} />}
       </div>
       {openContact && <ContactModal id={openContact} onClose={() => setOpenContact(null)} />}
       {marketPlz && <MarketUnitsModal plz={marketPlz.plz} place={marketPlz.place} filter="all" onClose={() => setMarketPlz(null)} />}
@@ -584,28 +608,24 @@ function Detail(props: {
         <button type="button" className="map-detail-close" onClick={props.onClose} aria-label="Schließen">
           ✕
         </button>
-        <h3>{fmt1.format(u[2])} kWp</h3>
-        <dl>
-          <dt>Nummer</dt>
-          <dd>{seeText(u[0])}</dd>
-          <dt>Ort</dt>
-          <dd>
-            {plz} {place}
-          </dd>
-          <dt>Inbetriebnahme</dt>
-          <dd>{ymText(u[3])}{f & F_PLANNED ? " (geplant)" : ""}</dd>
-          <dt>Bauart</dt>
-          <dd>{f & F_BALCONY ? "Balkonkraftwerk" : f & F_GROUND ? "Freifläche" : f & F_OTHER ? "sonstige" : "Dach / Gebäude"}</dd>
-          <dt>Speicher</dt>
-          <dd>{f & F_STORAGE ? "ja" : "nein"}</dd>
-          <dt>Einspeisung</dt>
-          <dd>{f & F_FULLFEED ? "Volleinspeisung" : "Teileinspeisung"}</dd>
-        </dl>
+        <h3>
+          {fmt1.format(u[2])} kWp <span className="muted">· {ymText(u[3])}</span>
+        </h3>
+        <p className="muted small">
+          {plz} {place} · {f & F_BALCONY ? "Balkonkraftwerk" : f & F_GROUND ? "Freifläche" : f & F_OTHER ? "sonstige Bauart" : "Dach / Gebäude"}
+          {f & F_PLANNED ? " · geplant" : ""}
+        </p>
+        <UnitRegister see={seeText(u[0])} plz={plz} />
         {owners.map((o) => (
           <button key={o.contactId} type="button" className="linklike" onClick={() => props.onContact(o.contactId)}>
             Unsere Anlage: {o.name}
           </button>
         ))}
+        <div>
+          <button type="button" className="secondary" onClick={() => props.onMarket({ plz, place })}>
+            Alle Anlagen in {plz} ansehen
+          </button>
+        </div>
       </section>
     );
   }
