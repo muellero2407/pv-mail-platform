@@ -1,3 +1,4 @@
+import { loadTimeline } from "../contacts/timeline.js";
 import { LIFECYCLE_STAGES } from "@pv/shared";
 import { Hono } from "hono";
 import { contactGridInfo } from "../enrichment/grid.js";
@@ -316,6 +317,17 @@ export function crmRoutes(deps: AppDeps) {
       leads: leads!.results,
       automations: automations!.results,
     });
+  });
+
+  /** Gemeinsamer Verlauf des Kontakts (Zeitleiste), seitenweise über ?before=<Zeitpunkt>. */
+  app.get("/contacts/:id/timeline", async (c) => {
+    const limit = Number.parseInt(c.req.query("limit") ?? "", 10);
+    const page = await loadTimeline(c.env.DB, c.req.param("id"), {
+      before: c.req.query("before") ?? null,
+      limit: Number.isFinite(limit) ? limit : undefined,
+    });
+    if (!page) return c.json({ error: "not_found" }, 404);
+    return c.json(page);
   });
 
   /** Probelauf der Rückübertragung nach Photovate – liest nur, schreibt nichts. */

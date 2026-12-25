@@ -22,6 +22,7 @@ import { SurveyBox } from "./SurveySettings";
 import { CrmActionsBox } from "./CrmActionsBox";
 import { CustomFieldsBox } from "./CustomFieldsBox";
 import { EnergyTypeBox } from "./EnergyTypeBox";
+import { ContactTimeline } from "./ContactTimeline";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
@@ -161,6 +162,7 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
                 <dd>{[...data.crmTags, ...data.tags].join(", ") || "–"}</dd>
               </dl>
             </div>
+            <ContactTimeline contactId={c.id} />
             {c.enriched_at && (
               <>
                 <h3 className="contact-section">Profil</h3>
@@ -343,24 +345,6 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
               </table>
             )}
 
-            {data.leads.length > 0 && (
-              <>
-                <h3 className="contact-section">Anfragen</h3>
-                <ul className="timeline">
-                  {data.leads.map((l, i) => (
-                    <li key={i}>
-                      <span className="small muted">{fmt(l.received_at)}</span> {SOURCE[l.source] ?? l.source}
-                      <span className="small muted">
-                        {l.form_name ? ` · ${l.form_name}` : ""}
-                        {l.campaign_name || l.campaign_id ? ` · Kampagne ${l.campaign_name ?? l.campaign_id}` : ""}
-                        {l.click_id_type ? ` · mit ${l.click_id_type}` : ""}
-                        {l.is_test ? " · Test" : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
           </>
         )}
       </div>

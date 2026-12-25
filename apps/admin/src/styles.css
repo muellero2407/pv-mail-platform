@@ -749,3 +749,22 @@ label.scoring-check { white-space: normal; }
 .nps-score { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 700; border-radius: 4px; padding: 1px 4px; font-variant-numeric: tabular-nums; }
 .nps-split { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; }
 .nps-split span { display: block; min-width: 3px; }
+
+/* Verlauf im Kontaktfenster */
+.ctl-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.ctl-chip { background: #f1f3f1; border-radius: 12px; padding: 2px 10px; font-size: .85rem; }
+.ctl-chip.strong { background: #e7f5dc; color: #2f5d0c; font-weight: 600; }
+.ctl-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.ctl-filter { background: #fff; color: #333; border: 1px solid #d5d8d5; border-radius: 14px; padding: 3px 11px; font-size: .85rem; cursor: pointer; }
+.ctl-filter.active { background: #404040; color: #fff; border-color: #404040; }
+.ctl-opens { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
+.ctl-day { margin-bottom: 6px; }
+.ctl-date { font-size: .8rem; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: .03em; padding: 4px 0 2px; border-bottom: 1px solid #eee; }
+.ctl ul { list-style: none; margin: 0; padding: 0; }
+.ctl-item { display: grid; grid-template-columns: 44px 22px 1fr; gap: 4px; padding: 4px 0 4px 2px; font-size: .92rem; border-left: 3px solid transparent; }
+.ctl-item.hl { border-left-color: #6fc724; background: #f7fbf3; }
+.ctl-item.g-email .ctl-title, .ctl-item.g-web .ctl-title { color: #333; }
+.ctl-time { color: #888; font-size: .82rem; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.ctl-icon { text-align: center; }
+.ctl-body { display: flex; flex-direction: column; min-width: 0; }
+.ctl-detail { color: #666; font-size: .84rem; overflow-wrap: anywhere; }

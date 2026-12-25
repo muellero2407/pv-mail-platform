@@ -250,6 +250,10 @@ export const overviewApi = {
 
 export const crmApi = {
   contact: (id: string) => request<ContactDetail>(`/api/admin/crm/contacts/${encodeURIComponent(id)}`),
+  timeline: (id: string, before?: string | null, limit = 50) =>
+    request<TimelinePage>(
+      `/api/admin/crm/contacts/${encodeURIComponent(id)}/timeline?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`,
+    ),
   status: () => request<CrmStatus>("/api/admin/crm/status"),
   test: () => requestRaw<CrmTestResult>("/api/admin/crm/test", { method: "POST", body: "{}" }),
   startSync: (kind: "full" | "incremental") =>
@@ -545,3 +549,19 @@ export const crmWriteApi = {
   retry: (id: string) => post<{ write?: CrmWriteEntry }>(`/api/admin/crm-write/writes/${encodeURIComponent(id)}/retry`, {}),
   cancel: (id: string) => post<{ ok: boolean }>(`/api/admin/crm-write/writes/${encodeURIComponent(id)}/cancel`, {}),
 };
+
+/** Gemeinsamer Verlauf eines Kontakts (Zeitleiste im Kontaktfenster). */
+export type TimelineGroup = "lead" | "email" | "web" | "crm" | "consent" | "other";
+export interface TimelineItem {
+  at: string;
+  group: TimelineGroup;
+  kind: string;
+  title: string;
+  detail?: string;
+  ref?: { type: "lead" | "campaign" | "automation"; id: string };
+  highlight?: boolean;
+}
+export interface TimelinePage {
+  items: TimelineItem[];
+  nextBefore: string | null;
+}
