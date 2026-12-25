@@ -402,35 +402,30 @@ export function WhatsAppSettings() {
         )}
       </div>
       <div className="card">
-        <h2>Einrichtung (einmalig)</h2>
+        <h2>Einrichtung (einmalig) – bestehende Nummer aus Superchat übernehmen</h2>
+        <p className="small muted">
+          Die Nummer gehört zu Ihrem eigenen WhatsApp-Konto im Business-Portfolio, Superchat ist dort nur Partner. Nummer, Anzeigename, Qualitätsbewertung und die
+          Vorlagen des Kontos bleiben erhalten. Die Gesprächsverläufe aus Superchat kommen <strong>nicht</strong> ins Cockpit.
+        </p>
         <ol className="steps">
           <li>
-            <strong>Neue Nummer bereitstellen</strong>: eine Nummer, die Anrufe oder SMS empfangen kann und noch nicht bei WhatsApp benutzt wird (sonst muss sie dort zuerst
-            gelöscht werden).
+            <strong>Vorbereiten</strong>: wichtige Verläufe in Superchat exportieren bzw. abschließen, offene Gespräche notieren, das Team informieren. Einen Umstellungstermin
+            außerhalb der Geschäftszeiten festlegen.
           </li>
           <li>
             <strong>Meta-App um WhatsApp erweitern</strong>: <em>developers.facebook.com → Meine Apps</em> → App „Marketing Cockpit“ → <em>Anwendungsfall hinzufügen</em> →
-            „Mit Kunden über WhatsApp in Kontakt treten“. Dabei Ihr vorhandenes <em>WhatsApp-Business-Konto</em> im Unternehmensportfolio von Müller systems auswählen.
+            „Mit Kunden über WhatsApp in Kontakt treten“. Dabei das vorhandene WhatsApp-Konto mit der Superchat-Nummer auswählen (keine neue Nummer anlegen).
           </li>
           <li>
-            <strong>Nummer hinzufügen</strong> (WhatsApp → API-Setup → Telefonnummer hinzufügen), Anzeigename „Müller systems GmbH“, per SMS/Anruf bestätigen.{" "}
-            <strong>Noch nicht registrieren</strong> – erst Schritt 4.
-          </li>
-          <li>
-            <strong>Datenspeicherung in Deutschland</strong> („Local storage“, Region DE) muss <em>vor</em> der Registrierung der Nummer eingeschaltet werden. Diesen Schritt
-            machen wir gemeinsam – geben Sie mir Bescheid, sobald Schritt 3 erledigt ist. Hinweis von Meta: Nachrichten können trotzdem bis zu 60 Minuten international
-            verarbeitet werden.
-          </li>
-          <li>
-            <strong>Zugriffsschlüssel</strong>: <em>Unternehmenseinstellungen → Systemnutzer</em> → Systemnutzer „pv-mail“ → App zuweisen und WhatsApp-Konto mit vollem
-            Zugriff zuweisen → <em>Token generieren</em> mit den Berechtigungen <code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code>,{" "}
+            <strong>Zugriffsschlüssel</strong>: <em>Unternehmenseinstellungen → Systemnutzer</em> → Systemnutzer „pv-mail“ → App „Marketing Cockpit“ und das WhatsApp-Konto
+            mit vollem Zugriff zuweisen → <em>Token generieren</em> mit den Berechtigungen <code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code>,{" "}
             <code>business_management</code>.
           </li>
           <li>
             <strong>Im Cloudflare-Dashboard eintragen</strong> (Worker → Einstellungen → Variablen und Geheimnisse):
             <ul>
               <li>
-                Admin-Worker <code>pv-mail-platform</code>: Geheimnis <code>WHATSAPP_ACCESS_TOKEN</code> (Token aus Schritt 5); Variablen <code>WHATSAPP_PHONE_NUMBER_ID</code>{" "}
+                Admin-Worker <code>pv-mail-platform</code>: Geheimnis <code>WHATSAPP_ACCESS_TOKEN</code> (Token aus Schritt 3); Variablen <code>WHATSAPP_PHONE_NUMBER_ID</code>{" "}
                 (ID der Telefonnummer aus „API-Setup“, nicht die Nummer selbst) und <code>WHATSAPP_BUSINESS_ACCOUNT_ID</code>.
               </li>
               <li>
@@ -438,16 +433,26 @@ export function WhatsAppSettings() {
                 ausgedachtes Prüfwort). Das App-Geheimnis ist als <code>META_APP_SECRET</code> schon eingetragen (gleiche App).
               </li>
             </ul>
+            Danach „Verbindung prüfen“ oben – das liest nur die Vorlagen und schickt nichts.
           </li>
           <li>
             <strong>Webhook verbinden</strong>: WhatsApp → Konfiguration → Rückruf-URL <code>{status?.webhookUrl ?? "…/webhooks/whatsapp"}</code>, Prüftoken = das Prüfwort
-            aus Schritt 6 → <em>Bestätigen</em>, danach das Feld <code>messages</code> abonnieren.
+            aus Schritt 4 → <em>Bestätigen</em>, danach das Feld <code>messages</code> abonnieren.
           </li>
           <li>
-            <strong>Testen</strong>: „Verbindung prüfen“ oben, dann vom eigenen Handy eine Nachricht an die neue Nummer schicken – sie erscheint unter{" "}
-            <a href="#/whatsapp">WhatsApp</a>.
+            <strong>Umstellung (gemeinsam, zum Termin)</strong>: Superchat unter <em>Unternehmenseinstellungen → WhatsApp-Konten → Partner</em> entfernen und in Superchat den
+            Kanal trennen. Dabei schalten wir die <strong>Datenspeicherung in Deutschland</strong> („Local storage“, Region DE) ein: Das geht laut Meta nur, indem die Nummer
+            kurz abgemeldet und neu registriert wird (meist unter 5 Minuten, keine neue Bestätigung per SMS). Für die Registrierung wird die 6-stellige PIN der
+            Zwei-Schritt-Verifizierung gebraucht – falls unbekannt, im WhatsApp Manager neu setzen.
+          </li>
+          <li>
+            <strong>Testen</strong>: vom eigenen Handy eine Nachricht an die Nummer schicken – sie erscheint unter <a href="#/whatsapp">WhatsApp</a> – und darauf antworten.
           </li>
         </ol>
+        <p className="small muted">
+          Neue statt bestehender Nummer: In Schritt 2 eine Nummer hinzufügen (noch nicht bei WhatsApp benutzt) und sie erst nach dem Einschalten der Speicherung in Deutschland
+          registrieren – Schritte 1 und 6 entfallen dann weitgehend.
+        </p>
         <p className="small muted">
           Datenschutz: Nachrichten werden im Cockpit in der EU gespeichert. Meta ist für WhatsApp Auftragsverarbeiter; in der Datenschutzerklärung sollte WhatsApp als
           Kontaktweg genannt werden. Werbenachrichten per WhatsApp nur mit eigener Einwilligung (kommt mit dem Häkchen in den Formularen).
