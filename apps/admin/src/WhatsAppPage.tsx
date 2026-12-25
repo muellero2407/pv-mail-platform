@@ -422,15 +422,18 @@ export function WhatsAppSettings() {
             <code>business_management</code>.
           </li>
           <li>
-            <strong>Im Cloudflare-Dashboard eintragen</strong> (Worker → Einstellungen → Variablen und Geheimnisse):
+            <strong>Im Cloudflare-Dashboard eintragen</strong> (Worker → Einstellungen → Variablen und Geheimnisse → Hinzufügen, Typ <em>Geheimnis</em>):
             <ul>
               <li>
-                Admin-Worker <code>pv-mail-platform</code>: Geheimnis <code>WHATSAPP_ACCESS_TOKEN</code> (Token aus Schritt 3); Variablen <code>WHATSAPP_PHONE_NUMBER_ID</code>{" "}
-                (ID der Telefonnummer aus „API-Setup“, nicht die Nummer selbst) und <code>WHATSAPP_BUSINESS_ACCOUNT_ID</code>.
+                Admin-Worker <code>pv-mail-platform</code>: <code>WHATSAPP_ACCESS_TOKEN</code> = Token aus Schritt 3.
               </li>
               <li>
-                Öffentlicher Worker <code>pv-mail-public</code>: Variable <code>WHATSAPP_PHONE_NUMBER_ID</code>, Geheimnis <code>WHATSAPP_VERIFY_TOKEN</code> (ein selbst
-                ausgedachtes Prüfwort). Das App-Geheimnis ist als <code>META_APP_SECRET</code> schon eingetragen (gleiche App).
+                Öffentlicher Worker <code>pv-mail-public</code>: <code>WHATSAPP_VERIFY_TOKEN</code> = ein selbst ausgedachtes Prüfwort (z. B. 20 Buchstaben/Ziffern). Das
+                App-Geheimnis ist als <code>META_APP_SECRET</code> schon eingetragen (gleiche App).
+              </li>
+              <li>
+                <strong>Telefonnummer-ID</strong> und <strong>WhatsApp-Unternehmenskonto-ID</strong> (aus „API-Setup“) sind keine Geheimnisse und werden <em>nicht</em> im
+                Dashboard eingetragen (ein Deploy würde sie löschen) – sie kommen in die Konfiguration des Cockpits.
               </li>
             </ul>
             Danach „Verbindung prüfen“ oben – das liest nur die Vorlagen und schickt nichts.
