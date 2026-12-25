@@ -26,6 +26,8 @@ import { webVisitAdminRoutes } from "./web-visits.js";
 import { existingCustomerRoutes } from "./existing-customers.js";
 import { savedBlockRoutes } from "./saved-blocks.js";
 import { testimonialRoutes } from "./testimonials.js";
+import { userRoutes } from "./users.js";
+import { requireRole } from "../auth/users.js";
 
 export function adminRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -45,7 +47,11 @@ export function adminRoutes(deps: AppDeps) {
     return next();
   });
 
-  app.get("/me", (c) => c.json({ user: c.get("user") }));
+  // Rolle und Rechte (Benutzerverwaltung): nach dem CSRF-Schutz, vor allen Bereichen.
+  app.use("*", requireRole());
+
+  app.get("/me", (c) => c.json({ user: c.get("user"), account: c.get("account") }));
+  app.route("/users", userRoutes());
   app.route("/suppressions", suppressionRoutes());
   app.route("/crm", crmRoutes(deps));
   app.route("/crm-write", crmWriteRoutes(deps));

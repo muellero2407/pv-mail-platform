@@ -45,7 +45,7 @@ describe("Cloudflare-Access-Middleware", () => {
     const t = await token();
     const res = await app().request("/api/admin/me", { headers: { "cf-access-jwt-assertion": t } }, env);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ user: { email: "team@example.test", sub: "user-1" } });
+    expect(await res.json()).toMatchObject({ user: { email: "team@example.test", sub: "user-1" }, account: { role: "admin", setup: true } });
     const viaCookie = await app().request("/api/admin/me", { headers: { cookie: `CF_Authorization=${t}` } }, env);
     expect(viaCookie.status).toBe(200);
   });

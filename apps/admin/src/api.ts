@@ -1,8 +1,21 @@
-import type { CrmWriteKind, CrmWriteSettings } from "@pv/shared";
+import type { CrmWriteKind, CrmWriteSettings, Permission, Role } from "@pv/shared";
+
+export interface Account {
+  email: string;
+  name: string | null;
+  role: Role;
+  permissions: Permission[];
+  /** Noch keine Benutzer angelegt: alle haben vollen Zugriff. */
+  setup: boolean;
+}
 
 export interface Me {
   user: { email: string; sub: string };
+  account: Account;
 }
+
+/** Ereignis für die Oberfläche: eine Aktion wurde wegen fehlender Rechte abgelehnt. */
+export const FORBIDDEN_EVENT = "pv-forbidden";
 
 export type TestMailResult =
   | { status: "sent"; messageId: string; providerMessageId: string }
@@ -50,6 +63,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
   const body = (await res.json().catch(() => ({}))) as T & { error?: string; message?: unknown };
+  if (res.status === 403 && body.error === "forbidden") window.dispatchEvent(new CustomEvent(FORBIDDEN_EVENT));
   if (!res.ok && !(body as { status?: string }).status) {
     throw new ApiError(res.status, body.error ?? res.statusText, typeof body.message === "string" ? body.message : undefined);
   }

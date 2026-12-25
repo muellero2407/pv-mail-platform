@@ -4,6 +4,7 @@ import type { Env } from "./env.js";
 import type { MailProvider } from "./mail/mail-provider.js";
 import type { CertFetcher } from "./sns/verify.js";
 import type { TurnstileVerifier } from "./doi/turnstile.js";
+import type { Account } from "./auth/users.js";
 
 export interface AccessUser {
   email: string;
@@ -12,7 +13,7 @@ export interface AccessUser {
 
 export type AppEnv = {
   Bindings: Env;
-  Variables: { user: AccessUser };
+  Variables: { user: AccessUser; account: Account };
 };
 
 /** Austauschbare Abhängigkeiten (für Tests). */

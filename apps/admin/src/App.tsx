@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, overviewApi, type Me } from "./api";
+import { ROLE_LABELS } from "@pv/shared";
+import { api, ApiError, FORBIDDEN_EVENT, overviewApi, type Me } from "./api";
 import { AutomationsPage } from "./AutomationsPage";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
@@ -7,7 +8,7 @@ import { AdsPage } from "./AdsPage";
 import { NewsletterPage } from "./NewsletterPage";
 import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
-import { SETTINGS_SECTIONS, SettingsPage, type SettingsSection } from "./SettingsPage";
+import { SETTINGS_SECTIONS, SettingsPage, visibleSettings, type SettingsSection } from "./SettingsPage";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 
 type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "werbung" | "einstellungen";
@@ -56,7 +57,9 @@ function leadsSeenAt(): string {
 const contactsTabFromHash = (): ContactsTab => (window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle");
 
 export function App() {
-  const [me, setMe] = useState<Me["user"] | null>(null);
+  const [me, setMe] = useState<Me["account"] | null>(null);
+  const [noAccess, setNoAccess] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash);
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
@@ -102,9 +105,39 @@ export function App() {
   useEffect(() => {
     api
       .me()
-      .then((r) => setMe(r.user))
-      .catch((e: unknown) => setAuthError(e instanceof ApiError && e.status === 401 ? "Nicht angemeldet." : String(e)));
+      .then((r) => setMe(r.account))
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 403 && e.message === "no_access") setNoAccess(e.detail ?? "");
+        else setAuthError(e instanceof ApiError && e.status === 401 ? "Nicht angemeldet." : String(e));
+      });
   }, []);
+
+  // Hinweis, wenn eine Aktion wegen fehlender Rechte abgelehnt wurde.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onForbidden = () => {
+      setForbidden(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setForbidden(false), 6000);
+    };
+    window.addEventListener(FORBIDDEN_EVENT, onForbidden);
+    return () => {
+      window.removeEventListener(FORBIDDEN_EVENT, onForbidden);
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (noAccess !== null) {
+    return (
+      <main className="page">
+        <div className="card">
+          <h1>Kein Zugang</h1>
+          <p>Ihre Adresse ist im Marketing Cockpit (noch) nicht freigeschaltet. Bitte wenden Sie sich an einen Administrator.</p>
+          <a className="button" href="/cdn-cgi/access/logout">Mit anderer Adresse anmelden</a>
+        </div>
+      </main>
+    );
+  }
 
   if (authError) {
     return (
@@ -118,6 +151,7 @@ export function App() {
     );
   }
   if (!me) return <main className="page"><p>Lade …</p></main>;
+  const settingsHome = visibleSettings(me)[0]?.id;
 
   return (
     <>
@@ -143,15 +177,20 @@ export function App() {
           <a href="#/werbung" className={page === "werbung" ? "active" : ""}>Werbung</a>
         </nav>
         <span className="spacer" />
-        <a href="#/einstellungen" className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
-          ⚙ Einstellungen
-        </a>
-        <span className="muted">{me.email}</span>
+        {settingsHome && (
+          <a href={`#/einstellungen/${settingsHome}`} className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
+            ⚙ Einstellungen
+          </a>
+        )}
+        <span className="muted" title={me.setup ? "Benutzerverwaltung noch nicht eingerichtet – alle haben vollen Zugriff" : `Rolle: ${ROLE_LABELS[me.role]}`}>
+          {me.name ?? me.email}
+          {!me.setup && me.role !== "admin" && <span className="badge neutral" style={{ marginLeft: 6 }}>{ROLE_LABELS[me.role]}</span>}
+        </span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
       <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" ? "page-list" : ""}`}>
         {page === "einstellungen" ? (
-          <SettingsPage section={section} email={me.email} />
+          <SettingsPage section={section} account={me} />
         ) : page === "automationen" ? (
           <AutomationsPage id={automationId} key={automationId ?? "list"} />
         ) : page === "zielgruppen" ? (
@@ -168,6 +207,11 @@ export function App() {
           <OverviewPage />
         )}
       </main>
+      {forbidden && (
+        <div className="msg error" role="alert" style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1000, maxWidth: 380, boxShadow: "0 4px 16px rgba(0,0,0,.15)" }}>
+          Dafür fehlt Ihrer Rolle ({ROLE_LABELS[me.role]}) die Berechtigung. Bitte wenden Sie sich an einen Administrator.
+        </div>
+      )}
     </>
   );
 }

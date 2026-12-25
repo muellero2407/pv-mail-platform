@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, request, type TestMailResult } from "./api";
+import type { Permission } from "@pv/shared";
+import { api, request, type Account, type TestMailResult } from "./api";
+import { UsersSettings } from "./UsersSettings";
 import { AttributionSettings } from "./AttributionSettings";
 import { AdsSettings } from "./AdsSettings";
 import { BrandPage } from "./BrandPage";
@@ -20,15 +22,15 @@ import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
-export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
-  { id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
-  { id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
-  { id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter" },
-  { id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
-  { id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
-  { id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
+export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; perm?: Permission }[] = [
+  { perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
+  { perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
+  { perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter" },
+  { perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
+  { perm: "content.edit", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
+  { perm: "content.edit", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
   { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
   { id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)" },
@@ -41,15 +43,22 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
   { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
+  { perm: "users", id: "benutzer", label: "Benutzer", hint: "Wer darf was im Cockpit" },
   { id: "system", label: "System", hint: "Status, Testmail, Datensicherung" },
 ];
 
-export function SettingsPage({ section, email }: { section: SettingsSection; email: string }) {
+/** Einstellungsbereiche, die jemand mit diesen Rechten bearbeiten darf (ohne Angabe: Systemeinstellungen). */
+export const visibleSettings = (account: Account) => SETTINGS_SECTIONS.filter((s) => account.permissions.includes(s.perm ?? "settings"));
+
+export function SettingsPage({ section, account }: { section: SettingsSection; account: Account }) {
+  const sections = visibleSettings(account);
+  const email = account.email;
+  const allowed = sections.some((s) => s.id === section);
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Einstellungen">
         <div className="settings-title">Einstellungen</div>
-        {SETTINGS_SECTIONS.map((s) => (
+        {sections.map((s) => (
           <a key={s.id} href={`#/einstellungen/${s.id}`} className={s.id === section ? "active" : ""}>
             <span>{s.label}</span>
             <small>{s.hint}</small>
@@ -57,7 +66,15 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
         ))}
       </nav>
       <div className="settings-body">
-        {section === "marke" ? (
+        {!allowed ? (
+          <section className="card">
+            <h1>Keine Berechtigung</h1>
+            <p>
+              Diesen Einstellungsbereich darf Ihre Rolle nicht bearbeiten.{" "}
+              {sections.length ? "Links sehen Sie die Bereiche, die Sie bearbeiten dürfen." : "Bitte wenden Sie sich an einen Administrator."}
+            </p>
+          </section>
+        ) : section === "marke" ? (
           <BrandPage />
         ) : section === "mediathek" ? (
           <>
@@ -97,6 +114,8 @@ export function SettingsPage({ section, email }: { section: SettingsSection; ema
           <PhotovatePage />
         ) : section === "import" ? (
           <ImportPage />
+        ) : section === "benutzer" ? (
+          <UsersSettings />
         ) : (
           <SystemSection email={email} />
         )}
