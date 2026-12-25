@@ -21,7 +21,7 @@ export async function unsubscribeByMessage(
   db: D1Database,
   messageId: string,
   method: UnsubscribeMethod,
-  meta: { ip?: string | null; userAgent?: string | null } = {},
+  meta: { ip?: string | null; userAgent?: string | null; reason?: string | null } = {},
 ): Promise<UnsubscribeResult> {
   const msg = await db
     .prepare(`SELECT id, channel, address, contact_id, campaign_id FROM messages WHERE id = ?`)
@@ -50,7 +50,7 @@ export async function unsubscribeByMessage(
       contactId: msg.contact_id,
       messageId: msg.id,
       campaignId: msg.campaign_id,
-      data: { method },
+      data: meta.reason ? { method, reason: meta.reason } : { method },
     }),
   ];
   if (msg.contact_id) {

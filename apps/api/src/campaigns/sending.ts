@@ -56,6 +56,7 @@ export interface CampaignForSend {
   ab_config: string | null;
   ab_state: string | null;
   include_customers: number;
+  topic_id: string | null;
 }
 
 export function parseAbState(raw: string | null | undefined): AbState | null {
@@ -87,7 +88,7 @@ export function usesVariantB(variant: string | null, state: AbState | null): boo
 export async function loadCampaign(db: D1Database, id: string): Promise<CampaignForSend | null> {
   return db
     .prepare(
-      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, c.ab_config, c.ab_state, c.include_customers, t.html, t.text, t.design_json, t.html_b
+      `SELECT c.id, c.status, c.subject, c.segment_id, c.scheduled_at, c.ab_config, c.ab_state, c.include_customers, c.topic_id, t.html, t.text, t.design_json, t.html_b
        FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id WHERE c.id = ? AND c.channel = 'email'`,
     )
     .bind(id)
@@ -163,7 +164,10 @@ export async function startCampaign(env: Env, campaignId: string, now = new Date
 
 async function segmentWhereOf(db: D1Database, c: CampaignForSend) {
   const seg = c.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(c.segment_id).first<{ definition: string }>() : null;
-  return recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, { customers: c.include_customers === 1 });
+  return recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, {
+    customers: c.include_customers === 1,
+    newsletter: { campaignId: c.id, topicId: c.topic_id },
+  });
 }
 
 /** Empfänger der Zielgruppe, die noch keine Nachricht dieses Newsletters haben. */

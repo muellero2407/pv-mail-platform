@@ -295,11 +295,23 @@ export const segmentsApi = {
     request<{ ok: true }>(`/api/admin/segments/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ name, definition }) }),
   remove: (id: string) => request<{ ok: true }>(`/api/admin/segments/${encodeURIComponent(id)}`, { method: "DELETE" }),
   campaignRecipients: (campaignId: string) =>
-    request<{ segment: { id: string; name: string } | null; count: number; subscribers?: number; customers?: number; includeCustomers?: boolean }>(
-      `/api/admin/campaigns/${encodeURIComponent(campaignId)}/recipients`,
-    ),
+    request<CampaignRecipients>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/recipients`),
+  setCampaignTopic: (campaignId: string, topicId: string | null) =>
+    request<{ ok: true }>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/topic`, { method: "PUT", body: JSON.stringify({ topicId }) }),
   setIncludeCustomers: (campaignId: string, enabled: boolean) =>
     request<{ ok: true }>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}/include-customers`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   setCampaignSegment: (campaignId: string, segmentId: string | null) =>
     request<{ ok: true }>(`/api/admin/campaigns/${encodeURIComponent(campaignId)}`, { method: "PUT", body: JSON.stringify({ segment_id: segmentId }) }),
 };
+
+export interface CampaignRecipients {
+  segment: { id: string; name: string } | null;
+  count: number;
+  subscribers?: number;
+  customers?: number;
+  includeCustomers?: boolean;
+  /** Wegen Einstellungen der Empfänger (Thema abgewählt, seltener, Pause) diesmal nicht dabei. */
+  excludedByPreferences?: number;
+  topicId?: string | null;
+  topics?: { id: string; name: string }[];
+}

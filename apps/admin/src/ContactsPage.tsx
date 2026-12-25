@@ -17,6 +17,7 @@ import { crmApi, type ContactDetail } from "./api";
 import { GridOperatorBox } from "./GridOperatorBox";
 import { PlantsBox } from "./PlantsBox";
 import { WebVisitsBox } from "./WebVisitsBox";
+import { PreferencesBox } from "./TopicsSettings";
 import { CrmActionsBox } from "./CrmActionsBox";
 import { CustomFieldsBox } from "./CustomFieldsBox";
 import { EnergyTypeBox } from "./EnergyTypeBox";
@@ -215,6 +216,7 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
             {c.energy_at && <EnergyTypeBox primary={c.energy_type ?? null} secondary={c.energy_type_secondary ?? null} data={c.energy_data ?? null} at={c.energy_at} />}
             <CustomFieldsBox contactId={c.id} />
             <PlantsBox contactId={c.id} />
+            <PreferencesBox contactId={c.id} />
             <WebVisitsBox contactId={c.id} />
             <CrmActionsBox contactId={c.id} />
 
