@@ -7,7 +7,7 @@ import { placeholderLabel } from "./customPlaceholders";
  * Gespeichert wird immer der Text – vor dem Speichern/Kopieren macht `tokensHtml` daraus wieder {{…}}.
  */
 
-const SYSTEM_LABEL: Record<string, string> = { unsubscribe_url: "Abmeldelink" };
+const SYSTEM_LABEL: Record<string, string> = { unsubscribe_url: "Abmeldelink", survey_url: "Umfrage-Link" };
 
 export interface ParsedToken {
   key: string;

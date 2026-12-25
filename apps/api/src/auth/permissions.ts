@@ -23,7 +23,7 @@ const RULES: Rule[] = [
   ["WRITE", /^\/campaigns\/attribution$/, "settings"],
   ["WRITE", /^\/campaigns(\/|$)/, "content.edit"],
   ["WRITE", /^\/newsletter-topics\/contacts\//, "contacts.edit"],
-  ["WRITE", /^\/(segments|saved-blocks|brand|assets|interests|testimonials|tags|newsletter-topics)(\/|$)/, "content.edit"],
+  ["WRITE", /^\/(segments|saved-blocks|brand|assets|interests|testimonials|tags|newsletter-topics|survey)(\/|$)/, "content.edit"],
   [["POST"], /^\/test-mail$/, "content.edit"],
 
   // Automationen

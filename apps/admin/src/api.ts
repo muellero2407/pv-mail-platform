@@ -231,6 +231,7 @@ export interface ContactDetail {
 export interface Overview {
   contacts: { subscribed: number; pending: number; total: number };
   scoring?: { enabled: boolean; hot: number; warm: number };
+  survey?: { nps: number | null; total: number; detractors: number } | null;
   last7Days: { newSubscribers: number; unsubscribed: number; leads: number };
   newLeads: number | null;
   campaigns: {

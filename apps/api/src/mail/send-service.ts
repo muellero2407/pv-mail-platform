@@ -1,10 +1,11 @@
-import { EXISTING_CUSTOMER_BASIS, isValidEmail, normalizeEmail, OBJECTION_NOTICE, type MessageKind } from "@pv/shared";
+import { EXISTING_CUSTOMER_BASIS, isValidEmail, normalizeEmail, OBJECTION_NOTICE, SURVEY_PLACEHOLDER, type MessageKind } from "@pv/shared";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
 import { nowIso } from "../lib/time.js";
 import { findSuppression } from "../suppressions/repo.js";
 import { createUnsubscribeToken, listUnsubscribeHeaders, unsubscribeUrl } from "../unsubscribe/token.js";
+import { createSurveyToken } from "../survey/token.js";
 import { MailProviderError, type MailProvider } from "./mail-provider.js";
 
 export interface SendEmailInput {
@@ -144,6 +145,13 @@ export class SendService {
     }
     const unsubUrl = unsubscribeUrl(this.env.PUBLIC_BASE_URL, await createUnsubscribeToken(secret, messageId));
     const body = notice ? withObjectionNotice(input.html, input.text) : { html: input.html, text: input.text };
+    body.html = stripGoogleFonts(body.html);
+    // Persönlicher Umfrage-Link (Baustein „Zufriedenheit“), nur wenn die Mail ihn enthält.
+    if (body.html.includes(SURVEY_PLACEHOLDER) || body.text.includes(SURVEY_PLACEHOLDER)) {
+      const surveyUrl = `${this.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/f/umfrage/${await createSurveyToken(secret, messageId)}`;
+      body.html = body.html.replaceAll(SURVEY_PLACEHOLDER, surveyUrl);
+      body.text = body.text.replaceAll(SURVEY_PLACEHOLDER, surveyUrl);
+    }
 
     try {
       const result = await this.provider.send({
@@ -184,4 +192,16 @@ export class SendService {
       .bind(status, error, nowIso(), id)
       .run();
   }
+}
+
+/**
+ * MJML bettet für Lato/Open Sans/Roboto … standardmäßig Google-Fonts-Links ein. Beim Öffnen würde das Mailprogramm
+ * dann Google kontaktieren – wir liefern Schriften selbst aus. Entfernt <link …fonts.googleapis.com…> und @import davon
+ * (auch in schon gespeicherten Mails).
+ */
+export function stripGoogleFonts(html: string): string {
+  if (!html.includes("fonts.googleapis.com")) return html;
+  return html
+    .replace(/<link\b[^>]*fonts\.googleapis\.com[^>]*>/gi, "")
+    .replace(/@import\s+url\(\s*['"]?https?:\/\/fonts\.googleapis\.com[^)]*\)\s*;?/gi, "");
 }

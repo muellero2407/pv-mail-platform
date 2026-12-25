@@ -6,6 +6,7 @@ import { energyConceptRoutes } from "./routes/energy-concept.js";
 import { formRoutes } from "./routes/forms.js";
 import { trackRoutes } from "./routes/track.js";
 import { webVisitPublicRoutes } from "./routes/web-visits.js";
+import { surveyRoutes } from "./routes/survey.js";
 import { unsubscribeRoutes } from "./routes/unsubscribe.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import type { AppDeps, AppEnv } from "./types.js";
@@ -41,6 +42,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/f", leadFormRoutes(deps));
   app.route("/f", energyConceptRoutes(deps));
   app.route("/f", webVisitPublicRoutes());
+  app.route("/f/umfrage", surveyRoutes());
 
   // Admin-API: nur mit Cloudflare-Access-Login
   app.use("/api/admin/*", requireAccess);

@@ -15,6 +15,9 @@ import {
   LEAD_SOURCE_LABEL,
   LEAD_SOURCES,
   LEGACY_TRIGGERS,
+  isNpsCategory,
+  NPS_CATEGORIES,
+  NPS_CATEGORY_LABEL,
   TRIGGER_GROUPS,
   TRIGGER_INFO,
   WEB_VISIT_TRIGGER_LIMITS,
@@ -414,6 +417,16 @@ export function TriggerConfigEditor({ trigger, cfg, setCfg, editable, ctx }: { t
       return <WebVisitEditor cfg={cfg} setCfg={setCfg} disabled={disabled} />;
     case "contact.field_set":
       return <FieldSetEditor cfg={cfg} setCfg={setCfg} disabled={disabled} customFields={customFields} />;
+    case "survey.answered":
+      return (
+        <IdChecklist
+          label="Nur bei diesen Antworten (leer = jede Antwort):"
+          items={NPS_CATEGORIES.map((id) => ({ id, name: NPS_CATEGORY_LABEL[id] }))}
+          value={cfg.npsCategories ?? []}
+          disabled={disabled}
+          onChange={(v) => setCfg({ ...cfg, npsCategories: v.filter(isNpsCategory) })}
+        />
+      );
     default:
       return null;
   }
@@ -522,6 +535,8 @@ export function triggerHint(t: AutomationTrigger): string {
       return "Nur echte Klicks (keine Virenscanner), Start ca. 15 Sekunden nach dem Klick. Je Kontakt und E-Mail einmal.";
     case "web.visit":
       return "Nur bekannte Kontakte mit Cookie-Einwilligung (Einstellungen → Website-Besuche). Gezählt werden Seitenaufrufe, deren Adresse den Text enthält.";
+    case "survey.answered":
+      return "Startet, sobald jemand die Zufriedenheitsfrage (Baustein „Zufriedenheit“) beantwortet – je Kontakt einmal. Wichtig: Eine Bitte um eine Google-Bewertung nicht nur an Begeisterte schicken; Google untersagt, gezielt nur zufriedene Kunden zu fragen. Die Antwortseite bittet ohnehin alle um eine Bewertung.";
     case "contact.field_set":
       return "Startet, wenn das Feld von Hand, per Import oder durch eine andere Automation gesetzt wird. Änderungen durch diese Automation selbst lösen sie nicht erneut aus.";
   }
@@ -537,5 +552,6 @@ export function reentryLabel(t: AutomationTrigger): string | null {
   if (t === "segment.entered") return "Erneut starten, wenn der Kontakt herausfällt und später wieder hineinkommt";
   if (t === "web.visit") return "Erneut starten (höchstens einmal je Zeitraum)";
   if (t === "contact.field_set") return "Bei jeder passenden Änderung wieder starten";
+  if (t === "survey.answered") return "Bei jeder weiteren Umfrage-Antwort wieder starten";
   return "Kontakte dürfen mehrfach durchlaufen";
 }

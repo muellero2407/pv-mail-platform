@@ -65,7 +65,7 @@ const MIME_MOVE = "application/x-pv-move-block";
 const MIME_SAVED = "application/x-pv-saved-block";
 /** Automatisch speichern höchstens alle 15 Sekunden (Wunsch des Nutzers). */
 const AUTOSAVE_MS = 15_000;
-const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "cards", "infobox", "quote", "event", "social", "divider", "spacer"];
+const PALETTE_ORDER: BlockType[] = ["text", "heading", "image", "button", "video", "columns", "cards", "infobox", "quote", "event", "nps", "social", "divider", "spacer"];
 
 /** Bild in einen Baustein eintragen (bei „Spalten“ in Karte `card`). */
 function withImage(b: Block, url: string, card?: number, alt = ""): Block {
@@ -162,8 +162,8 @@ export function NewsletterEditor({ id }: { id: string }) {
     const t = setTimeout(() => {
       void import("mjml-browser").then(({ default: mjml2html }) => {
         if (cancelled) return;
-        const r = mjml2html(mjml, { validationLevel: "soft" });
-        const htmlB = mjmlB ? mjml2html(mjmlB, { validationLevel: "soft" }).html : null;
+        const r = mjml2html(mjml, { validationLevel: "soft", fonts: {} });
+        const htmlB = mjmlB ? mjml2html(mjmlB, { validationLevel: "soft", fonts: {} }).html : null;
         setCompiled({ html: r.html, errors: r.errors.map((e) => e.formattedMessage), mjml, htmlB, mjmlB });
       });
     }, 300);
@@ -1053,6 +1053,23 @@ function BlockView({
         </div>
       );
     }
+    case "nps":
+      return (
+        <div style={{ padding: "8px 24px 12px" }}>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>{b.question || "Frage fehlt"}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(11, 1fr)", gap: 4 }}>
+            {Array.from({ length: 11 }, (_, n) => (
+              <div key={n} style={{ border: `1px solid ${brand.primaryColor}`, borderRadius: 4, textAlign: "center", fontWeight: 700, lineHeight: "34px", fontSize: 15 }}>
+                {n}
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, opacity: 0.75, marginTop: 2 }}>
+            <span>0 = {b.low}</span>
+            <span>10 = {b.high}</span>
+          </div>
+        </div>
+      );
     case "event": {
       const dp = eventDateParts(b.date);
       return (
@@ -1535,6 +1552,28 @@ function BlockSettings({
               <InterestField value={b.interest} href={b.href} onChange={(interest) => onChange({ interest })} disabled={disabled} interestChoices={interests} />
             </>
           )}
+        </>
+      );
+    case "nps":
+      return (
+        <>
+          <Field label="Frage">
+            <textarea rows={3} value={b.question} onChange={(e) => onChange({ question: e.target.value })} disabled={disabled} maxLength={300} />
+          </Field>
+          <Field label="Beschriftung bei 0">
+            <input value={b.low} onChange={(e) => onChange({ low: e.target.value })} disabled={disabled} maxLength={40} />
+          </Field>
+          <Field label="Beschriftung bei 10">
+            <input value={b.high} onChange={(e) => onChange({ high: e.target.value })} disabled={disabled} maxLength={40} />
+          </Field>
+          <p className="hint">
+            Jede Zahl führt auf eine persönliche Antwortseite: Die Zahl ist dort vorausgewählt, dazu ein freiwilliges Kommentarfeld. Gespeichert wird erst beim Absenden (Virenscanner
+            lösen nichts aus). Testmails speichern nichts. Auswertung und Google-Bewertungslink: <a href="#/einstellungen/zufriedenheit">Einstellungen → Zufriedenheit</a>.
+          </p>
+          <p className="hint">
+            Umfrage-Mails gelten als Werbung: Sie gehen nur an Abonnenten bzw. – wenn erlaubt – an gekennzeichnete Bestandskunden. Für eine Umfrage nach der Inbetriebnahme: Automation
+            mit Auslöser „Photovate: Projektstatus geändert“ und dieser Mail.
+          </p>
         </>
       );
     case "divider":

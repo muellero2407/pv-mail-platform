@@ -87,7 +87,7 @@ export function BrandPage() {
     let cancelled = false;
     const t = setTimeout(() => {
       void import("mjml-browser").then(({ default: mjml2html }) => {
-        if (!cancelled) setPreview(mjml2html(mjml, { validationLevel: "soft" }).html);
+        if (!cancelled) setPreview(mjml2html(mjml, { validationLevel: "soft", fonts: {} }).html);
       });
     }, 250);
     return () => {

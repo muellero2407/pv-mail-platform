@@ -739,3 +739,13 @@ label.scoring-check { white-space: normal; }
   .map-page { grid-template-columns: 1fr; height: auto; }
   .map-main { height: 70vh; }
 }
+
+/* Zufriedenheit (NPS) */
+.nps-bars { display: grid; grid-template-columns: repeat(11, 1fr); gap: 6px; align-items: end; height: 120px; margin: 12px 0 4px; max-width: 560px; }
+.nps-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: .75rem; color: #5b6475; }
+.nps-bar .bar { width: 70%; min-height: 2px; border-radius: 4px 4px 0 0; }
+.nps-bar .count { color: #1d2433; font-variant-numeric: tabular-nums; }
+.nps-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.nps-score { display: inline-block; min-width: 26px; text-align: center; color: #fff; font-weight: 700; border-radius: 4px; padding: 1px 4px; font-variant-numeric: tabular-nums; }
+.nps-split { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; }
+.nps-split span { display: block; min-width: 3px; }

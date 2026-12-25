@@ -14,6 +14,7 @@ import { leadRoutes } from "./leads.js";
 import { automationRoutes } from "./automations.js";
 import { interestRoutes } from "./interests.js";
 import { newsletterTopicRoutes } from "./newsletter-topics.js";
+import { surveyAdminRoutes } from "./survey-admin.js";
 import { tagRoutes } from "./tags.js";
 import { backupRoutes } from "./backup.js";
 import { adsRoutes } from "./ads.js";
@@ -62,6 +63,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/overview", overviewRoutes());
   app.route("/interests", interestRoutes());
   app.route("/newsletter-topics", newsletterTopicRoutes());
+  app.route("/survey", surveyAdminRoutes());
   app.route("/tags", tagRoutes());
   app.route("/scoring", scoringRoutes());
   app.route("/geo", geoRoutes());

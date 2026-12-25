@@ -58,6 +58,7 @@ describe("Berechtigungs-Regeln", () => {
     expect(requiredPermission("PUT", "/newsletter-topics")).toBe("content.edit");
     expect(requiredPermission("PUT", "/newsletter-topics/contacts/x")).toBe("contacts.edit");
     expect(requiredPermission("POST", "/map/basemap/start")).toBe("settings");
+    expect(requiredPermission("PUT", "/survey/settings")).toBe("content.edit");
     expect(requiredPermission("POST", "/irgendwas/neues")).toBe("settings");
   });
 });
