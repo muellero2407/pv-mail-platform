@@ -26,7 +26,7 @@ import {
 } from "@pv/shared";
 import { segmentRuleSql, type SegmentContext } from "../segments/query.js";
 import { loadCustomFields, prepareFieldWrites, setContactFields, stepFieldValue } from "../custom-fields/store.js";
-import { formatFieldValue } from "@pv/shared";
+import { formatFieldValue, NPS_CATEGORY_LABEL, npsCategory } from "@pv/shared";
 import { linkIds, loadCampaign, registerLinks, trackingEnabled } from "../campaigns/sending.js";
 import type { Env } from "../env.js";
 import { insertEventStmt } from "../lib/events.js";
@@ -124,7 +124,7 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
            AND ((type = 'lead.received' AND coalesce(json_extract(data, '$.isTest'), 0) = 0)
              OR (type = 'contact.subscribed' AND json_extract(data, '$.source') = 'form')
              OR type IN ('crm.deal.status_changed', 'crm.deal.created', 'contact.score_hot', 'contact.birthday', 'plant.anniversary',
-                         'date.reached', 'segment.entered', 'contact.fields_set')
+                         'date.reached', 'segment.entered', 'contact.fields_set', 'survey.answered')
              -- Klicks erst nach kurzer Wartezeit: eine Scanner-Serie (2 s) nimmt sie ggf. wieder zurück.
              OR (type = 'contact.interest' AND occurred_at <= ?)
              OR (type = 'email.click' AND coalesce(json_extract(data, '$.auto'), 0) = 0 AND occurred_at <= ?))
@@ -155,6 +155,8 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
         fields?: string[];
         by?: string;
         auto?: boolean;
+        category?: string;
+        responseId?: string;
       };
       const triggerType = TRIGGER_OF_EVENT[e.type] ?? e.type;
       const candidates = automations.results.filter(
@@ -228,6 +230,18 @@ export async function intakeEvents(env: Env, now = new Date()): Promise<number> 
           const value = cur?.value ?? null;
           if (trigger.fieldValues?.length && !trigger.fieldValues.some((v) => v.toLowerCase() === (value ?? "").toLowerCase())) continue;
           context = { trigger: "contact.field_set", fieldId, value };
+        } else if (e.type === "survey.answered") {
+          const cat = typeof data.category === "string" ? data.category : "";
+          if (trigger.npsCategories?.length && !(trigger.npsCategories as string[]).includes(cat)) continue;
+          context = {
+            trigger: e.type,
+            npsScore: typeof data.score === "number" ? data.score : null,
+            npsCategory: cat,
+            responseId: data.responseId ?? null,
+            campaignId: e.campaign_id,
+            ...(typeof data.dealId === "string" ? { dealId: data.dealId } : {}),
+          };
+          // Standard: einmal je Kontakt; mit „mehrfach“ je Antwort (ein Ereignis je Antwort).
         } else if (e.type === "contact.score_hot") {
           // Standard: einmal je Kontakt; mit Mehrfach-Durchlauf jedes Mal, wenn er erneut heiß wird.
           context = { trigger: e.type, score: typeof data.score === "number" ? data.score : null };
@@ -686,6 +700,17 @@ export async function contextDetails(env: Env, c: ContactRow, context: Record<st
   if (context.trigger === "plant.anniversary") {
     const since = typeof context.commissioned === "string" ? ` (Inbetriebnahme ${context.commissioned.split("-").reverse().join(".")})` : "";
     rows.push(["Anlass", typeof context.years === "number" ? `PV-Anlage seit ${context.years} ${context.years === 1 ? "Jahr" : "Jahren"} in Betrieb${since}` : "Jahrestag der PV-Anlage"]);
+  }
+  if (context.trigger === "survey.answered" && typeof context.npsScore === "number") {
+    const r = typeof context.responseId === "string"
+      ? await env.DB.prepare(`SELECT comment FROM survey_responses WHERE id = ?`).bind(context.responseId).first<{ comment: string | null }>()
+      : null;
+    rows.push(["Zufriedenheit", `${context.npsScore} von 10 (${NPS_CATEGORY_LABEL[npsCategory(context.npsScore)]})`]);
+    if (r?.comment) rows.push(["Kommentar", r.comment]);
+    if (typeof context.campaignId === "string") {
+      const camp = await env.DB.prepare(`SELECT name, subject FROM campaigns WHERE id = ?`).bind(context.campaignId).first<{ name: string | null; subject: string | null }>();
+      if (camp) rows.push(["Aus der Mail", camp.subject || camp.name]);
+    }
   }
   if (typeof context.score === "number" || context.trigger === "contact.score_hot") {
     const cur = await env.DB.prepare(`SELECT score FROM contacts WHERE id = ?`).bind(c.id).first<{ score: number }>();

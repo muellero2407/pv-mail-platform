@@ -3,7 +3,7 @@
  * Farben, Schriften, Logo und Fußzeile kommen aus der Markenvorlage (CI) und werden beim Erzeugen angewendet.
  * Die Fußzeile mit Abmeldelink ({{unsubscribe_url}}) ist Pflicht und kann nicht entfernt werden.
  */
-import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SegmentDefinition, type SocialNetwork, AUDIENCE_ID, audienceStart, audienceEnd, MAX_AUDIENCE_BLOCKS } from "@pv/shared";
+import { EXAMPLE_PERSON, personalize, unknownPlaceholders, FONT_CHOICES, SOCIAL_LABEL, SOCIAL_NETWORKS, WEB_FONTS, type Brand, type PersonalData, type SegmentDefinition, type SocialNetwork, AUDIENCE_ID, audienceStart, audienceEnd, MAX_AUDIENCE_BLOCKS, DEFAULT_NPS_QUESTION, SURVEY_PLACEHOLDER } from "@pv/shared";
 import { customPlaceholderKeys, examplePerson } from "./customPlaceholders";
 
 export type Align = "left" | "center" | "right";
@@ -35,6 +35,8 @@ export type Block = BlockAudienceProp & (
   | { id: string; type: "infobox"; html: string; color: string | null }
   | { id: string; type: "social"; align: Align }
   | { id: string; type: "event"; title: string; date: string; time: string; place: string; label: string; href: string; interest?: string }
+  /** Zufriedenheitsfrage 0–10: jede Zahl verlinkt auf die persönliche Antwortseite ({{survey_url}}?s=N). */
+  | { id: string; type: "nps"; question: string; low: string; high: string }
   | { id: string; type: "divider" }
   | { id: string; type: "spacer"; height: number }
 );
@@ -78,6 +80,7 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
   infobox: "Info-Kasten",
   social: "Social Media",
   event: "Termin",
+  nps: "Zufriedenheit",
   divider: "Trennlinie",
   spacer: "Abstand",
 };
@@ -94,6 +97,7 @@ export const BLOCK_ICON: Record<BlockType, string> = {
   infobox: "ℹ",
   social: "＃",
   event: "📅",
+  nps: "⭐",
   divider: "—",
   spacer: "↕",
 };
@@ -127,6 +131,8 @@ export function newBlock(type: BlockType): Block {
       const d = new Date(Date.now() + 14 * 86400000);
       return { id, type, title: "Infoabend Photovoltaik", date: d.toISOString().slice(0, 10), time: "18:00 Uhr", place: "Bad Königshofen", label: "Jetzt anmelden", href: "" };
     }
+    case "nps":
+      return { id, type, question: DEFAULT_NPS_QUESTION, low: "gar nicht wahrscheinlich", high: "sehr wahrscheinlich" };
     case "divider":
       return { id, type };
     case "spacer":
@@ -501,6 +507,22 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
           `</mj-column></mj-section>`
         );
       }
+      case "nps": {
+        if (!blk.question.trim()) return "";
+        // Tabelle mit 11 verlinkten Feldern (funktioniert auch in Outlook); jede Zahl = eigener Link.
+        const cells = Array.from(
+          { length: 11 },
+          (_, n) =>
+            `<td style="padding:2px" align="center"><a href="${SURVEY_PLACEHOLDER}?s=${n}" style="display:block;border:1px solid ${primary};border-radius:4px;color:${textColor};font-weight:700;font-size:15px;line-height:34px;text-decoration:none;background:${contentBg}">${n}</a></td>`,
+        ).join("");
+        const ends = blk.low.trim() || blk.high.trim()
+          ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:12px;color:${textColor};opacity:.75"><tr><td align="left">0 = ${esc(blk.low.trim())}</td><td align="right">10 = ${esc(blk.high.trim())}</td></tr></table>`
+          : "";
+        return section(
+          `<mj-text padding="8px ${PAD}px 4px" font-weight="700">${esc(blk.question.trim())}</mj-text>` +
+            `<mj-text padding="0 ${PAD - 2}px 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${cells}</tr></table>${ends}</mj-text>`,
+        );
+      }
       case "divider":
         return section(`<mj-divider border-color="${primary}" border-width="2px" padding="14px ${PAD}px" />`);
       case "spacer":
@@ -601,6 +623,9 @@ export function toText(design: Design, ctx: BrandContext): string {
         out.push([`TERMIN: ${b.title.trim()}`, b.time.trim() ? `${dp.long}, ${b.time.trim()}` : dp.long, b.place.trim(), safeUrl(b.href) && b.label.trim() ? `${b.label}: ${b.href.trim()}` : ""].filter(Boolean).join("\n"));
         break;
       }
+      case "nps":
+        if (b.question.trim()) out.push(`${b.question.trim()}\nIhre Antwort (0 = ${b.low.trim()}, 10 = ${b.high.trim()}): ${SURVEY_PLACEHOLDER}`);
+        break;
       case "divider":
         out.push("----------");
         break;
@@ -633,8 +658,10 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
       else if (b.date < new Date().toISOString().slice(0, 10)) w.push(`Termin „${b.title}“: Das Datum liegt in der Vergangenheit.`);
       if (b.href.trim() && !safeUrl(b.href)) w.push(`Termin „${b.title}“: Link ist ungültig.`);
     }
+    if (b.type === "nps" && !b.question.trim()) w.push("Zufriedenheit: Frage fehlt (wird sonst weggelassen).");
     if (b.type === "social" && !socialLinks(ctx).length) w.push("Social Media: In der Markenvorlage sind keine Social-Media-Links eingetragen (Baustein wird weggelassen).");
   }
+  if (design.blocks.filter((b) => b.type === "nps").length > 1) w.push("Zufriedenheit: Bitte nur einen Baustein je Mail – es zählt eine Antwort je Empfänger.");
   const conditional = design.blocks.filter(hasAudience).length;
   if (conditional > MAX_AUDIENCE_BLOCKS) w.push(`Höchstens ${MAX_AUDIENCE_BLOCKS} Bausteine mit „nur für bestimmte Empfänger“ – weitere werden allen gezeigt.`);
   if (design.blocks.some((b) => b.audience && b.audience.rules.length === 0))
@@ -647,5 +674,5 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
 
 /** Vorschau: Platzhalter mit Beispieldaten (oder den Daten eines echten Kontakts) füllen. */
 export function previewPersonalize(html: string, data: PersonalData = examplePerson()): string {
-  return personalize(html, data, "html").replace(/\{\{unsubscribe_url\}\}/g, "#");
+  return personalize(html, data, "html").replace(/\{\{unsubscribe_url\}\}/g, "#").replace(/\{\{survey_url\}\}/g, "#");
 }

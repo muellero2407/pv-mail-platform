@@ -7,6 +7,6 @@ declare module "mjml-browser" {
   }
   export default function mjml2html(
     mjml: string,
-    options?: { validationLevel?: "strict" | "soft" | "skip"; minify?: boolean; keepComments?: boolean },
+    options?: { validationLevel?: "strict" | "soft" | "skip"; minify?: boolean; keepComments?: boolean; fonts?: Record<string, string> },
   ): { html: string; errors: MjmlError[] };
 }

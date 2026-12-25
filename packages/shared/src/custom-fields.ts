@@ -60,7 +60,7 @@ export const isCustomFieldRef = (f: string): f is CustomFieldRef => f.startsWith
 export const customFieldId = (f: string) => f.slice(CF_PREFIX.length);
 
 const KEY_RE = /^[a-z][a-z0-9_]{1,29}$/;
-const RESERVED_KEYS = new Set(["unsubscribe_url", "email", "id"]);
+const RESERVED_KEYS = new Set(["unsubscribe_url", "survey_url", "email", "id"]);
 
 /** Vorschlag für den Platzhalter-Namen aus der Bezeichnung („Letzte Wartung“ → letzte_wartung). */
 export function suggestFieldKey(label: string): string {

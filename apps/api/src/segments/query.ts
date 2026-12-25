@@ -204,6 +204,8 @@ export function segmentRuleSql(r: SegmentRule, ctx: SegmentContext = {}, path: s
       return { sql: `coalesce(c.lifecycle_stage, 'contact') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "first_channel":
       return { sql: `coalesce(c.first_channel, 'other') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
+    case "nps_category":
+      return { sql: `coalesce(c.nps_category, 'none') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "energy_type":
       return { sql: `coalesce(c.energy_type, 'none') ${neg ? "NOT IN" : "IN"} (${placeholders(v.length)})`, params: v };
     case "email_type":

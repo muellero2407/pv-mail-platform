@@ -6,6 +6,7 @@
 import { isCustomFieldRef, type CustomFieldRef } from "./custom-fields.js";
 import { normalizeRule, SEGMENT_FIELDS, type SegmentFieldMeta, type SegmentField, type SegmentOp } from "./segments.js";
 import { normalizeDateTrigger, type DateTriggerConfig } from "./date-trigger.js";
+import { isNpsCategory, type NpsCategory } from "./survey.js";
 
 export const AUTOMATION_TRIGGERS = [
   "lead.received",
@@ -21,6 +22,7 @@ export const AUTOMATION_TRIGGERS = [
   "email.clicked",
   "web.visit",
   "contact.field_set",
+  "survey.answered",
 ] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
@@ -38,13 +40,14 @@ export const AUTOMATION_TRIGGER_LABEL: Record<AutomationTrigger, string> = {
   "email.clicked": "Klick in E-Mail",
   "web.visit": "Website-Besuch",
   "contact.field_set": "Eigenes Feld geändert",
+  "survey.answered": "Zufriedenheitsumfrage beantwortet",
 };
 
 /** Auslöser-Auswahl: Themen mit Kurzbeschreibung. Geburtstag/Jahrestag sind in „Stichtag“ aufgegangen (bestehende laufen weiter). */
 export const TRIGGER_GROUPS: { label: string; triggers: AutomationTrigger[] }[] = [
   { label: "Anfragen & Anmeldungen", triggers: ["lead.received", "contact.subscribed"] },
   { label: "Datum & Zielgruppen", triggers: ["date.reached", "segment.entered"] },
-  { label: "Verhalten", triggers: ["email.clicked", "contact.interest", "web.visit", "contact.score_hot"] },
+  { label: "Verhalten", triggers: ["email.clicked", "contact.interest", "web.visit", "contact.score_hot", "survey.answered"] },
   { label: "Photovate", triggers: ["crm.deal.created", "crm.deal.status_changed"] },
   { label: "Kontaktdaten", triggers: ["contact.field_set"] },
 ];
@@ -58,6 +61,11 @@ export const TRIGGER_INFO: Record<AutomationTrigger, { icon: string; text: strin
   "email.clicked": { icon: "🖱️", text: "Echter Klick in einem bestimmten Newsletter oder einer Automations-Mail.", example: "Klick im Speicher-Newsletter → Aufgabe in Photovate" },
   "contact.interest": { icon: "💡", text: "Klick auf einen Button/ein Bild mit Interesse (z. B. Wärmepumpe).", example: "Interesse Wärmepumpe → passende Folge-Mail" },
   "web.visit": { icon: "🌐", text: "Bekannter Kontakt besucht bestimmte Seiten Ihrer Website (nur mit Cookie-Einwilligung).", example: "3× Seite „Wärmepumpe“ in 14 Tagen → Vertrieb informieren" },
+  "survey.answered": {
+    icon: "⭐",
+    text: "Jemand beantwortet die Zufriedenheitsfrage (0–10) aus einer Mail – wahlweise nur Begeisterte, Zufriedene oder Kritische.",
+    example: "Kritisch (0–6) → Aufgabe „Kunden anrufen“ in Photovate",
+  },
   "contact.score_hot": { icon: "🔥", text: "Der Lead-Score erreicht die Schwelle „heiß“.", example: "Vertrieb benachrichtigen" },
   "crm.deal.created": { icon: "🆕", text: "In Photovate wird ein neues Projekt angelegt.", example: "Projektstart-Mail an den Kunden" },
   "crm.deal.status_changed": { icon: "🔁", text: "Ein Photovate-Projekt wechselt auf einen bestimmten Status.", example: "Status „Montage abgeschlossen“ → Bewertung erbitten" },
@@ -110,6 +118,8 @@ export interface TriggerConfig {
   fieldId?: string;
   /** Eigenes Feld geändert: nur bei diesen neuen Werten (leer = jede Änderung, auch Leeren). */
   fieldValues?: string[];
+  /** Umfrage beantwortet: nur diese Gruppen (leer = jede Antwort). */
+  npsCategories?: NpsCategory[];
   /** Darf ein Kontakt die Automation mehrfach durchlaufen? Standard: nein. */
   allowReentry?: boolean;
 }
@@ -250,6 +260,9 @@ export function normalizeTriggerConfig(type: AutomationTrigger, raw: unknown): T
     out.fieldValues = Array.isArray(r.fieldValues)
       ? [...new Set(r.fieldValues.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 200)).filter(Boolean))].slice(0, 40)
       : [];
+  }
+  if (type === "survey.answered") {
+    out.npsCategories = Array.isArray(r.npsCategories) ? [...new Set(r.npsCategories.filter(isNpsCategory))] : [];
   }
   if (isDealTrigger(type)) {
     const ids = (v: unknown) =>

@@ -319,6 +319,8 @@ export function automationRoutes(deps: AppDeps = {}) {
         ? { trigger: a.trigger_type, host: "", path: parse(a).triggerConfig.pages?.[0] ?? "/", visits: null, test: true }
         : a.trigger_type === "contact.field_set"
         ? { trigger: a.trigger_type, fieldId: parse(a).triggerConfig.fieldId ?? null, value: null, test: true }
+        : a.trigger_type === "survey.answered"
+        ? await surveyTestContext(db, contact.id, parse(a).triggerConfig.npsCategories?.[0] ?? null)
         : deal
         ? { trigger: a.trigger_type, dealId: deal.id, fromStatus: deal.previous_status_id, toStatus: deal.status_id, test: true }
         : { trigger: a.trigger_type, leadId: lead?.id ?? null, source: lead?.source ?? null, test: true },
@@ -417,4 +419,15 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
     }
   }
   return problems;
+}
+
+/** Testlauf „Umfrage beantwortet“: letzte echte Antwort des Kontakts, sonst eine Beispielantwort der gewählten Gruppe. */
+async function surveyTestContext(db: D1Database, contactId: string, category: string | null) {
+  const r = await db
+    .prepare(`SELECT id, score, category, campaign_id, deal_id FROM survey_responses WHERE contact_id = ? ORDER BY created_at DESC LIMIT 1`)
+    .bind(contactId)
+    .first<{ id: string; score: number; category: string; campaign_id: string | null; deal_id: string | null }>();
+  if (r) return { trigger: "survey.answered", npsScore: r.score, npsCategory: r.category, responseId: r.id, campaignId: r.campaign_id, ...(r.deal_id ? { dealId: r.deal_id } : {}), test: true };
+  const score = category === "detractor" ? 4 : category === "passive" ? 7 : 10;
+  return { trigger: "survey.answered", npsScore: score, npsCategory: category ?? "promoter", responseId: null, campaignId: null, test: true };
 }

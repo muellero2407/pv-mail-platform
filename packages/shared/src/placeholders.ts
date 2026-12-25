@@ -179,7 +179,7 @@ export const PLACEHOLDER_KEYS = PLACEHOLDERS.map((p) => p.key);
 export const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\|([^{}]{0,200}))?\}\}/g;
 
 /** Interne Platzhalter, die der Versand selbst setzt (nicht in der Liste, keine Warnung). */
-const SYSTEM_KEYS = new Set(["unsubscribe_url"]);
+const SYSTEM_KEYS = new Set(["unsubscribe_url", "survey_url"]);
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);

@@ -52,6 +52,15 @@ export function OverviewPage() {
                 <div className="kpi-sub muted">Lead-Score · {num.format(data.scoring.warm)} warm</div>
               </a>
             )}
+            {data.survey && (
+              <a className="kpi" href="#/einstellungen/zufriedenheit">
+                <div className="kpi-value">{data.survey.nps === null ? "–" : `${data.survey.nps > 0 ? "+" : ""}${data.survey.nps}`}</div>
+                <div className="kpi-label">Weiterempfehlung (NPS)</div>
+                <div className="kpi-sub muted">
+                  {num.format(data.survey.total)} Antworten in 90 Tagen{data.survey.detractors ? ` · ${num.format(data.survey.detractors)} kritisch` : ""}
+                </div>
+              </a>
+            )}
             <a className="kpi" href="#/newsletter">
               <div className="kpi-value">{num.format(data.campaigns.drafts)}</div>
               <div className="kpi-label">Newsletter-Entwürfe</div>

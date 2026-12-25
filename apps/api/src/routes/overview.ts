@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { npsValue } from "@pv/shared";
 import { loadScoringSettings } from "../scoring/engine.js";
 import type { AppEnv } from "../types.js";
 
@@ -74,6 +75,7 @@ export function overviewRoutes() {
     return c.json({
       contacts: { subscribed: ct.subscribed ?? 0, pending: ct.pending ?? 0, total: ct.total ?? 0 },
       scoring: { enabled: (await loadScoringSettings(db)).enabled, hot: ct.hot ?? 0, warm: ct.warm ?? 0 },
+      survey: await surveyTile(db),
       last7Days: { newSubscribers: cs.confirmed ?? 0, unsubscribed: cs.revoked ?? 0, leads: ld.last7 ?? 0 },
       newLeads: leadsSince ? (ld.since ?? 0) : null,
       campaigns: {
@@ -88,4 +90,19 @@ export function overviewRoutes() {
   });
 
   return app;
+}
+
+/** Kachel Zufriedenheit: NPS der letzten 90 Tage (nur wenn es Antworten gibt). */
+async function surveyTile(db: D1Database): Promise<{ nps: number | null; total: number; detractors: number } | null> {
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const r = await db
+    .prepare(
+      `SELECT SUM(category = 'promoter') AS promoter, SUM(category = 'passive') AS passive, SUM(category = 'detractor') AS detractor
+       FROM survey_responses WHERE created_at >= ?`,
+    )
+    .bind(since)
+    .first<{ promoter: number | null; passive: number | null; detractor: number | null }>();
+  const c = { promoter: r?.promoter ?? 0, passive: r?.passive ?? 0, detractor: r?.detractor ?? 0 };
+  const total = c.promoter + c.passive + c.detractor;
+  return total ? { nps: npsValue(c), total, detractors: c.detractor } : null;
 }
