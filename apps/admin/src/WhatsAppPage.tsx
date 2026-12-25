@@ -417,7 +417,7 @@ export function WhatsAppSettings() {
             „Mit Kunden über WhatsApp in Kontakt treten“. Dabei das vorhandene WhatsApp-Konto mit der Superchat-Nummer auswählen (keine neue Nummer anlegen).
           </li>
           <li>
-            <strong>Zugriffsschlüssel</strong>: <em>Unternehmenseinstellungen → Systemnutzer</em> → Systemnutzer „pv-mail“ → App „Marketing Cockpit“ und das WhatsApp-Konto
+            <strong>Zugriffsschlüssel</strong>: <em>Unternehmenseinstellungen → Systemnutzer</em> → Systemnutzer „pv-mail Marketingtool“ → App „Marketing Cockpit“ (bei Meta noch „pv-mail Leads“) und das WhatsApp-Konto
             mit vollem Zugriff zuweisen → <em>Token generieren</em> mit den Berechtigungen <code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code>,{" "}
             <code>business_management</code>.
           </li>
