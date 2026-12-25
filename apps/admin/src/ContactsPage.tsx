@@ -22,6 +22,7 @@ import { SurveyBox } from "./SurveySettings";
 import { CrmActionsBox } from "./CrmActionsBox";
 import { CustomFieldsBox } from "./CustomFieldsBox";
 import { EnergyTypeBox } from "./EnergyTypeBox";
+import { WhatsAppBox } from "./WhatsAppPage";
 import { ContactTimeline } from "./ContactTimeline";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
@@ -163,6 +164,7 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
               </dl>
             </div>
             <ContactTimeline contactId={c.id} />
+            <WhatsAppBox contactId={c.id} />
             {c.enriched_at && (
               <>
                 <h3 className="contact-section">Profil</h3>

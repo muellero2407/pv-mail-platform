@@ -551,7 +551,7 @@ export const crmWriteApi = {
 };
 
 /** Gemeinsamer Verlauf eines Kontakts (Zeitleiste im Kontaktfenster). */
-export type TimelineGroup = "lead" | "email" | "web" | "crm" | "consent" | "other";
+export type TimelineGroup = "lead" | "email" | "chat" | "web" | "crm" | "consent" | "other";
 export interface TimelineItem {
   at: string;
   group: TimelineGroup;
@@ -565,3 +565,55 @@ export interface TimelinePage {
   items: TimelineItem[];
   nextBefore: string | null;
 }
+
+/** WhatsApp-Postfach (Phase 7). */
+export interface WaThread {
+  id: string;
+  wa_phone: string | null;
+  profile_name: string | null;
+  contact_id: string | null;
+  contact_manual: number;
+  last_inbound_at: string | null;
+  last_message_at: string | null;
+  last_preview: string | null;
+  unread: number;
+  status: "open" | "done";
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  contact_status: string | null;
+  photovate_id: string | null;
+  windowOpen: boolean;
+  windowEndsAt: string | null;
+}
+export interface WaMessage {
+  id: string;
+  direction: "in" | "out";
+  type: string;
+  body: string | null;
+  status: string;
+  error_code: number | null;
+  error_title: string | null;
+  errorHint: string | null;
+  sent_by: string | null;
+  created_at: string;
+}
+export interface WaStatus {
+  configured: boolean;
+  missing: string[];
+  webhookUrl: string;
+  counts: { threads: number; open: number; unread: number };
+}
+export const whatsappApi = {
+  status: () => request<WaStatus>("/api/admin/whatsapp/status"),
+  test: () => request<{ ok: boolean; templates?: number; approved?: number; message?: string }>("/api/admin/whatsapp/status/test", { method: "POST" }),
+  threads: (filter: string, q: string) =>
+    request<{ threads: WaThread[]; configured: boolean }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
+  thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
+  reply: (id: string, text: string) =>
+    request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: "POST", body: JSON.stringify({ text }) }),
+  update: (id: string, body: { contactId?: string | null; status?: "open" | "done" }) =>
+    request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  contact: (id: string) => request<{ threads: WaThread[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
+};

@@ -36,4 +36,6 @@ export interface AppDeps {
   videoFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abruf der Kartenquelle (Protomaps) für die eigene Hintergrundkarte (Tests). */
   mapFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Abrufe bei der WhatsApp Cloud API (Tests). */
+  whatsappFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }

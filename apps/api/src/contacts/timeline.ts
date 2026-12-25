@@ -11,7 +11,7 @@
  */
 import { NPS_CATEGORY_LABEL, isNpsCategory } from "@pv/shared";
 
-export type TimelineGroup = "lead" | "email" | "web" | "crm" | "consent" | "other";
+export type TimelineGroup = "lead" | "email" | "chat" | "web" | "crm" | "consent" | "other";
 
 export interface TimelineItem {
   at: string;
@@ -134,7 +134,7 @@ export async function loadTimeline(db: D1Database, contactId: string, opts: { be
   const n = limit + 1;
   const placeholders = EVENT_TYPES.map(() => "?").join(",");
 
-  const [leads, messages, events, consents, deals, surveys, runs, writes] = await db.batch([
+  const [leads, messages, events, consents, deals, surveys, runs, writes, chats] = await db.batch([
     db
       .prepare(
         `SELECT id, source, form_name, campaign_name, click_id_type, is_test, status, crm_lead_id, received_at AS at
@@ -192,6 +192,12 @@ export async function loadTimeline(db: D1Database, contactId: string, opts: { be
         `SELECT kind, payload, created_by, created_at AS at FROM crm_writes
          WHERE contact_id = ? AND status = 'done' AND kind IN ('note', 'task', 'lead') AND created_at < ?
          ORDER BY created_at DESC LIMIT ?`,
+      )
+      .bind(contactId, before, n),
+    db
+      .prepare(
+        `SELECT m.direction, m.type, m.body, m.status, m.sent_by, m.created_at AS at FROM wa_messages m JOIN wa_threads t ON t.id = m.thread_id
+         WHERE t.contact_id = ? AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?`,
       )
       .bind(contactId, before, n),
   ]);
@@ -553,6 +559,17 @@ export async function loadTimeline(db: D1Database, contactId: string, opts: { be
         detail: by ?? undefined,
       });
     }
+  }
+
+  for (const m of chats!.results as { direction: string; body: string | null; status: string; sent_by: string | null; at: string }[]) {
+    const text = (m.body ?? "").replace(/\s+/g, " ").trim();
+    push({
+      at: iso(m.at),
+      group: "chat",
+      kind: m.direction === "in" ? "whatsapp.in" : "whatsapp.out",
+      title: m.direction === "in" ? "WhatsApp-Nachricht erhalten" : `WhatsApp-Nachricht gesendet${m.status === "failed" ? " (fehlgeschlagen)" : ""}`,
+      detail: [text ? `„${text.length > 160 ? `${text.slice(0, 160)} …` : text}“` : null, m.direction === "out" && m.sent_by ? `von ${m.sent_by}` : null].filter(Boolean).join(" · ") || undefined,
+    });
   }
 
   items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));

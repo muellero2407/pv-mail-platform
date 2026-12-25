@@ -83,6 +83,18 @@ export interface Env {
   META_VERIFY_TOKEN?: string;
   /** Meta Lead Ads: dauerhaftes Zugriffstoken (Systemnutzer bzw. Seite) mit leads_retrieval. Nur Public-Worker. */
   META_PAGE_ACCESS_TOKEN?: string;
+  /** WhatsApp Cloud API: Systemnutzer-Token (whatsapp_business_messaging, whatsapp_business_management). Nur Admin-Worker. */
+  WHATSAPP_ACCESS_TOKEN?: string;
+  /** WhatsApp: ID der Telefonnummer („Phone number ID“, keine Telefonnummer). Beide Worker (Var). */
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  /** WhatsApp: ID des WhatsApp-Business-Kontos (Vorlagen, Verbindungsprüfung). Var. */
+  WHATSAPP_BUSINESS_ACCOUNT_ID?: string;
+  /** WhatsApp: Graph-Version (Standard wie META_GRAPH_VERSION). Var. */
+  WHATSAPP_GRAPH_VERSION?: string;
+  /** WhatsApp-Webhook: App-Geheimnis der App mit WhatsApp (sonst META_APP_SECRET), mehrere kommagetrennt. Nur Public-Worker. */
+  WHATSAPP_APP_SECRET?: string;
+  /** WhatsApp-Webhook: selbst gewählter Prüftext (Verify token). Nur Public-Worker. */
+  WHATSAPP_VERIFY_TOKEN?: string;
   /** Werbe-Cockpit Meta: Systemnutzer-Token mit ads_read (nur lesen). Nur Admin-Worker. */
   META_ADS_ACCESS_TOKEN?: string;
   /** Werbe-Cockpit Google: kompletter JSON-Schlüssel des Dienstkontos (Google Cloud). Nur Admin-Worker. */

@@ -30,6 +30,7 @@ const RULES: Rule[] = [
   ["WRITE", /^\/automations(\/|$)/, "automations.edit"],
 
   // Kontakte und Anfragen
+  ["WRITE", /^\/whatsapp\/threads\//, "contacts.edit"], // WhatsApp-Postfach: antworten, zuordnen, erledigt
   ["WRITE", /^\/leads\/[^/]+$/, "contacts.edit"],
   ["WRITE", /^\/crm-write\/(leads|contacts|writes)\//, "contacts.edit"],
   ["WRITE", /^\/custom-fields\/contacts\//, "contacts.edit"],

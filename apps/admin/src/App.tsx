@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ROLE_LABELS } from "@pv/shared";
-import { api, ApiError, FORBIDDEN_EVENT, overviewApi, type Me } from "./api";
+import { api, ApiError, FORBIDDEN_EVENT, overviewApi, whatsappApi, type Me } from "./api";
+import { WhatsAppPage } from "./WhatsAppPage";
 import { AutomationsPage } from "./AutomationsPage";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
@@ -13,8 +14,9 @@ import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, visibleSettings, type SettingsSection } from "./SettingsPage";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 
-type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "werbung" | "karte" | "einstellungen";
+type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "einstellungen";
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
+const waThreadFromHash = (): string | null => /^#\/whatsapp\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const automationIdFromHash = (): string | null => /^#\/automationen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -37,6 +39,7 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/zielgruppen")) return "zielgruppen";
   if (h.startsWith("#/kontakte")) return "kontakte";
   if (h.startsWith("#/leads")) return "leads";
+  if (h.startsWith("#/whatsapp")) return "whatsapp";
   if (h.startsWith("#/werbung")) return "werbung";
   if (h.startsWith("#/karte")) return "karte";
   if (h.startsWith("#/einstellungen")) return "einstellungen";
@@ -68,6 +71,8 @@ export function App() {
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
   const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
   const [automationId, setAutomationId] = useState<string | null>(automationIdFromHash);
+  const [waThread, setWaThread] = useState<string | null>(waThreadFromHash);
+  const [waUnread, setWaUnread] = useState(0);
   const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
@@ -91,12 +96,26 @@ export function App() {
       .catch(() => undefined);
   }, [page, me]);
 
+  // Ungelesene WhatsApp-Gespräche (Zahl am Menüpunkt), jede Minute.
+  useEffect(() => {
+    if (!me) return;
+    const load = () =>
+      whatsappApi
+        .status()
+        .then((s) => setWaUnread(s.configured || s.counts.threads ? s.counts.unread : -1))
+        .catch(() => undefined);
+    void load();
+    const iv = setInterval(load, 60_000);
+    return () => clearInterval(iv);
+  }, [me, page, waThread]);
+
   useEffect(() => {
     const onHash = () => {
       setPage(pageFromHash());
       setNewsletterId(newsletterIdFromHash());
       setSegmentId(segmentIdFromHash());
       setAutomationId(automationIdFromHash());
+      setWaThread(waThreadFromHash());
       setSection(settingsSectionFromHash());
       setContactsTab(contactsTabFromHash());
       window.scrollTo(0, 0);
@@ -177,6 +196,16 @@ export function App() {
               </span>
             )}
           </a>
+          {waUnread >= 0 && (
+            <a href="#/whatsapp" className={page === "whatsapp" ? "active" : ""}>
+              WhatsApp
+              {waUnread > 0 && (
+                <span className="nav-badge" title={`${waUnread} Gespräch(e) mit ungelesenen Nachrichten`}>
+                  {waUnread > 99 ? "99+" : waUnread}
+                </span>
+              )}
+            </a>
+          )}
           <a href="#/werbung" className={page === "werbung" ? "active" : ""}>Werbung</a>
           <a href="#/karte" className={page === "karte" ? "active" : ""}>Karte</a>
         </nav>
@@ -192,7 +221,7 @@ export function App() {
         </span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" ? "page-list" : ""} ${page === "karte" ? "page-map" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "karte" ? "page-map" : ""}`}>
         {page === "einstellungen" ? (
           <SettingsPage section={section} account={me} />
         ) : page === "automationen" ? (
@@ -203,6 +232,8 @@ export function App() {
           <ContactsPage tab={contactsTab} />
         ) : page === "leads" ? (
           <LeadsPage />
+        ) : page === "whatsapp" ? (
+          <WhatsAppPage id={waThread} />
         ) : page === "werbung" ? (
           <AdsPage />
         ) : page === "karte" ? (

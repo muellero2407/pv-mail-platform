@@ -23,8 +23,9 @@ import { AutoBackupCard } from "./AutoBackupCard";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
+import { WhatsAppSettings } from "./WhatsAppPage";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; perm?: Permission }[] = [
   { perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
@@ -44,6 +45,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { id: "anlagen", label: "PV-Anlagen (Register)", hint: "Anlagen, Speicher, Marktzahlen je PLZ" },
   { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
   { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
+  { id: "whatsapp", label: "WhatsApp", hint: "Cloud API, Einrichtung, Postfach" },
   { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
   { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
   { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
@@ -92,6 +94,8 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
           <PlaceholdersSettings />
         ) : section === "themen" ? (
           <TopicsSettings />
+        ) : section === "whatsapp" ? (
+          <WhatsAppSettings />
         ) : section === "zufriedenheit" ? (
           <SurveySettings />
         ) : section === "interessen" ? (

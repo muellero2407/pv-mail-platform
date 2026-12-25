@@ -30,6 +30,7 @@ import { existingCustomerRoutes } from "./existing-customers.js";
 import { savedBlockRoutes } from "./saved-blocks.js";
 import { testimonialRoutes } from "./testimonials.js";
 import { userRoutes } from "./users.js";
+import { whatsappRoutes } from "./whatsapp.js";
 import { requireRole } from "../auth/users.js";
 
 export function adminRoutes(deps: AppDeps) {
@@ -55,6 +56,7 @@ export function adminRoutes(deps: AppDeps) {
 
   app.get("/me", (c) => c.json({ user: c.get("user"), account: c.get("account") }));
   app.route("/users", userRoutes());
+  app.route("/whatsapp", whatsappRoutes(deps));
   app.route("/suppressions", suppressionRoutes());
   app.route("/crm", crmRoutes(deps));
   app.route("/crm-write", crmWriteRoutes(deps));

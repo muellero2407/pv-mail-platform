@@ -1,0 +1,458 @@
+/**
+ * WhatsApp-Postfach (Phase 7, Etappe 1): Gespräche links, Verlauf rechts, Antworten im 24-Stunden-Fenster.
+ * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaMessage, type WaStatus, type WaThread } from "./api";
+import { ContactModal } from "./ContactsPage";
+
+const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+const DATE = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Berlin" });
+const DAY = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+
+const ERROR_TEXT: Record<string, string> = {
+  window_closed: "Das 24-Stunden-Fenster ist geschlossen. Freie Antworten sind erst wieder möglich, wenn die Person schreibt (Vorlagen folgen in der nächsten Ausbaustufe).",
+  no_phone: "Für diese Person ist keine Telefonnummer bekannt (nur WhatsApp-Benutzername) – bitte in WhatsApp selbst antworten.",
+  suppressed: "Diese Nummer steht auf der Sperrliste für WhatsApp.",
+  not_configured: "WhatsApp ist noch nicht eingerichtet (Einstellungen → WhatsApp).",
+  text_too_long: "Die Nachricht ist zu lang (höchstens 4.096 Zeichen).",
+};
+
+export function threadName(t: Pick<WaThread, "first_name" | "last_name" | "company" | "profile_name" | "wa_phone">): string {
+  return [t.first_name, t.last_name].filter(Boolean).join(" ") || t.company || t.profile_name || t.wa_phone || "Unbekannt";
+}
+
+function shortTime(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return dayKey(iso) === dayKey(new Date().toISOString()) ? TIME.format(d) : DATE.format(d);
+}
+
+function windowLabel(t: WaThread): string {
+  if (!t.windowEndsAt) return "Noch keine Nachricht der Person";
+  if (!t.windowOpen) return "24-Stunden-Fenster geschlossen";
+  const ms = Date.parse(t.windowEndsAt) - Date.now();
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  return `Antworten möglich noch ${h > 0 ? `${h} Std. ` : ""}${m} Min.`;
+}
+
+export function WhatsAppPage({ id }: { id: string | null }) {
+  const [filter, setFilter] = useState<"open" | "unread" | "done" | "all">(() => (sessionStorage.getItem("pv.waFilter") as "open") ?? "open");
+  const [q, setQ] = useState("");
+  const [threads, setThreads] = useState<WaThread[] | null>(null);
+  const [configured, setConfigured] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    whatsappApi
+      .threads(filter, q)
+      .then((r) => {
+        setThreads(r.threads);
+        setConfigured(r.configured);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, [filter, q]);
+
+  useEffect(() => {
+    sessionStorage.setItem("pv.waFilter", filter);
+    const t = setTimeout(load, q ? 350 : 0);
+    const iv = setInterval(load, 15_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(iv);
+    };
+  }, [load, filter, q]);
+
+  return (
+    <div className="wa-page">
+      <aside className="wa-list card">
+        <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
+          <h1 style={{ margin: 0, flex: 1, fontSize: "1.4rem" }}>WhatsApp</h1>
+        </div>
+        {!configured && (
+          <p className="msg warn small">
+            Noch nicht eingerichtet – <a href="#/einstellungen/whatsapp">Einstellungen → WhatsApp</a>.
+          </p>
+        )}
+        <div className="ctl-filters">
+          {(
+            [
+              ["open", "Offen"],
+              ["unread", "Ungelesen"],
+              ["done", "Erledigt"],
+              ["all", "Alle"],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} type="button" className={`ctl-filter${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <input type="search" placeholder="Name oder Nummer suchen …" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: "100%", marginBottom: 8 }} />
+        {error && <p className="msg error">{error}</p>}
+        {threads && threads.length === 0 && <p className="small muted">Keine Gespräche{filter !== "all" ? " in dieser Ansicht" : ""}.</p>}
+        <ul className="wa-threads">
+          {threads?.map((t) => (
+            <li key={t.id}>
+              <a href={`#/whatsapp/${t.id}`} className={`wa-thread${t.id === id ? " active" : ""}${t.unread ? " unread" : ""}`}>
+                <span className="wa-thread-top">
+                  <strong>{threadName(t)}</strong>
+                  <span className="small muted">{shortTime(t.last_message_at)}</span>
+                </span>
+                <span className="wa-thread-bottom">
+                  <span className="wa-preview">{t.last_preview ?? ""}</span>
+                  {t.unread > 0 && <span className="nav-badge">{t.unread}</span>}
+                </span>
+                {!t.contact_id && <span className="small muted">kein Kontakt zugeordnet</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <section className="wa-chat card">
+        {id ? <ChatView id={id} onChanged={load} key={id} /> : <p className="muted">Gespräch links auswählen.</p>}
+      </section>
+    </div>
+  );
+}
+
+function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const [thread, setThread] = useState<WaThread | null>(null);
+  const [messages, setMessages] = useState<WaMessage[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [assign, setAssign] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+  const count = useRef(0);
+
+  const load = useCallback(
+    (first = false) =>
+      whatsappApi
+        .thread(id)
+        .then((r) => {
+          setThread(r.thread);
+          setMessages(r.messages);
+          if (first) onChanged();
+        })
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))),
+    [id, onChanged],
+  );
+
+  useEffect(() => {
+    void load(true);
+    const iv = setInterval(() => void load(), 10_000);
+    return () => clearInterval(iv);
+  }, [load]);
+
+  useEffect(() => {
+    if (messages.length !== count.current) bottom.current?.scrollIntoView({ block: "end" });
+    count.current = messages.length;
+  }, [messages]);
+
+  const send = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await whatsappApi.reply(id, text);
+      setText("");
+      await load();
+      onChanged();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.message : "";
+      setError(ERROR_TEXT[code] ?? (e instanceof ApiError && e.detail ? `WhatsApp meldet: ${e.detail}` : e instanceof Error ? e.message : String(e)));
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setStatus = async (status: "open" | "done") => {
+    await whatsappApi.update(id, { status });
+    await load();
+    onChanged();
+  };
+
+  if (!thread) return error ? <p className="msg error">{error}</p> : <p>Lade …</p>;
+
+  let lastDay = "";
+  return (
+    <div className="wa-chat-inner">
+      <div className="wa-chat-head">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ margin: 0 }}>{threadName(thread)}</h2>
+          <div className="small muted">
+            {thread.wa_phone ?? "ohne Telefonnummer"}
+            {thread.profile_name && thread.profile_name !== threadName(thread) ? ` · WhatsApp-Name: ${thread.profile_name}` : ""}
+          </div>
+          <div className="small">
+            {thread.contact_id ? (
+              <>
+                Kontakt:{" "}
+                <button type="button" className="linklike" onClick={() => setContactOpen(true)}>
+                  {[thread.first_name, thread.last_name].filter(Boolean).join(" ") || thread.company || thread.email || "öffnen"}
+                </button>{" "}
+                ·{" "}
+                <button type="button" className="linklike" onClick={() => setAssign(true)}>
+                  ändern
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="muted">Kein Kontakt zugeordnet · </span>
+                <button type="button" className="linklike" onClick={() => setAssign(true)}>
+                  Kontakt zuordnen
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {thread.status === "open" ? (
+          <button type="button" className="secondary" onClick={() => void setStatus("done")}>
+            ✓ Erledigt
+          </button>
+        ) : (
+          <button type="button" className="secondary" onClick={() => void setStatus("open")}>
+            Wieder öffnen
+          </button>
+        )}
+      </div>
+      {assign && (
+        <AssignContact
+          current={thread.contact_id}
+          onClose={() => setAssign(false)}
+          onPick={async (cid) => {
+            await whatsappApi.update(id, { contactId: cid });
+            setAssign(false);
+            await load();
+            onChanged();
+          }}
+        />
+      )}
+      <div className="wa-messages">
+        {messages.map((m) => {
+          const k = dayKey(m.created_at);
+          const showDay = k !== lastDay;
+          lastDay = k;
+          return (
+            <div key={m.id}>
+              {showDay && <div className="wa-day">{DAY.format(new Date(m.created_at))}</div>}
+              <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}`}>
+                <div className="wa-body">{m.body}</div>
+                <div className="wa-meta">
+                  {m.direction === "out" && m.sent_by ? `${m.sent_by.split("@")[0]} · ` : ""}
+                  {TIME.format(new Date(m.created_at))}
+                  {m.direction === "out" && <span title={m.status}> {m.status === "read" ? "✓✓ gelesen" : m.status === "delivered" ? "✓✓" : m.status === "sent" ? "✓" : m.status === "failed" ? "⚠ nicht zugestellt" : "…"}</span>}
+                </div>
+                {m.status === "failed" && <div className="wa-error">{m.errorHint ?? m.error_title ?? "Nicht zugestellt"}</div>}
+              </div>
+            </div>
+          );
+        })}
+        <div ref={bottom} />
+      </div>
+      <div className="wa-compose">
+        <div className={`small ${thread.windowOpen ? "muted" : "warn-text"}`}>{windowLabel(thread)}</div>
+        {error && <p className="msg error small">{error}</p>}
+        <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+          <textarea
+            rows={3}
+            value={text}
+            disabled={!thread.windowOpen || busy}
+            placeholder={thread.windowOpen ? "Antwort schreiben … (Strg+Enter sendet)" : "Freie Antworten nur innerhalb von 24 Stunden nach der letzten Nachricht der Person."}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send();
+            }}
+            style={{ flex: 1, resize: "vertical" }}
+            maxLength={4096}
+          />
+          <button type="button" onClick={() => void send()} disabled={!thread.windowOpen || busy || !text.trim()}>
+            {busy ? "Sende …" : "Senden"}
+          </button>
+        </div>
+      </div>
+      {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
+    </div>
+  );
+}
+
+function AssignContact({ current, onPick, onClose }: { current: string | null; onPick: (id: string | null) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<CrmContactRow[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) {
+      setItems([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      crmApi
+        .contacts({ q: q.trim() })
+        .then((r) => setItems(r.items.slice(0, 10)))
+        .catch(() => setItems([]));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [q]);
+  return (
+    <div className="wa-assign">
+      <div className="row" style={{ gap: 8, alignItems: "center" }}>
+        <input autoFocus type="search" placeholder="Kontakt suchen (Name, E-Mail, Telefon) …" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+        {current && (
+          <button type="button" className="secondary" onClick={() => onPick(null)}>
+            Zuordnung lösen
+          </button>
+        )}
+        <button type="button" className="secondary" onClick={onClose}>
+          Abbrechen
+        </button>
+      </div>
+      <ul className="timeline" style={{ marginTop: 6 }}>
+        {items.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="linklike" onClick={() => onPick(c.id)}>
+              {[c.first_name, c.last_name].filter(Boolean).join(" ") || c.company || c.email}
+            </button>
+            <span className="small muted"> {[c.email, c.phone, c.postal_code].filter(Boolean).join(" · ")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Kasten im Kontaktfenster: Gespräche dieses Kontakts. */
+export function WhatsAppBox({ contactId }: { contactId: string }) {
+  const [threads, setThreads] = useState<WaThread[]>([]);
+  useEffect(() => {
+    whatsappApi
+      .contact(contactId)
+      .then((r) => setThreads(r.threads))
+      .catch(() => setThreads([]));
+  }, [contactId]);
+  if (!threads.length) return null;
+  return (
+    <>
+      <h3 className="contact-section">WhatsApp</h3>
+      <ul className="timeline">
+        {threads.map((t) => (
+          <li key={t.id}>
+            <a href={`#/whatsapp/${t.id}`}>Gespräch öffnen</a>
+            <span className="small muted">
+              {" "}
+              · {t.wa_phone ?? "ohne Nummer"} · zuletzt {shortTime(t.last_message_at)}
+              {t.unread ? ` · ${t.unread} ungelesen` : ""}
+              {t.windowOpen ? " · Antworten möglich" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** Einstellungen → WhatsApp: Einrichtung Schritt für Schritt und Verbindungsprüfung. */
+export function WhatsAppSettings() {
+  const [status, setStatus] = useState<WaStatus | null>(null);
+  const [test, setTest] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    whatsappApi.status().then(setStatus).catch(() => setStatus(null));
+  }, []);
+  const runTest = async () => {
+    setBusy(true);
+    setTest(null);
+    try {
+      const r = await whatsappApi.test();
+      setTest(`✓ Verbindung in Ordnung – ${r.templates ?? 0} Vorlage(n), davon ${r.approved ?? 0} freigegeben.`);
+    } catch (e) {
+      setTest(`✗ ${e instanceof ApiError && e.detail ? e.detail : e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <h1>WhatsApp</h1>
+      <p className="muted">
+        Chat-Postfach über die offizielle WhatsApp Cloud API von Meta. Kunden schreiben an Ihre Firmennummer, das Team antwortet im Cockpit unter{" "}
+        <a href="#/whatsapp">WhatsApp</a>. Freie Antworten sind bis 24 Stunden nach der letzten Kundennachricht möglich und kosten nichts. Vorlagen,
+        Einwilligungs-Häkchen, Automationen und Rundschreiben folgen in den nächsten Ausbaustufen.
+      </p>
+      <div className="card">
+        <h2>Stand</h2>
+        {status ? (
+          <>
+            <p>
+              {status.configured ? <span className="badge ok">eingerichtet</span> : <span className="badge warn">noch nicht eingerichtet</span>}{" "}
+              {status.counts.threads} Gespräche, davon {status.counts.open} offen, {status.counts.unread} mit ungelesenen Nachrichten.
+            </p>
+            {status.missing.length > 0 && <p className="small">Es fehlen noch: {status.missing.join(", ")}</p>}
+            <button type="button" className="secondary" disabled={busy || !status.configured} onClick={() => void runTest()}>
+              Verbindung prüfen
+            </button>
+            {test && <p className="small">{test}</p>}
+          </>
+        ) : (
+          <p>Lade …</p>
+        )}
+      </div>
+      <div className="card">
+        <h2>Einrichtung (einmalig)</h2>
+        <ol className="steps">
+          <li>
+            <strong>Neue Nummer bereitstellen</strong>: eine Nummer, die Anrufe oder SMS empfangen kann und noch nicht bei WhatsApp benutzt wird (sonst muss sie dort zuerst
+            gelöscht werden).
+          </li>
+          <li>
+            <strong>Meta-App um WhatsApp erweitern</strong>: <em>developers.facebook.com → Meine Apps</em> → App „pv-mail Leads“ → <em>Anwendungsfall hinzufügen</em> →
+            „Mit Kunden über WhatsApp in Kontakt treten“. Dabei Ihr vorhandenes <em>WhatsApp-Business-Konto</em> im Unternehmensportfolio von Müller systems auswählen.
+          </li>
+          <li>
+            <strong>Nummer hinzufügen</strong> (WhatsApp → API-Setup → Telefonnummer hinzufügen), Anzeigename „Müller systems GmbH“, per SMS/Anruf bestätigen.{" "}
+            <strong>Noch nicht registrieren</strong> – erst Schritt 4.
+          </li>
+          <li>
+            <strong>Datenspeicherung in Deutschland</strong> („Local storage“, Region DE) muss <em>vor</em> der Registrierung der Nummer eingeschaltet werden. Diesen Schritt
+            machen wir gemeinsam – geben Sie mir Bescheid, sobald Schritt 3 erledigt ist. Hinweis von Meta: Nachrichten können trotzdem bis zu 60 Minuten international
+            verarbeitet werden.
+          </li>
+          <li>
+            <strong>Zugriffsschlüssel</strong>: <em>Unternehmenseinstellungen → Systemnutzer</em> → Systemnutzer „pv-mail“ → App zuweisen und WhatsApp-Konto mit vollem
+            Zugriff zuweisen → <em>Token generieren</em> mit den Berechtigungen <code>whatsapp_business_messaging</code>, <code>whatsapp_business_management</code>,{" "}
+            <code>business_management</code>.
+          </li>
+          <li>
+            <strong>Im Cloudflare-Dashboard eintragen</strong> (Worker → Einstellungen → Variablen und Geheimnisse):
+            <ul>
+              <li>
+                Admin-Worker <code>pv-mail-platform</code>: Geheimnis <code>WHATSAPP_ACCESS_TOKEN</code> (Token aus Schritt 5); Variablen <code>WHATSAPP_PHONE_NUMBER_ID</code>{" "}
+                (ID der Telefonnummer aus „API-Setup“, nicht die Nummer selbst) und <code>WHATSAPP_BUSINESS_ACCOUNT_ID</code>.
+              </li>
+              <li>
+                Öffentlicher Worker <code>pv-mail-public</code>: Variable <code>WHATSAPP_PHONE_NUMBER_ID</code>, Geheimnis <code>WHATSAPP_VERIFY_TOKEN</code> (ein selbst
+                ausgedachtes Prüfwort). Das App-Geheimnis ist als <code>META_APP_SECRET</code> schon eingetragen (gleiche App).
+              </li>
+            </ul>
+          </li>
+          <li>
+            <strong>Webhook verbinden</strong>: WhatsApp → Konfiguration → Rückruf-URL <code>{status?.webhookUrl ?? "…/webhooks/whatsapp"}</code>, Prüftoken = das Prüfwort
+            aus Schritt 6 → <em>Bestätigen</em>, danach das Feld <code>messages</code> abonnieren.
+          </li>
+          <li>
+            <strong>Testen</strong>: „Verbindung prüfen“ oben, dann vom eigenen Handy eine Nachricht an die neue Nummer schicken – sie erscheint unter{" "}
+            <a href="#/whatsapp">WhatsApp</a>.
+          </li>
+        </ol>
+        <p className="small muted">
+          Datenschutz: Nachrichten werden im Cockpit in der EU gespeichert. Meta ist für WhatsApp Auftragsverarbeiter; in der Datenschutzerklärung sollte WhatsApp als
+          Kontaktweg genannt werden. Werbenachrichten per WhatsApp nur mit eigener Einwilligung (kommt mit dem Häkchen in den Formularen).
+        </p>
+      </div>
+    </>
+  );
+}

@@ -23,3 +23,4 @@ export * from "./energy-concept.js";
 export * from "./roles.js";
 export * from "./preferences.js";
 export * from "./survey.js";
+export * from "./whatsapp.js";

@@ -9,6 +9,7 @@ import { leadWebhookHandler } from "./lead-form.js";
 import { handleSesEvent } from "../sns/ses-events.js";
 import { parseSnsMessage, SnsVerificationError, verifySnsMessage } from "../sns/verify.js";
 import type { AppDeps, AppEnv } from "../types.js";
+import { applyStatus, parseWhatsAppWebhook, storeInbound, WA_MAX_BODY } from "../whatsapp/inbound.js";
 
 export function webhookRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
@@ -151,6 +152,44 @@ export function webhookRoutes(deps: AppDeps) {
       }
     }
     if (failed) return c.json({ error: "retry", stored, failed }, 500);
+    return c.json({ ok: true, stored });
+  });
+
+  /** WhatsApp Cloud API – Prüfanfrage beim Einrichten des Webhooks (hub.verify_token = WHATSAPP_VERIFY_TOKEN). */
+  app.get("/whatsapp", async (c) => {
+    const expected = (c.env.WHATSAPP_VERIFY_TOKEN ?? "").trim();
+    if (!expected) return c.text("not configured", 503);
+    const mode = c.req.query("hub.mode");
+    const token = c.req.query("hub.verify_token") ?? "";
+    const challenge = c.req.query("hub.challenge") ?? "";
+    if (mode !== "subscribe" || !(await sameSecret(token, expected)) || !/^[\w-]{1,200}$/.test(challenge)) return c.text("forbidden", 403);
+    return c.text(challenge, 200);
+  });
+
+  /**
+   * WhatsApp Cloud API – eingehende Nachrichten und Zustellstatus (Feld „messages“).
+   * Signatur X-Hub-Signature-256 mit dem App-Geheimnis; nur die eingetragene Telefonnummer wird angenommen.
+   */
+  app.post("/whatsapp", async (c) => {
+    const secrets = (c.env.WHATSAPP_APP_SECRET || c.env.META_APP_SECRET || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (!secrets.length) return c.json({ error: "not_configured" }, 503);
+    const body = await c.req.arrayBuffer();
+    if (body.byteLength > WA_MAX_BODY) return c.json({ error: "too_large" }, 413);
+    if (!(await verifyMetaSignature(body, c.req.header("x-hub-signature-256") ?? null, secrets))) {
+      console.warn("WhatsApp: Signatur ungültig");
+      return c.json({ error: "invalid_signature" }, 403);
+    }
+    const parsed = parseWhatsAppWebhook(new TextDecoder().decode(body));
+    if (!parsed) return c.json({ ok: true, ignored: true });
+    const own = (c.env.WHATSAPP_PHONE_NUMBER_ID ?? "").trim();
+    const mine = (id: string | null) => !own || id === own;
+    const now = new Date().toISOString();
+    let stored = 0;
+    for (const m of parsed.inbound) {
+      if (!mine(m.phoneNumberId)) continue;
+      if (await storeInbound(c.env.DB, m, now)) stored++;
+    }
+    for (const s of parsed.statuses) if (mine(s.phoneNumberId)) await applyStatus(c.env.DB, s);
     return c.json({ ok: true, stored });
   });
 
