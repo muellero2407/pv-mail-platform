@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { eegEnd } from "./PlantsBox";
 
 /** Einheit aus der Register-Datei je PLZ (Kurzschlüssel wie in build_mastr_units.py). */
-interface PvUnit {
+export interface PvUnit {
   n: string;
   s: "b" | "p" | "v";
   d?: string;
   kwp?: number;
+  /** Wechselrichterleistung (Nettonennleistung) in kW */
+  kw?: number;
   mod?: number;
   art?: string;
   ein?: string;
@@ -15,11 +17,25 @@ interface PvUnit {
   str?: string;
   hnr?: string;
   ort?: string;
+  /** Anlagenbetreiber (ABR…) */
+  b?: string;
 }
-interface Shard {
+/** Stromspeicher aus der Register-Datei je PLZ; `pv` = gemeinsam registrierte PV-Einheit. */
+export interface SpUnit {
+  n: string;
+  s: "b" | "p" | "v";
+  d?: string;
+  kw?: number;
+  kwh?: number;
+  tech?: string;
+  kop?: string;
+  pv?: string;
+}
+export interface Shard {
   asOf: string;
   plz: string;
   pv: PvUnit[];
+  sp?: SpUnit[];
 }
 
 export type UnitFilter = "all" | "storage" | "eeg" | "new";
@@ -34,7 +50,7 @@ const num = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 const date = (d?: string) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("de-DE") : "–");
 
 /** Lädt die Datei der PLZ direkt aus den Admin-Assets (gzip, im Browser entpackt – keine Last im Worker). */
-async function loadShard(plz: string): Promise<Shard | null> {
+export async function loadShard(plz: string): Promise<Shard | null> {
   const res = await fetch(`/data/mastr/${plz}.json.gz`, { credentials: "same-origin" });
   if (!res.ok) return null;
   const buf = new Uint8Array(await res.arrayBuffer());

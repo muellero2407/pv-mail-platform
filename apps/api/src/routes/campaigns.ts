@@ -3,7 +3,8 @@ import { AB_LIMITS, AUDIENCE_ID, isValidEmail, normalizeAbConfig, MAX_AUDIENCE_B
 import { loadBrandTemplates } from "../brand/settings.js";
 import { newId } from "../lib/ids.js";
 import { loadPersonalData, PERSONAL_COLUMNS, PERSONAL_JOIN, personalize, type PersonalData } from "../lib/personalize.js";
-import { conditionWhere, countRecipients, loadSegmentContext, recipientsWhere, SegmentTooComplexError } from "../segments/query.js";
+import { conditionWhere, countRecipients, loadSegmentContext, recipientsWhere, SegmentTooComplexError, type NewsletterPreferenceOptions } from "../segments/query.js";
+import { loadTopics } from "../preferences/store.js";
 import { loadCustomFields, placeholderValues } from "../custom-fields/store.js";
 import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import { parseDefinition } from "./segments.js";
@@ -55,6 +56,7 @@ interface CampaignRow {
   ab_config: string | null;
   ab_state: string | null;
   include_customers: number;
+  topic_id: string | null;
 }
 
 interface TemplateRow {
@@ -88,6 +90,10 @@ const projectTypeOptions = async (db: D1Database) =>
       .all<{ id: string; name: string }>()
   ).results;
 
+/** Newsletter beachten die Einstellungen der Empfänger, Automations-Mails nicht. */
+const preferenceOptions = (c: { id: string; automation_id: string | null; topic_id: string | null }): NewsletterPreferenceOptions | undefined =>
+  c.automation_id ? undefined : { campaignId: c.id, topicId: c.topic_id };
+
 export function campaignRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
 
@@ -95,7 +101,7 @@ export function campaignRoutes(deps: AppDeps) {
     const campaign = await db
       .prepare(
         `SELECT id, name, subject, status, scheduled_at, started_at, finished_at, created_at, updated_at, template_id, segment_id, brand_id, project_types,
-                recipients_total, scheduled_by, send_error, automation_id, ab_config, ab_state, include_customers
+                recipients_total, scheduled_by, send_error, automation_id, ab_config, ab_state, include_customers, topic_id
          FROM campaigns WHERE id = ? AND channel = 'email'`,
       )
       .bind(id)
@@ -110,7 +116,7 @@ export function campaignRoutes(deps: AppDeps) {
   app.get("/", async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT c.id, c.name, c.subject, c.status, c.scheduled_at, c.started_at, c.finished_at, c.created_at, c.updated_at,
-              c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name, c.brand_id, c.project_types,
+              c.segment_id, (SELECT s.name FROM segments s WHERE s.id = c.segment_id) AS segment_name, c.brand_id, c.project_types, c.topic_id,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign') AS messages,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.status IN ('sent','delivered','complained')) AS reached,
               (SELECT COUNT(*) FROM messages m WHERE m.campaign_id = c.id AND m.kind = 'campaign' AND m.opened_at IS NOT NULL) AS opened,
@@ -120,6 +126,7 @@ export function campaignRoutes(deps: AppDeps) {
     return c.json({
       items: rows.results.map((r) => ({ ...r, project_types: parseProjectTypes(r.project_types) })),
       projectTypes: await projectTypeOptions(c.env.DB),
+      topics: await loadTopics(c.env.DB),
     });
   });
 
@@ -183,6 +190,7 @@ export function campaignRoutes(deps: AppDeps) {
         ? await c.env.DB.prepare(`SELECT id, name, status FROM automations WHERE id = ?`).bind(found.campaign.automation_id).first()
         : null,
       interests: await loadInterests(c.env.DB),
+      topics: await loadTopics(c.env.DB),
       design,
       html: found.template?.html ?? null,
       ...(await (async () => {
@@ -314,6 +322,23 @@ export function campaignRoutes(deps: AppDeps) {
     return c.json({ ok: true, includeCustomers: body.enabled });
   });
 
+  /**
+   * Thema des Newsletters (Themenwahl der Empfänger): Wer das Thema abgewählt hat, bekommt ihn nicht.
+   * Nur bei Entwürfen, nicht bei Automations-Mails. Body: { topicId: string | null }
+   */
+  app.put("/:id/topic", async (c) => {
+    const db = c.env.DB;
+    const found = await load(db, c.req.param("id"));
+    if (!found) return c.json({ error: "not_found" }, 404);
+    if (found.campaign.automation_id) return c.json({ error: "automation_mail" }, 409);
+    if (found.campaign.status !== "draft") return c.json({ error: "not_editable" }, 409);
+    const body = await c.req.json<{ topicId?: unknown }>().catch(() => null);
+    if (!body || (body.topicId !== null && typeof body.topicId !== "string")) return c.json({ error: "invalid_body" }, 400);
+    if (typeof body.topicId === "string" && !(await loadTopics(db)).some((t) => t.id === body.topicId)) return c.json({ error: "topic_not_found" }, 400);
+    await db.prepare(`UPDATE campaigns SET topic_id = ?, updated_at = ? WHERE id = ?`).bind(body.topicId, new Date().toISOString(), found.campaign.id).run();
+    return c.json({ ok: true, topicId: body.topicId });
+  });
+
   /** Anzahl der Empfänger (Zielgruppe zum jetzigen Zeitpunkt; beim Versand wird neu ermittelt). */
   app.get("/:id/recipients", async (c) => {
     const db = c.env.DB;
@@ -325,9 +350,12 @@ export function campaignRoutes(deps: AppDeps) {
     try {
       const def = seg ? parseDefinition(seg.definition) : null;
       const customers = found.campaign.include_customers === 1;
-      const subscribers = await countRecipients(db, def);
-      const count = customers ? await countRecipients(db, def, { customers: true }) : subscribers;
-      return c.json({ segment: seg ? { id: seg.id, name: seg.name } : null, count, subscribers, includeCustomers: customers, customers: count - subscribers });
+      const newsletter = preferenceOptions(found.campaign);
+      const subscribers = await countRecipients(db, def, { newsletter });
+      const count = customers ? await countRecipients(db, def, { customers: true, newsletter }) : subscribers;
+      // Wie viele wegen ihrer Einstellungen (Thema abgewählt, seltener, Pause) diesmal nicht dabei sind.
+      const excludedByPreferences = newsletter ? (await countRecipients(db, def, { customers })) - count : 0;
+      return c.json({ segment: seg ? { id: seg.id, name: seg.name } : null, count, subscribers, includeCustomers: customers, customers: count - subscribers, excludedByPreferences, topicId: found.campaign.topic_id, topics: newsletter ? await loadTopics(db) : [] });
     } catch (e) {
       if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
       throw e;
@@ -341,7 +369,10 @@ export function campaignRoutes(deps: AppDeps) {
   const previewScope = async (db: D1Database, campaign: CampaignRow) => {
     if (campaign.automation_id) return { sql: `c.email IS NOT NULL AND c.email <> ''`, params: [] as unknown[], scope: "contacts" as const };
     const seg = campaign.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(campaign.segment_id).first<{ definition: string }>() : null;
-    return { ...(await recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, { customers: campaign.include_customers === 1 })), scope: "recipients" as const };
+    return {
+      ...(await recipientsWhere(db, seg ? parseDefinition(seg.definition) : null, { customers: campaign.include_customers === 1, newsletter: preferenceOptions(campaign) })),
+      scope: "recipients" as const,
+    };
   };
 
   /** Echte Kontakte für die Vorschau: Suche (Name, E-Mail, Firma) oder `random=1`; je höchstens 10. */
@@ -474,10 +505,10 @@ export function campaignRoutes(deps: AppDeps) {
         ),
       db
         .prepare(
-          `INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, project_types, ab_config, include_customers, status, created_at, updated_at)
-           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+          `INSERT INTO campaigns (id, channel, name, template_id, subject, segment_id, brand_id, project_types, ab_config, include_customers, topic_id, status, created_at, updated_at)
+           VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
         )
-        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, found.campaign.project_types, found.campaign.ab_config, found.campaign.include_customers, now, now),
+        .bind(id, name, templateId, found.campaign.subject, found.campaign.segment_id, found.campaign.brand_id, found.campaign.project_types, found.campaign.ab_config, found.campaign.include_customers, found.campaign.topic_id, now, now),
     ]);
     return c.json({ id }, 201);
   });
@@ -591,7 +622,7 @@ export function campaignRoutes(deps: AppDeps) {
     const seg = camp.segment_id ? await db.prepare(`SELECT definition FROM segments WHERE id = ?`).bind(camp.segment_id).first<{ definition: string }>() : null;
     let count: number;
     try {
-      count = await countRecipients(db, seg ? parseDefinition(seg.definition) : null, { customers: camp.include_customers === 1 });
+      count = await countRecipients(db, seg ? parseDefinition(seg.definition) : null, { customers: camp.include_customers === 1, newsletter: preferenceOptions(camp) });
     } catch (e) {
       if (e instanceof SegmentTooComplexError) return c.json({ error: "segment_too_complex" }, 400);
       throw e;

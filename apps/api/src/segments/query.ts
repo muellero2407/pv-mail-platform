@@ -13,6 +13,7 @@ import {
   type SegmentDefinition,
   type SegmentField,
   type SegmentRule,
+  FREQUENCY_MIN_DAYS,
 } from "@pv/shared";
 import { loadCustomFields, type CustomFieldMap } from "../custom-fields/store.js";
 
@@ -50,6 +51,35 @@ export interface SegmentContext {
 export interface RecipientOptions extends SegmentContext {
   /** Auch gekennzeichnete Bestandskunden (campaigns.include_customers). */
   customers?: boolean;
+  /** Newsletter-Einstellungen der Empfänger beachten (Themenwahl, Häufigkeit, Pause) – nur für Newsletter. */
+  newsletter?: NewsletterPreferenceOptions;
+}
+
+export interface NewsletterPreferenceOptions {
+  /** Dieser Newsletter (zählt bei der Häufigkeit nicht mit). */
+  campaignId: string;
+  /** Thema des Newsletters oder null (allgemein). */
+  topicId: string | null;
+  /** Bezugszeit (ISO), Standard jetzt. */
+  now?: string;
+}
+
+/** Bedingung für die Newsletter-Einstellungen der Empfänger (für `FROM contacts c`). */
+export function preferenceSql(o: NewsletterPreferenceOptions): { sql: string; params: unknown[] } {
+  const now = o.now ? new Date(o.now) : new Date();
+  const before = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const parts = [
+    `(c.newsletter_paused_until IS NULL OR c.newsletter_paused_until <= ?)`,
+    `(c.newsletter_frequency IS NULL OR NOT EXISTS (SELECT 1 FROM messages pm WHERE pm.contact_id = c.id AND pm.kind = 'campaign'
+       AND pm.created_at > (CASE c.newsletter_frequency WHEN 'monthly' THEN ? ELSE ? END)
+       AND pm.status NOT IN ('suppressed', 'failed') AND pm.campaign_id IS NOT ?))`,
+  ];
+  const params: unknown[] = [now.toISOString(), before(FREQUENCY_MIN_DAYS.monthly), before(FREQUENCY_MIN_DAYS.quarterly), o.campaignId];
+  if (o.topicId) {
+    parts.push(`NOT EXISTS (SELECT 1 FROM contact_topic_optouts o WHERE o.contact_id = c.id AND o.topic_id = ?)`);
+    params.push(o.topicId);
+  }
+  return { sql: parts.join(" AND "), params };
 }
 
 /** Ausdrücke der Zahlenfelder (NULL = unbekannt/leer). */
@@ -334,12 +364,14 @@ export const recipientBase = (opts: RecipientOptions = {}) => (opts.customers ? 
 
 /** WHERE-Bedingung (für `FROM contacts c`) samt Parametern. */
 export function segmentWhere(def: SegmentDefinition | null, opts: RecipientOptions = {}): { sql: string; params: unknown[] } {
-  const base = recipientBase(opts);
-  if (!def) return { sql: base, params: [] };
+  const pref = opts.newsletter ? preferenceSql(opts.newsletter) : null;
+  const baseSql = pref ? `${recipientBase(opts)} AND ${pref.sql}` : recipientBase(opts);
+  const baseParams = pref?.params ?? [];
+  if (!def) return { sql: baseSql, params: baseParams };
   const cond = definitionSql(def, opts);
-  if (cond.params.length > MAX_PARAMS) throw new SegmentTooComplexError();
-  if (cond.sql === "1") return { sql: base, params: [] };
-  return { sql: `${base} AND (${cond.sql})`, params: cond.params };
+  if (cond.params.length + baseParams.length > MAX_PARAMS) throw new SegmentTooComplexError();
+  if (cond.sql === "1") return { sql: baseSql, params: baseParams };
+  return { sql: `${baseSql} AND (${cond.sql})`, params: [...baseParams, ...cond.params] };
 }
 
 /** Nur die Regeln (ohne Empfänger-Grundbedingung) – für Bedingungen an Newsletter-Bausteinen. */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ApiError, request } from "../api";
 import { DEFAULT_AB, type AbConfig, type Testimonial } from "@pv/shared";
 import { ProjectTypePicker } from "./ProjectTypePicker";
-import { assetsApi, newsletterApi, savedBlocksApi, segmentsApi, type AssetItem, type CampaignDetail, type SavedBlockItem, type SegmentListItem } from "./api";
+import { assetsApi, newsletterApi, savedBlocksApi, segmentsApi, type AssetItem, type CampaignRecipients, type CampaignDetail, type SavedBlockItem, type SegmentListItem } from "./api";
 import {
   BLOCK_ICON,
   BLOCK_LABEL,
@@ -601,7 +601,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                 <div key={i}>{l}</div>
               ))}
               <div style={{ marginTop: 8 }}>
-                <u>Vom Newsletter abmelden</u>
+                <u>Newsletter-Einstellungen ändern oder abmelden</u>
               </div>
               <a href="#/einstellungen/marke" className="nle-footer-edit" onClick={(e) => e.stopPropagation()}>
                 Fußzeile in der Markenvorlage ändern
@@ -1942,7 +1942,7 @@ function CampaignProjectTypes({ campaignId, options, initial }: { campaignId: st
 /** Empfänger-Auswahl: alle Abonnenten oder eine Zielgruppe (wird sofort gespeichert). */
 function Recipients({ campaignId, editable }: { campaignId: string; editable: boolean }) {
   const [segments, setSegments] = useState<{ items: SegmentListItem[]; allSubscribers: number } | null>(null);
-  const [current, setCurrent] = useState<{ segment: { id: string; name: string } | null; count: number; subscribers?: number; customers?: number; includeCustomers?: boolean } | null>(null);
+  const [current, setCurrent] = useState<CampaignRecipients | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
@@ -1958,6 +1958,19 @@ function Recipients({ campaignId, editable }: { campaignId: string; editable: bo
     setError(null);
     try {
       await segmentsApi.setCampaignSegment(campaignId, value || null);
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseTopic(value: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await segmentsApi.setCampaignTopic(campaignId, value || null);
       load();
     } catch (e) {
       setError(errorText(e));
@@ -1999,7 +2012,28 @@ function Recipients({ campaignId, editable }: { campaignId: string; editable: bo
             <> ({nf.format(current.subscribers ?? 0)} Abonnenten + {nf.format(current.customers)} Bestandskunden)</>
           )}{" "}
           · <a href={current.segment ? `#/zielgruppen/${current.segment.id}` : "#/zielgruppen"}>Zielgruppen verwalten</a>
+          {!!current.excludedByPreferences && (
+            <div className="muted" title="Diese Empfänger haben das Thema abgewählt, möchten seltener Post oder pausieren gerade.">
+              {nf.format(current.excludedByPreferences)} weitere diesmal nicht dabei (eigene Newsletter-Einstellungen)
+            </div>
+          )}
         </div>
+      )}
+      {current?.topics && current.topics.length > 0 && (
+        <>
+          <div className="sfield-label" style={{ marginTop: 12 }}>Thema</div>
+          <select value={current.topicId ?? ""} onChange={(e) => void chooseTopic(e.target.value)} disabled={!editable || busy}>
+            <option value="">Allgemein (an alle)</option>
+            {current.topics.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <div className="hint">
+            Wer dieses Thema abgewählt hat, bekommt den Newsletter nicht. <a href="#/einstellungen/themen">Themen verwalten</a>
+          </div>
+        </>
       )}
       {current && (
         <label className="check-inline" style={{ marginTop: 8 }} title="Kunden ohne Newsletter-Einwilligung nach § 7 Abs. 3 UWG – nur für Werbung zu eigenen, ähnlichen Angeboten">

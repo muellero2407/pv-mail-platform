@@ -7,6 +7,7 @@ import { AdsSettings } from "./AdsSettings";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
+import { TopicsSettings } from "./TopicsSettings";
 import { TestimonialsSettings } from "./TestimonialsSettings";
 import { TagsSettings } from "./TagsSettings";
 import { CustomFieldsSettings } from "./CustomFieldsSettings";
@@ -22,13 +23,14 @@ import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
+export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; perm?: Permission }[] = [
   { perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
   { perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
   { perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter" },
   { perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
+  { perm: "content.edit", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung" },
   { perm: "content.edit", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
   { perm: "content.edit", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
   { id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
@@ -86,6 +88,8 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
           <TestimonialsSettings />
         ) : section === "platzhalter" ? (
           <PlaceholdersSettings />
+        ) : section === "themen" ? (
+          <TopicsSettings />
         ) : section === "interessen" ? (
           <InterestsSettings />
         ) : section === "merkmale" ? (

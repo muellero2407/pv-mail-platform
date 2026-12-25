@@ -34,4 +34,6 @@ export interface AppDeps {
   crmFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abruf von Video-Vorschaubildern (Tests). */
   videoFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Abruf der Kartenquelle (Protomaps) für die eigene Hintergrundkarte (Tests). */
+  mapFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }

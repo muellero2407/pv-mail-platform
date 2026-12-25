@@ -540,7 +540,7 @@ export function toMjml(design: Design, subject: string, ctx: BrandContext): stri
       <mj-column>
         ${footerLogo ? `<mj-image src="${esc(footerLogo)}" width="${b.footerLogoWidth}px" alt="${esc(ctx.companyName || "Logo")}" padding="4px ${PAD}px 12px" />` : ""}
         ${social.length ? `<mj-social mode="horizontal" align="center" icon-size="32px" padding="4px ${PAD}px 12px">${social.map((x) => `<mj-social-element src="${esc(x.icon)}" href="${esc(x.href)}" alt="${SOCIAL_LABEL[x.network]}" background-color="transparent" padding="4px 8px" />`).join("")}</mj-social>` : ""}
-        <mj-text font-size="12px" line-height="1.5" color="${footerColor}" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:${footerColor}">Vom Newsletter abmelden</a></mj-text>
+        <mj-text font-size="12px" line-height="1.5" color="${footerColor}" align="center">${footer}${footer ? "<br><br>" : ""}<a href="{{unsubscribe_url}}" style="color:${footerColor}">Newsletter-Einstellungen ändern oder abmelden</a></mj-text>
       </mj-column>
     </mj-section>
   </mj-body>
@@ -608,7 +608,7 @@ export function toText(design: Design, ctx: BrandContext): string {
         break;
     }
   }
-  out.push("--", ctx.brand.footer.trim(), "", "Vom Newsletter abmelden: {{unsubscribe_url}}");
+  out.push("--", ctx.brand.footer.trim(), "", "Newsletter-Einstellungen ändern oder abmelden: {{unsubscribe_url}}");
   return out.join("\n\n").replace(/\n{3,}/g, "\n\n");
 }
 
