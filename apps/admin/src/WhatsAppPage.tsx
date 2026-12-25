@@ -409,7 +409,7 @@ export function WhatsAppSettings() {
             gelöscht werden).
           </li>
           <li>
-            <strong>Meta-App um WhatsApp erweitern</strong>: <em>developers.facebook.com → Meine Apps</em> → App „pv-mail Leads“ → <em>Anwendungsfall hinzufügen</em> →
+            <strong>Meta-App um WhatsApp erweitern</strong>: <em>developers.facebook.com → Meine Apps</em> → App „Marketing Cockpit“ → <em>Anwendungsfall hinzufügen</em> →
             „Mit Kunden über WhatsApp in Kontakt treten“. Dabei Ihr vorhandenes <em>WhatsApp-Business-Konto</em> im Unternehmensportfolio von Müller systems auswählen.
           </li>
           <li>

@@ -188,7 +188,7 @@ function PlatformCard(props: {
               „Kampagnen verwalten“ (für „Steuern“) bzw. nur „Leistung ansehen“, wenn nur Zahlen gelesen werden sollen.
             </li>
             <li>
-              Beim Systemnutzer „Token generieren“: App „pv-mail Leads“, Berechtigungen <strong>ads_read</strong> und <strong>ads_management</strong> (für „Steuern“), Ablauf „Nie“.
+              Beim Systemnutzer „Token generieren“: App „Marketing Cockpit“, Berechtigungen <strong>ads_read</strong> und <strong>ads_management</strong> (für „Steuern“), Ablauf „Nie“.
               Ein Token nur mit ads_read genügt für die Zahlen.
             </li>
             <li>
