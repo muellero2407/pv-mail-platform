@@ -422,7 +422,7 @@ export interface LeadList {
   items: LeadRow[];
   total: number;
   summary: LeadSummary[];
-  webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string; energy?: string };
+  webhooks: { google_ads: string; meta_ads: string; landingpage: string; form: string; energy?: string; adScript?: string };
 }
 
 export type LeadFieldKey = "first_name" | "last_name" | "company" | "email" | "phone" | "street" | "postal_code" | "city";

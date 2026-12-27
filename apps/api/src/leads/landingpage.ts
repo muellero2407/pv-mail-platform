@@ -8,6 +8,8 @@ import { isValidEmail, normalizeEmail, type ClickIdType, type ParsedLead } from 
 export const LANDING_MAX_BODY = 32 * 1024;
 export const CLICK_ID_KEYS = ["gclid", "gbraid", "wbraid", "fbclid"] as const;
 export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+/** Höchstalter eines gemerkten Werbe-Klicks (Skript /f/a.js, siehe web/ad-click.ts). */
+export const AD_CLICK_DAYS = 90;
 
 const str = (v: unknown, max: number): string | null => {
   if (typeof v === "number") v = String(v);
@@ -49,7 +51,10 @@ export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: 
     }
   }
 
-  const tracking = (body.tracking && typeof body.tracking === "object" ? body.tracking : body) as Record<string, unknown>;
+  let tracking = (body.tracking && typeof body.tracking === "object" ? body.tracking : body) as Record<string, unknown>;
+  // WordPress-Formulare: gemerkter Werbe-Klick im Feld mc_ad – nur, wenn die Seitenadresse selbst keinen hat.
+  const stored = parseMcAdField(body.mc_ad);
+  if (stored && ![...CLICK_ID_KEYS, ...UTM_KEYS].some((k) => str(tracking[k], 300))) tracking = stored;
   let clickId: string | null = null;
   let clickIdType: ClickIdType | null = null;
   for (const k of CLICK_ID_KEYS) {
@@ -65,6 +70,9 @@ export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: 
     const v = str(tracking[k], 200);
     if (v) utm[k] = v;
   }
+
+  const fromStorage = tracking.stored === "1" || tracking.stored === true;
+  const adClickAtIso = fromStorage ? adClickAt(tracking.clickAt) : null;
 
   const formName = str(body.formName, 100) ?? str(body.source, 60) ?? "website";
   const pageUrl = str(body.pageUrl, 1000) ?? meta.pageUrl ?? null;
@@ -96,7 +104,32 @@ export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: 
       contact,
       // Das Häkchen „Newsletter“ startet nur das Double-Opt-in; der Lead selbst ist KEINE Einwilligung.
       marketingConsent: null,
-      rawPayload: { ...contact, message, answers, formName, pageUrl, referrer: str(body.referrer, 1000), clickId, clickIdType, utm, newsletterRequested: body.newsletter === true },
+      rawPayload: { ...contact, message, answers, formName, pageUrl, referrer: str(body.referrer, 1000), clickId, clickIdType, utm,
+        // Kennung aus dem gemerkten Werbe-Klick (nicht aus der Adresse der Formularseite) und dessen Zeitpunkt.
+        ...(fromStorage && (clickId || Object.keys(utm).length) ? { trackingStored: true, adClickAt: adClickAtIso } : {}),
+        newsletterRequested: body.newsletter === true },
     },
   };
+}
+
+/**
+ * Gemerkter Klick aus dem Formular (tracking.clickAt/stored bzw. WordPress-Feld mc_ad) → Zeitpunkt des Anzeigen-Klicks.
+ * Nur plausible Werte (nicht in der Zukunft, nicht älter als AD_CLICK_DAYS + 1 Tage).
+ */
+export function adClickAt(v: unknown, now = Date.now()): string | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d{10,14}$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  if (!Number.isFinite(n)) return null;
+  if (n > now + 60_000 || n < now - (AD_CLICK_DAYS + 1) * 86_400_000) return null;
+  return new Date(n).toISOString();
+}
+
+/** WordPress-Feld mc_ad (JSON-Text) → Objekt; sonst null. */
+export function parseMcAdField(v: unknown): Record<string, unknown> | null {
+  if (typeof v !== "string" || !v.trim() || v.length > 4000) return null;
+  try {
+    const o = JSON.parse(v) as unknown;
+    return o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }

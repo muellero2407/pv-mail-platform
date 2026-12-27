@@ -358,7 +358,7 @@ export async function sendPendingConversions(env: Env, settings: ConversionSetti
     if (!enabled) continue;
     const rows = await db
       .prepare(
-        `SELECT c.id, c.platform, c.stage, c.dedupe_key, c.identifier_type, c.identifier, c.event_time, c.value, c.currency, c.attempts, l.received_at AS lead_received_at
+        `SELECT c.id, c.platform, c.stage, c.dedupe_key, c.identifier_type, c.identifier, c.event_time, c.value, c.currency, c.attempts, coalesce(json_extract(l.raw_payload, '$.adClickAt'), l.received_at) AS lead_received_at
          FROM ad_conversions c LEFT JOIN leads l ON l.id = c.lead_id
          WHERE c.status = 'pending' AND c.platform = ? AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= ?)
          ORDER BY c.attempts, c.created_at LIMIT ?`,

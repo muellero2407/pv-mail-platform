@@ -568,7 +568,7 @@ export const ENERGY_PAGE_SCRIPT = `(() => {
       const res = await fetch("/f/energiekonzept/anfrage", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ submissionId: state.submissionId, answers: state.a, firstName: c.first_name, lastName: c.last_name, email: c.email,
           postalCode: c.postal_code, phone: c.phone, wantsConsultation: c.wants_consultation, consent: c.consent, newsletter: c.newsletter,
-          website: v("website"), turnstileToken: token, formName: CFG.source, pageUrl: CFG.pageUrl || document.referrer || location.href, tracking: CFG.tracking }) });
+          website: v("website"), turnstileToken: token, formName: CFG.source, pageUrl: CFG.pageUrl || document.referrer || location.href, tracking: window.mcAdMerge ? window.mcAdMerge(CFG.tracking) : CFG.tracking }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         if (data.visitor && inFrame) (CFG.origins || []).forEach((o) => { try { window.parent.postMessage({ type: "pv-visitor", token: data.visitor }, o); } catch (e) { /* egal */ } });

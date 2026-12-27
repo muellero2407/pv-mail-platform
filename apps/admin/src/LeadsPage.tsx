@@ -19,8 +19,8 @@ const CONTACT_STATUS: Record<string, string> = {
 
 /**
  * Einbau-Code für die Website: bettet das Anfrageformular ein und gibt gclid/fbclid/utm aus der aktuellen
- * Seitenadresse weiter. Speichert bewusst NICHTS im Browser (kein localStorage/Cookie → keine Einwilligung
- * nach § 25 TDDDG nötig). Die Anzeige muss daher direkt auf die Seite mit dem Formular führen.
+ * Seitenadresse weiter. Speichert selbst NICHTS im Browser (kein localStorage/Cookie → keine Einwilligung
+ * nach § 25 TDDDG nötig). Gemerkte Klicks liefert nur das Skript /f/a.js nach Einwilligung (AdClickCard).
  */
 function embedSnippet(formUrl: string): string {
   return `<div id="pv-anfrage"></div>
@@ -43,6 +43,15 @@ function embedSnippet(formUrl: string): string {
 })();
 </script>`;
 }
+
+/** Opt-in-Code des Borlabs-Dienstes „Werbe-Klick merken“ (Skript /f/a.js, siehe apps/api/src/web/ad-click.ts). */
+const adOptIn = (url: string) => `<script src="${url}" data-service="mc-werbung" defer></script>`;
+const AD_OPT_OUT = `<script>try { localStorage.removeItem("mc_ad"); } catch (e) {}</script>`;
+const AD_PHP_LINE = `'mc_ad' => isset($_POST['mc_ad']) ? wp_unslash($_POST['mc_ad']) : '',`;
+const AD_DESCRIPTION =
+  "Merkt sich nach einem Klick auf eine unserer Anzeigen (Google, Meta) für höchstens 90 Tage die Klick-Kennung und die Kampagnen-Angaben im Speicher Ihres Browsers. " +
+  "Fragen Sie später über ein Formular bei uns an, wird die Anfrage der Anzeige zugeordnet – so sehen wir, welche Werbung zu Anfragen und Aufträgen führt. " +
+  "Es werden keine Namen oder Kontaktdaten gespeichert; die Daten bleiben bei uns (Server in der EU) und gehen nicht an Google oder Meta.";
 
 function energySnippet(pageUrl: string): string {
   return `<div id="mc-energiekonzept"></div>
@@ -171,8 +180,8 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
         <h2>Anfrageformular für die Website</h2>
         <p className="small">
           Fertiges Formular mit Spamschutz. Es übernimmt die Google- bzw. Meta-Klick-ID (gclid/fbclid) und UTM-Angaben aus der
-          Adresse der Seite, damit wir Aufträge später der Kampagne zuordnen können – die Anzeige sollte daher direkt auf die
-          Seite mit dem Formular führen. Optional können Interessenten den Newsletter
+          Adresse der Seite, damit wir Aufträge später der Kampagne zuordnen können. Führt die Anzeige auf eine andere Seite, hilft
+          „Werbe-Klick merken“ (weiter unten, nur mit Einwilligung im Cookie-Banner). Optional können Interessenten den Newsletter
           mitbestellen (mit Bestätigungs-E-Mail).
         </p>
         {data && (
@@ -238,6 +247,7 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
           </div>
         </section>
       )}
+      {data?.webhooks.adScript && <AdClickCard url={data.webhooks.adScript} copy={copy} copied={copied} />}
       <section className="card">
         <h2>Google-Ads-Lead-Formulare</h2>
         <p className="small">
@@ -415,5 +425,55 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
       )}
       {openContact && <ContactModal id={openContact} onClose={() => setOpenContact(null)} />}
     </>
+  );
+}
+
+/** Einstellungen → Formulare: Anleitung „Werbe-Klick merken“ (Borlabs-Dienst + WordPress-Schnipsel). */
+function AdClickCard({ url, copy, copied }: { url: string; copy: (key: string, text: string) => Promise<void> | void; copied: string | null }) {
+  const block = (key: string, label: string, text: string, rows = 2) => (
+    <>
+      <p className="small" style={{ marginBottom: 4 }}>
+        <strong>{label}</strong>
+      </p>
+      <textarea className="snippet" readOnly value={text} rows={rows} onFocus={(e) => e.currentTarget.select()} />
+      <div className="row wrap">
+        <button type="button" className="secondary small-button" onClick={() => void copy(key, text)}>
+          {copied === key ? "Kopiert" : "Kopieren"}
+        </button>
+      </div>
+    </>
+  );
+  return (
+    <section className="card">
+      <h2>Werbe-Klick merken (Anfragen der Werbung zuordnen)</h2>
+      <p className="small">
+        Die Klick-Kennung einer Anzeige (gclid/fbclid) steht nur in der Adresse der ersten Seite nach dem Klick. Wer weiterklickt
+        und erst auf der Kontaktseite anfragt, kommt ohne sie an – die Anfrage zählt dann nicht unter Werbung. Dieses Skript merkt
+        sich die Kennung <strong>nur mit Einwilligung im Cookie-Banner</strong> für höchstens 90 Tage im Browser des Besuchers und
+        gibt sie an das Anfrageformular, das Energiekonzept und die WordPress-Formulare (Contact Form 7) weiter. Bei Widerruf wird
+        sie gelöscht. Gespeichert werden nur Klick-Kennung, Kampagnen-Angaben (UTM) und der Klick-Zeitpunkt.
+      </p>
+      <ol className="small">
+        <li>
+          In WordPress unter <strong>Borlabs Cookie → Dienste</strong> einen neuen Dienst anlegen (wie „Besuchserkennung“): Gruppe{" "}
+          <strong>Marketing</strong>, Name „Werbe-Klick merken (Müller systems)“, ID <code>mc-werbung</code>, Anbieter: Müller
+          systems GmbH, Speicherdauer: 90 Tage, Speicherort: Local Storage (<code>mc_ad</code>).
+        </li>
+        <li>Beschreibung, Opt-in-Code und Opt-out-Code von unten übernehmen, Dienst aktivieren, speichern.</li>
+        <li>
+          Im Plugin <strong>Code Snippets</strong> im Schnipsel für die Kontaktformulare in der Liste der gesendeten Felder eine Zeile
+          ergänzen (siehe unten).
+        </li>
+        <li>Datenschutzerklärung um den Dienst ergänzen (Text wie bei der Beschreibung).</li>
+      </ol>
+      {block("ad-desc", "Beschreibung für Borlabs / Datenschutzerklärung", AD_DESCRIPTION, 4)}
+      {block("ad-in", "Opt-in-Code", adOptIn(url))}
+      {block("ad-out", "Opt-out-Code", AD_OPT_OUT)}
+      {block("ad-php", "Zusätzliche Zeile im WordPress-Schnipsel (in das Array, das an das Cockpit geschickt wird)", AD_PHP_LINE)}
+      <p className="hint">
+        Ohne Einwilligung passiert nichts – dann zählt wie bisher nur die Adresse der Formularseite. Die Seitenadresse hat immer
+        Vorrang (neuester Klick). Ob es wirkt, sehen Sie unter Werbung in der Spalte „Anfragen“.
+      </p>
+    </section>
   );
 }

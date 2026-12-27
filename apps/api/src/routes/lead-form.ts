@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { requestSubscription } from "../doi/service.js";
+import { adClickReceiverScript } from "../web/ad-click.js";
 import { consentText } from "../doi/texts.js";
 import { verifyTurnstile } from "../doi/turnstile.js";
 import { sameSecret } from "../leads/google-ads.js";
@@ -191,6 +192,7 @@ export function leadFormRoutes(deps: AppDeps) {
   <p id="msg" role="status" aria-live="polite"></p>
 </form>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer nonce="${nonce}"></script>
+<script nonce="${nonce}">${adClickReceiverScript(originsOf(env))}</script>
 <script nonce="${nonce}">
 (() => {
   const cfg = ${config};
@@ -216,7 +218,7 @@ export function leadFormRoutes(deps: AppDeps) {
         body: JSON.stringify({ submissionId, firstName: f.firstName.value, lastName: f.lastName.value, email, phone,
           postalCode: f.postalCode.value, city: f.city.value, message: f.message.value,
           answers: interest ? { "Interesse": interest } : {}, newsletter: f.newsletter.checked, website: f.website.value,
-          turnstileToken, formName: cfg.source, pageUrl: cfg.pageUrl || document.referrer || location.href, tracking: cfg.tracking }) });
+          turnstileToken, formName: cfg.source, pageUrl: cfg.pageUrl || document.referrer || location.href, tracking: window.mcAdMerge ? window.mcAdMerge(cfg.tracking) : cfg.tracking }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) { f.querySelectorAll("input,button,textarea").forEach((x) => x.disabled = true);
         if (data.visitor && parent !== window) (cfg.origins || []).forEach((o) => { try { parent.postMessage({ type: "pv-visitor", token: data.visitor }, o); } catch {} });

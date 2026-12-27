@@ -15,6 +15,7 @@ import {
   SCALE_LABELS,
 } from "@pv/shared";
 import { Hono } from "hono";
+import { adClickReceiverScript } from "../web/ad-click.js";
 import { BUILDING_JPG, LOGO_NEGATIVE_PNG } from "../brand/energy-assets.js";
 import { energyConceptMail } from "../energy/mail.js";
 import { ENERGY_PAGE_CSS, ENERGY_PAGE_SCRIPT } from "../energy/page-assets.js";
@@ -116,6 +117,7 @@ export function energyConceptRoutes(deps: AppDeps) {
 </header>
 <main id="app" aria-live="polite"><noscript><p>Bitte aktivieren Sie JavaScript, um Ihr Energiekonzept zu erstellen.</p></noscript></main>
 <script type="application/json" id="ec-config">${config}</script>
+<script nonce="${nonce}">${adClickReceiverScript(originsOf(env))}</script>
 <script nonce="${nonce}">${ENERGY_PAGE_SCRIPT}</script>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=ecTurnstileReady" async defer nonce="${nonce}"></script>
 </body></html>`);

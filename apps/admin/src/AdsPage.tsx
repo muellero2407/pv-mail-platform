@@ -256,7 +256,8 @@ export function AdsPage() {
         {metric === "leads" && fig.leads === 0 && (
           <p className="hint">
             Noch keine Anfrage über einen Anzeigen-Klick erkannt. Gezählt werden Lead-Formulare von Google/Meta und Website-Anfragen, die mit gclid/fbclid oder
-            Werbe-UTM ankommen – dafür muss das Anfrageformular per Einbau-Code auf der Zielseite der Anzeige stehen.
+            Werbe-UTM ankommen. Fragen Besucher erst auf einer späteren Seite an, hilft „Werbe-Klick merken“ unter{" "}
+            <a href="#/einstellungen/formulare">Einstellungen → Formulare</a> (nur mit Einwilligung im Cookie-Banner).
           </p>
         )}
         {metric === "conversions" && <p className="hint">Conversions zählt die Werbeplattform selbst (z. B. Google-Tag auf der Website, Anrufe) – unabhängig vom Cockpit.</p>}
@@ -348,7 +349,7 @@ export function AdsPage() {
             </li>
             <li>
               <strong>Anfragen</strong> zählt, was wirklich im Marketing Cockpit ankam: Lead-Formulare von Google/Meta sowie Website-Anfragen mit Klick-Kennung
-              (gclid/fbclid) oder Werbe-UTM. Die Kampagne wird über die ID oder den Kampagnennamen in <code>utm_campaign</code> zugeordnet. Website-Anfragen ohne
+              (gclid/fbclid) oder Werbe-UTM – aus der Adresse der Formularseite oder, mit Einwilligung, aus dem gemerkten Werbe-Klick. Die Kampagne wird über die ID oder den Kampagnennamen in <code>utm_campaign</code> zugeordnet. Website-Anfragen ohne
               Werbung im Zeitraum: {data.organicLeads}.
             </li>
             <li>

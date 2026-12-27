@@ -10,11 +10,13 @@ import {
   visitScript,
   webVisitOverview,
 } from "../web/visits.js";
+import { adClickScript } from "../web/ad-click.js";
 
 /**
  * Öffentlich (Public-Worker, Pfad /f):
  *   GET  /f/v.js – Skript für die Website (als Opt-in-Code im Borlabs-Dienst)
  *   POST /f/v    – Seitenaufruf (Beacon, text/plain); Antwort immer 204
+ *   GET  /f/a.js – Werbe-Klick merken (Opt-in-Code eines eigenen Borlabs-Dienstes, siehe web/ad-click.ts)
  */
 export function webVisitPublicRoutes() {
   const app = new Hono<AppEnv>();
@@ -29,6 +31,14 @@ export function webVisitPublicRoutes() {
       "X-Content-Type-Options": "nosniff",
     });
   });
+
+  app.get("/a.js", (c) =>
+    c.body(adClickScript(), 200, {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "public, max-age=600",
+      "X-Content-Type-Options": "nosniff",
+    }),
+  );
 
   app.post("/v", async (c) => {
     try {
