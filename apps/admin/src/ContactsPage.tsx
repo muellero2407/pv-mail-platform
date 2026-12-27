@@ -71,14 +71,6 @@ export function ContactsPage({ tab }: { tab: ContactsTab }) {
   const close = useCallback(() => setOpen(null), []);
   return (
     <>
-      <div className="tabs" role="tablist">
-        <a href="#/kontakte" role="tab" aria-selected={tab === "alle"} className={tab === "alle" ? "active" : ""}>
-          Alle Kontakte
-        </a>
-        <a href="#/kontakte/sperrliste" role="tab" aria-selected={tab === "sperrliste"} className={tab === "sperrliste" ? "active" : ""}>
-          Sperrliste
-        </a>
-      </div>
       {tab === "sperrliste" ? (
         <SuppressionsPage />
       ) : (

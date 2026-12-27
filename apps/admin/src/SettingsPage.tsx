@@ -15,42 +15,41 @@ import { CustomFieldsSettings } from "./CustomFieldsSettings";
 import { ScoringSettings } from "./ScoringSettings";
 import { WebVisitsSettings } from "./WebVisitsSettings";
 import { ExistingCustomersSettings } from "./ExistingCustomersSettings";
-import { GeoSettings } from "./GeoSettings";
-import { GridSettings } from "./GridSettings";
-import { PlantsSettings } from "./PlantsSettings";
 import { LeadsPage } from "./LeadsPage";
 import { AutoBackupCard } from "./AutoBackupCard";
 import { MediaLibrary } from "./newsletter/Editor";
 import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 import { WhatsAppSettings } from "./WhatsAppPage";
+import { SetupSettings } from "./SetupSettings";
 
-export type SettingsSection = "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "regionen" | "netzbetreiber" | "anlagen" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
+export type SettingsSection = "einrichtung" | "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
-export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; perm?: Permission }[] = [
-  { perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile" },
-  { perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen" },
-  { perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter" },
-  { perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails" },
-  { perm: "content.edit", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung" },
-  { perm: "content.edit", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung" },
-  { perm: "content.edit", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen" },
-  { perm: "content.edit", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen" },
-  { id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
-  { id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm" },
-  { id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)" },
-  { id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website" },
-  { id: "regionen", label: "Umkreis & Regionen", hint: "Firmensitz, Landkreise" },
-  { id: "netzbetreiber", label: "Netzbetreiber", hint: "Netzgebiete je PLZ, Ansprechpartner" },
-  { id: "anlagen", label: "PV-Anlagen (Register)", hint: "Anlagen, Speicher, Marktzahlen je PLZ" },
-  { id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster" },
-  { id: "formulare", label: "Formulare & Lead-Quellen", hint: "Website, Google Ads, Meta" },
-  { id: "whatsapp", label: "WhatsApp", hint: "Cloud API, Einrichtung, Postfach" },
-  { id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)" },
-  { id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung" },
-  { id: "import", label: "Importe", hint: "HubSpot-Kontakte" },
-  { perm: "users", id: "benutzer", label: "Benutzer", hint: "Wer darf was im Cockpit" },
-  { id: "system", label: "System", hint: "Status, Testmail, Datensicherung" },
+export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "Anfragen & Bewertung" | "Verbindungen" | "Verwaltung";
+
+/** Reihenfolge = Reihenfolge in der linken Leiste; Bereiche mit gleicher Gruppe stehen unter einer Überschrift. */
+export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
+  { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
+  { group: "Gestaltung", perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
+  { group: "Gestaltung", perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
+  { group: "Gestaltung", perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter", keywords: "bewertung rezension zitat" },
+  { group: "Gestaltung", perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung" },
+  { group: "Empfänger & Inhalte", perm: "content.edit", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung", keywords: "abmeldung häufigkeit pause" },
+  { group: "Empfänger & Inhalte", perm: "content.edit", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen", keywords: "klick wärmepumpe speicher" },
+  { group: "Empfänger & Inhalte", perm: "content.edit", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen", keywords: "tag" },
+  { group: "Empfänger & Inhalte", id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
+  { group: "Empfänger & Inhalte", id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)", keywords: "uwg kunden einwilligung" },
+  { group: "Empfänger & Inhalte", perm: "content.edit", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung", keywords: "nps umfrage bewertung" },
+  { group: "Anfragen & Bewertung", id: "formulare", label: "Formulare & Anfrage-Quellen", hint: "Website, Google Ads, Meta", keywords: "einbau code borlabs werbe-klick turnstile lead" },
+  { group: "Anfragen & Bewertung", id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm", keywords: "punkte heiß warm" },
+  { group: "Anfragen & Bewertung", id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website", keywords: "borlabs tracking" },
+  { group: "Anfragen & Bewertung", id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster", keywords: "auftrag status attribution" },
+  { group: "Verbindungen", id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung", keywords: "crm abgleich sync" },
+  { group: "Verbindungen", id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)", keywords: "google meta facebook conversions" },
+  { group: "Verbindungen", id: "whatsapp", label: "WhatsApp", hint: "Cloud API, Einrichtung", keywords: "meta chat" },
+  { group: "Verbindungen", id: "import", label: "Importe", hint: "HubSpot-Kontakte", keywords: "hubspot csv" },
+  { group: "Verwaltung", perm: "users", id: "benutzer", label: "Benutzer", hint: "Wer darf was im Cockpit", keywords: "rolle rechte zugang" },
+  { group: "Verwaltung", id: "system", label: "System", hint: "Status, Testmail, Datensicherung", keywords: "sicherung backup testmail" },
 ];
 
 /** Einstellungsbereiche, die jemand mit diesen Rechten bearbeiten darf (ohne Angabe: Systemeinstellungen). */
@@ -60,16 +59,39 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
   const sections = visibleSettings(account);
   const email = account.email;
   const allowed = sections.some((s) => s.id === section);
+  const [filter, setFilter] = useState("");
+  const q = filter.trim().toLowerCase();
+  const matching = q ? sections.filter((s) => `${s.label} ${s.hint} ${s.group} ${s.keywords ?? ""}`.toLowerCase().includes(q)) : sections;
+  const groups: [SettingsGroup, typeof sections][] = [];
+  for (const s of matching) {
+    const last = groups[groups.length - 1];
+    if (last && last[0] === s.group) last[1].push(s);
+    else groups.push([s.group, [s]]);
+  }
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Einstellungen">
         <div className="settings-title">Einstellungen</div>
-        {sections.map((s) => (
-          <a key={s.id} href={`#/einstellungen/${s.id}`} className={s.id === section ? "active" : ""}>
-            <span>{s.label}</span>
-            <small>{s.hint}</small>
-          </a>
+        <input
+          className="settings-search"
+          type="search"
+          placeholder="Einstellung suchen …"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label="Einstellung suchen"
+        />
+        {groups.map(([group, items]) => (
+          <div key={group} className="settings-group">
+            {group !== "Start" && <div className="settings-group-title">{group}</div>}
+            {items.map((s) => (
+              <a key={s.id} href={`#/einstellungen/${s.id}`} className={s.id === section ? "active" : ""}>
+                <span>{s.label}</span>
+                <small>{s.hint}</small>
+              </a>
+            ))}
+          </div>
         ))}
+        {!groups.length && <p className="hint" style={{ padding: "4px 10px" }}>Nichts gefunden.</p>}
       </nav>
       <div className="settings-body">
         {!allowed ? (
@@ -80,6 +102,8 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
               {sections.length ? "Links sehen Sie die Bereiche, die Sie bearbeiten dürfen." : "Bitte wenden Sie sich an einen Administrator."}
             </p>
           </section>
+        ) : section === "einrichtung" ? (
+          <SetupSettings />
         ) : section === "marke" ? (
           <BrandPage />
         ) : section === "mediathek" ? (
@@ -110,12 +134,6 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
           <ExistingCustomersSettings />
         ) : section === "besuche" ? (
           <WebVisitsSettings />
-        ) : section === "regionen" ? (
-          <GeoSettings />
-        ) : section === "netzbetreiber" ? (
-          <GridSettings />
-        ) : section === "anlagen" ? (
-          <PlantsSettings />
         ) : section === "auswertung" ? (
           <AttributionSettings />
         ) : section === "formulare" ? (

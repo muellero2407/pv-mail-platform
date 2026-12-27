@@ -12,9 +12,32 @@ import { NewsletterPage } from "./NewsletterPage";
 import { OverviewPage } from "./OverviewPage";
 import { SegmentsPage } from "./SegmentsPage";
 import { SETTINGS_SECTIONS, SettingsPage, visibleSettings, type SettingsSection } from "./SettingsPage";
+import { GeoSettings } from "./GeoSettings";
+import { GridSettings } from "./GridSettings";
+import { PlantsSettings } from "./PlantsSettings";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
+import { SearchPalette } from "./SearchPalette";
 
-type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "einstellungen";
+type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
+type Area = "start" | "kontakte" | "marketing" | "werbung" | "markt" | "einstellungen";
+type MarketTab = "anlagen" | "netzbetreiber" | "regionen";
+const AREA_OF: Record<Page, Area> = {
+  start: "start",
+  kontakte: "kontakte",
+  leads: "kontakte",
+  whatsapp: "kontakte",
+  newsletter: "marketing",
+  automationen: "marketing",
+  zielgruppen: "marketing",
+  werbung: "werbung",
+  karte: "markt",
+  markt: "markt",
+  einstellungen: "einstellungen",
+};
+const marketTabFromHash = (): MarketTab => {
+  const t = /^#\/markt\/([\w-]+)/.exec(window.location.hash)?.[1];
+  return t === "netzbetreiber" || t === "regionen" ? t : "anlagen";
+};
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const waThreadFromHash = (): string | null => /^#\/whatsapp\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const automationIdFromHash = (): string | null => /^#\/automationen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
@@ -26,9 +49,15 @@ const LEGACY: Record<string, string> = {
   "#/photovate": "#/einstellungen/photovate",
   "#/import": "#/einstellungen/import",
   "#/sperrliste": "#/kontakte/sperrliste",
+  "#/anfragen": "#/leads",
+  "#/markt": "#/karte",
+  // Marktdaten sind aus den Einstellungen in den Bereich „Markt“ umgezogen.
+  "#/einstellungen/anlagen": "#/markt/anlagen",
+  "#/einstellungen/netzbetreiber": "#/markt/netzbetreiber",
+  "#/einstellungen/regionen": "#/markt/regionen",
 };
 function normalizeHash() {
-  const target = LEGACY[window.location.hash];
+  const target = LEGACY[window.location.hash] ?? (window.location.hash.startsWith("#/einstellungen/anlagen?") ? "#/markt/anlagen" : undefined);
   if (target) window.history.replaceState(null, "", target);
 }
 const pageFromHash = (): Page => {
@@ -42,12 +71,13 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/whatsapp")) return "whatsapp";
   if (h.startsWith("#/werbung")) return "werbung";
   if (h.startsWith("#/karte")) return "karte";
+  if (h.startsWith("#/markt")) return "markt";
   if (h.startsWith("#/einstellungen")) return "einstellungen";
   return "start";
 };
 const settingsSectionFromHash = (): SettingsSection => {
   const id = /^#\/einstellungen\/([\w-]+)/.exec(window.location.hash)?.[1];
-  return SETTINGS_SECTIONS.find((s) => s.id === id)?.id ?? "marke";
+  return SETTINGS_SECTIONS.find((s) => s.id === id)?.id ?? "einrichtung";
 };
 // Markierung „neue Leads“: Zeitpunkt des letzten Besuchs der Leads-Seite (nur in diesem Browser).
 const LEADS_SEEN_KEY = "pv.leadsSeenAt";
@@ -75,6 +105,7 @@ export function App() {
   const [waUnread, setWaUnread] = useState(0);
   const [section, setSection] = useState<SettingsSection>(settingsSectionFromHash);
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
+  const [marketTab, setMarketTab] = useState<MarketTab>(marketTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
 
   // Platzhalter aus eigenen Feldern für Editor und Vorschau.
@@ -118,6 +149,7 @@ export function App() {
       setWaThread(waThreadFromHash());
       setSection(settingsSectionFromHash());
       setContactsTab(contactsTabFromHash());
+      setMarketTab(marketTabFromHash());
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", onHash);
@@ -174,6 +206,45 @@ export function App() {
   }
   if (!me) return <main className="page"><p>Lade …</p></main>;
   const settingsHome = visibleSettings(me)[0]?.id;
+  const area = AREA_OF[page];
+  // Vertrieb arbeitet mit Kontakten, Anfragen und Markt – Marketing und Werbung blendet das Menü aus.
+  const salesView = !me.setup && me.role === "sales";
+  const AREAS: { id: Area; label: string; href: string; show: boolean; badge: number; badgeTitle?: string }[] = [
+    { id: "start", label: "Start", href: "#/", show: true, badge: 0 },
+    {
+      id: "kontakte",
+      label: "Kontakte",
+      href: "#/kontakte",
+      show: true,
+      badge: newLeads + Math.max(0, waUnread),
+      badgeTitle: "Neue Anfragen und ungelesene WhatsApp-Gespräche",
+    },
+    { id: "marketing", label: "Marketing", href: "#/newsletter", show: !salesView, badge: 0 },
+    { id: "werbung", label: "Werbung", href: "#/werbung", show: !salesView, badge: 0 },
+    { id: "markt", label: "Markt", href: "#/karte", show: true, badge: 0 },
+  ];
+  const SUBNAV: Partial<Record<Area, { page: Page; tab?: string; label: string; href: string; badge?: number; badgeTitle?: string; show?: boolean }[]>> = {
+    kontakte: [
+      { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte" },
+      { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch` },
+      { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 },
+      { page: "kontakte", tab: "sperrliste", label: "Sperrliste", href: "#/kontakte/sperrliste" },
+    ],
+    marketing: [
+      { page: "newsletter", label: "Newsletter", href: "#/newsletter" },
+      { page: "automationen", label: "Automationen", href: "#/automationen" },
+      { page: "zielgruppen", label: "Zielgruppen", href: "#/zielgruppen" },
+    ],
+    markt: [
+      { page: "karte", label: "Karte", href: "#/karte" },
+      { page: "markt", tab: "anlagen", label: "PV-Anlagen", href: "#/markt/anlagen" },
+      { page: "markt", tab: "netzbetreiber", label: "Netzbetreiber", href: "#/markt/netzbetreiber" },
+      { page: "markt", tab: "regionen", label: "Regionen", href: "#/markt/regionen" },
+    ],
+  };
+  const subnav = SUBNAV[area]?.filter((t) => t.show !== false);
+  const subActive = (t: { page: Page; tab?: string }) =>
+    t.page === page && (!t.tab || t.tab === (page === "kontakte" ? contactsTab : page === "markt" ? marketTab : t.tab));
 
   return (
     <>
@@ -183,33 +254,19 @@ export function App() {
           <span>Marketing Cockpit</span>
         </a>
         <nav className="nav">
-          <a href="#/" className={page === "start" ? "active" : ""}>Übersicht</a>
-          <a href="#/newsletter" className={page === "newsletter" ? "active" : ""}>Newsletter</a>
-          <a href="#/automationen" className={page === "automationen" ? "active" : ""}>Automationen</a>
-          <a href="#/zielgruppen" className={page === "zielgruppen" ? "active" : ""}>Zielgruppen</a>
-          <a href="#/kontakte" className={page === "kontakte" ? "active" : ""}>Kontakte</a>
-          <a href="#/leads" className={page === "leads" ? "active" : ""}>
-            Leads
-            {newLeads > 0 && (
-              <span className="nav-badge" title={`${newLeads} neue Anfrage(n) seit deinem letzten Besuch`}>
-                {newLeads > 99 ? "99+" : newLeads}
-              </span>
-            )}
-          </a>
-          {waUnread >= 0 && (
-            <a href="#/whatsapp" className={page === "whatsapp" ? "active" : ""}>
-              WhatsApp
-              {waUnread > 0 && (
-                <span className="nav-badge" title={`${waUnread} Gespräch(e) mit ungelesenen Nachrichten`}>
-                  {waUnread > 99 ? "99+" : waUnread}
+          {AREAS.filter((a) => a.show).map((a) => (
+            <a key={a.id} href={a.href} className={area === a.id ? "active" : ""}>
+              {a.label}
+              {a.badge > 0 && (
+                <span className="nav-badge" title={a.badgeTitle}>
+                  {a.badge > 99 ? "99+" : a.badge}
                 </span>
               )}
             </a>
-          )}
-          <a href="#/werbung" className={page === "werbung" ? "active" : ""}>Werbung</a>
-          <a href="#/karte" className={page === "karte" ? "active" : ""}>Karte</a>
+          ))}
         </nav>
         <span className="spacer" />
+        <SearchPalette account={me} />
         {settingsHome && (
           <a href={`#/einstellungen/${settingsHome}`} className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
             ⚙ Einstellungen
@@ -221,7 +278,21 @@ export function App() {
         </span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "karte" ? "page-map" : ""}`}>
+      {subnav && (
+        <nav className="subnav" aria-label="Unterbereiche">
+          {subnav.map((t) => (
+            <a key={t.href} href={t.href} className={subActive(t) ? "active" : ""}>
+              {t.label}
+              {!!t.badge && t.badge > 0 && (
+                <span className="nav-badge" title={t.badgeTitle}>
+                  {t.badge > 99 ? "99+" : t.badge}
+                </span>
+              )}
+            </a>
+          ))}
+        </nav>
+      )}
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""}`}>
         {page === "einstellungen" ? (
           <SettingsPage section={section} account={me} />
         ) : page === "automationen" ? (
@@ -236,6 +307,8 @@ export function App() {
           <WhatsAppPage id={waThread} />
         ) : page === "werbung" ? (
           <AdsPage />
+        ) : page === "markt" ? (
+          marketTab === "netzbetreiber" ? <GridSettings /> : marketTab === "regionen" ? <GeoSettings /> : <PlantsSettings />
         ) : page === "karte" ? (
           <Suspense fallback={<div className="card">Karte wird geladen …</div>}>
             <MapPage />
@@ -243,7 +316,7 @@ export function App() {
         ) : page === "newsletter" ? (
           <NewsletterPage id={newsletterId} />
         ) : (
-          <OverviewPage />
+          <OverviewPage account={me} leadsSince={leadsSeenAt()} />
         )}
       </main>
       {forbidden && (

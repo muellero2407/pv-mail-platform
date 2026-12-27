@@ -167,7 +167,7 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
 
   return (
     <>
-      <h1>{mode === "setup" ? "Formulare & Lead-Quellen" : "Leads"}</h1>
+      <h1>{mode === "setup" ? "Formulare & Anfrage-Quellen" : "Anfragen"}</h1>
       {mode === "list" && (
         <p className="muted">
           Anfragen von der Website, aus Google- und Meta-Anzeigen. Einbau-Code und Anbindungen:{" "}

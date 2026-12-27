@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AUTOMATION_TRIGGERS, buildFlow, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
+import { AUTOMATION_TRIGGERS, buildFlow, findAutomationTemplate, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { resetTriggerStateStmts, triggerPreview } from "../automations/triggers.js";
 import { loadWebVisitSettings } from "../web/visits.js";
@@ -58,6 +58,50 @@ export function automationRoutes(deps: AppDeps = {}) {
     )
       .bind(id, name, trigger, now, now, c.get("user").email)
       .run();
+    return c.json({ id }, 201);
+  });
+
+  /** Fertige Vorlage als Entwurf anlegen: Auslöser, Schritte und leere Mails mit Betreff. */
+  app.post("/from-template", async (c) => {
+    const body = await c.req.json<{ templateId?: unknown }>().catch(() => ({}) as { templateId?: unknown });
+    const tpl = findAutomationTemplate(body.templateId);
+    if (!tpl) return c.json({ error: "unknown_template" }, 400);
+    const db = c.env.DB;
+    const now = new Date().toISOString();
+    const by = c.get("user").email;
+    const id = newId();
+    const mailIds = new Map<string, string>();
+    const stmts: D1PreparedStatement[] = [];
+    for (const m of tpl.emails) {
+      const templateId = newId();
+      const cid = newId();
+      mailIds.set(m.key, cid);
+      const name = `${tpl.name} – ${m.name}`.slice(0, 200);
+      stmts.push(
+        db.prepare(`INSERT INTO templates (id, channel, name, subject, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, ?)`).bind(templateId, name, m.subject, now, now),
+        db
+          .prepare(
+            `INSERT INTO campaigns (id, channel, name, subject, template_id, status, automation_id, created_at, updated_at) VALUES (?, 'email', ?, ?, ?, 'draft', ?, ?, ?)`,
+          )
+          .bind(cid, name, m.subject, templateId, id, now, now),
+      );
+    }
+    const steps = tpl.steps.map((s, i) =>
+      s.type === "email"
+        ? { id: `t${i}`, type: "email", campaignId: mailIds.get(s.email) ?? "", mode: s.mode, ...(s.customers ? { customers: true } : {}) }
+        : { id: `t${i}`, ...s },
+    );
+    const def = normalizeDefinition({ steps });
+    const cfg = normalizeTriggerConfig(tpl.trigger, tpl.triggerConfig);
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO automations (id, name, trigger_type, trigger_config, definition, status, created_at, updated_at, updated_by)
+           VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)`,
+        )
+        .bind(id, tpl.name, tpl.trigger, JSON.stringify(cfg), JSON.stringify(def), now, now, by),
+      ...stmts,
+    ]);
     return c.json({ id }, 201);
   });
 

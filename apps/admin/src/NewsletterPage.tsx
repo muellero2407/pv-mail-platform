@@ -41,6 +41,7 @@ function NewsletterList() {
   const [filter, setFilter] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const load = useCallback(() => {
     newsletterApi
@@ -60,14 +61,12 @@ function NewsletterList() {
   useEffect(() => {
     if (window.location.hash === "#/newsletter?neu=1") {
       window.history.replaceState(null, "", "#/newsletter");
-      void create();
+      setStarting(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur einmal beim Öffnen
   }, []);
 
-  async function create() {
-    const name = window.prompt("Name des Newsletters (nur intern sichtbar):", "Newsletter " + new Date().toLocaleDateString("de-DE", { month: "long", year: "numeric" }));
-    if (name === null) return;
+  async function create(name: string) {
     setBusy(true);
     try {
       const { id } = await newsletterApi.create(name);
@@ -128,10 +127,19 @@ function NewsletterList() {
   return (
     <>
       <h1>Newsletter</h1>
+      {starting && (
+        <NewNewsletterDialog
+          items={items ?? []}
+          busy={busy}
+          onClose={() => setStarting(false)}
+          onCreate={(name) => void create(name)}
+          onCopy={(id) => void duplicate(id)}
+        />
+      )}
       <section className="card">
         <div className="row wrap actionbar">
-          <button type="button" onClick={() => void create()} disabled={busy}>
-            Neuer Newsletter
+          <button type="button" onClick={() => setStarting(true)} disabled={busy}>
+            + Neuer Newsletter
           </button>
           <a href="#/einstellungen/marke" className="button secondary-link">Markenvorlage (CI)</a>
           <div className="row" style={{ alignItems: "center", gap: 6, marginLeft: "auto" }}>
@@ -235,5 +243,77 @@ function rate(n: number | undefined, of: number | undefined) {
     <>
       <strong>{pct(n ?? 0, of)}</strong> <span className="muted">({n ?? 0})</span>
     </>
+  );
+}
+
+/** „Neuer Newsletter“: leer mit Markenvorlage beginnen oder einen vorhandenen als Vorlage kopieren. */
+function NewNewsletterDialog({
+  items,
+  busy,
+  onClose,
+  onCreate,
+  onCopy,
+}: {
+  items: CampaignListItem[];
+  busy: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => void;
+  onCopy: (id: string) => void;
+}) {
+  const [name, setName] = useState("Newsletter " + new Date().toLocaleDateString("de-DE", { month: "long", year: "numeric" }));
+  const [copyId, setCopyId] = useState("");
+  // Zuletzt versendete zuerst, danach Entwürfe – höchstens 30.
+  const sources = [...items.filter((i) => i.status === "sent"), ...items.filter((i) => i.status !== "sent")].slice(0, 30);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="modal" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal-box" style={{ width: "min(720px, 100%)" }} role="dialog" aria-label="Neuer Newsletter">
+        <h2 style={{ marginTop: 0 }}>Neuer Newsletter</h2>
+        <p className="muted small">Danach geht es im Editor weiter: rechts oben steht, was noch fehlt (Betreff, Empfänger, Testmail, Versand).</p>
+        <div className="tpl-grid">
+          <div className="tpl">
+            <div className="em" aria-hidden="true">📄</div>
+            <b>Leer mit Markenvorlage</b>
+            <div className="flow">Kopf, Fußzeile, Farben und Schriften sind schon da.</div>
+            <label className="small">
+              Name (nur intern)
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
+            </label>
+            <button type="button" disabled={busy || !name.trim()} onClick={() => onCreate(name.trim())}>
+              Anlegen
+            </button>
+          </div>
+          <div className="tpl">
+            <div className="em" aria-hidden="true">📋</div>
+            <b>Vorhandenen kopieren</b>
+            <div className="flow">Inhalt, Gestaltung, Empfänger und Einstellungen werden übernommen – das Original bleibt unverändert.</div>
+            <label className="small">
+              Vorlage
+              <select value={copyId} onChange={(e) => setCopyId(e.target.value)}>
+                <option value="">– wählen –</option>
+                {sources.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name}
+                    {i.status === "sent" ? " (versendet)" : " (Entwurf)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" disabled={busy || !copyId} onClick={() => onCopy(copyId)}>
+              Kopie anlegen
+            </button>
+          </div>
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+          <button type="button" className="secondary" onClick={onClose}>
+            Abbrechen
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

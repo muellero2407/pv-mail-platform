@@ -68,7 +68,7 @@ export function PlantsSettings() {
   const k = data.counts;
   return (
     <>
-      <h1>PV-Anlagen (Register)</h1>
+      <h1>PV-Anlagen</h1>
       <p className="muted">
         Daten aus dem Marktstammdatenregister der Bundesnetzagentur: Leistung, Inbetriebnahme, Speicher und Ende der EEG-Vergütung. Anlagen von Firmen und
         größere Anlagen stehen dort mit Anschrift und werden über die Anschrift vorgeschlagen (das Team bestätigt im Kontaktfenster). Private Kleinanlagen

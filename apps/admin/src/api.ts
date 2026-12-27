@@ -617,3 +617,43 @@ export const whatsappApi = {
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contact: (id: string) => request<{ threads: WaThread[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
 };
+
+// ---------- Arbeitsplatz: Heute zu tun, Einrichtung, Schnellsuche ----------
+export interface Todos {
+  newLeads: { count: number; oldest: string | null };
+  whatsappUnread: number;
+  registrationsReview: number;
+  plantSuggestions: number;
+  crmWritesFailed: { count: number; lastError: string | null };
+  conversionsFailed: number;
+  hotContacts: number;
+  detractors: number;
+  scheduled: { id: string; name: string; scheduled_at: string; recipients_total: number | null }[];
+  running: { id: string; name: string; status: string; abTesting: boolean; decideAt: string | null }[];
+  syncProblem: { status: string; finished_at: string | null; started_at: string } | null;
+  backupProblem: { at: string; message: string } | null;
+  adAccountErrors: { platform: string; name: string | null; last_error: string }[];
+}
+export type SetupState = "ok" | "wait" | "missing" | "manual";
+export interface SetupItem {
+  id: string;
+  title: string;
+  state: SetupState;
+  detail: string;
+  section: string;
+  manual?: boolean;
+  essential?: boolean;
+}
+export interface SearchResult {
+  contacts: { id: string; first_name: string | null; last_name: string | null; company: string | null; email: string | null; postal_code: string | null; city: string | null; status: string }[];
+  campaigns: { id: string; name: string; status: string; subject: string | null }[];
+  automations: { id: string; name: string; status: string }[];
+  segments: { id: string; name: string }[];
+}
+export const workspaceApi = {
+  todos: (leadsSince?: string | null) => request<Todos>(`/api/admin/workspace/todos${leadsSince ? `?leadsSince=${encodeURIComponent(leadsSince)}` : ""}`),
+  setup: () => request<{ items: SetupItem[] }>("/api/admin/workspace/setup"),
+  markSetup: (id: string, done: boolean) =>
+    request<{ items: SetupItem[] }>(`/api/admin/workspace/setup/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ done }) }),
+  search: (q: string) => request<SearchResult>(`/api/admin/workspace/search?q=${encodeURIComponent(q)}`),
+};

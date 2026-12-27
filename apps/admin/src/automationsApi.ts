@@ -75,6 +75,7 @@ const u = (id: string) => `${base}/${encodeURIComponent(id)}`;
 export const automationsApi = {
   list: () => request<{ items: AutomationListItem[] }>(base),
   create: (name: string, trigger_type: AutomationTrigger) => request<{ id: string }>(base, { method: "POST", body: JSON.stringify({ name, trigger_type }) }),
+  fromTemplate: (templateId: string) => request<{ id: string }>(`${base}/from-template`, { method: "POST", body: JSON.stringify({ templateId }) }),
   get: (id: string) => request<AutomationDetail>(u(id)),
   save: (id: string, body: { name?: string; trigger_type?: AutomationTrigger; trigger_config?: TriggerConfig; definition?: AutomationDefinition }) =>
     request<{ ok: true }>(u(id), { method: "PUT", body: JSON.stringify(body) }),

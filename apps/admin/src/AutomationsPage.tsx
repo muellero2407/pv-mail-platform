@@ -1,4 +1,5 @@
 import {
+  AUTOMATION_TEMPLATES,
   AUTOMATION_TRIGGER_LABEL,
   buildFlow,
   CONDITION_FIELDS,
@@ -83,11 +84,27 @@ function AutomationList() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [trigger, setTrigger] = useState<AutomationTrigger>("lead.received");
+  const [showTemplates, setShowTemplates] = useState(() => window.location.hash.includes("vorlagen=1"));
+  const [busyTpl, setBusyTpl] = useState<string | null>(null);
+
+  async function applyTemplate(id: string) {
+    setBusyTpl(id);
+    try {
+      const r = await automationsApi.fromTemplate(id);
+      window.location.hash = `#/automationen/${r.id}`;
+    } catch (e) {
+      setError(errText(e));
+      setBusyTpl(null);
+    }
+  }
 
   useEffect(() => {
     automationsApi
       .list()
-      .then((r) => setItems(r.items))
+      .then((r) => {
+        setItems(r.items);
+        if (!r.items.length) setShowTemplates(true);
+      })
       .catch((e: unknown) => setError(errText(e)));
   }, []);
 
@@ -106,6 +123,38 @@ function AutomationList() {
       <p className="muted">
         Automatische Abläufe: ein Auslöser (z. B. neue Anfrage), danach Schritte wie Warten, E-Mail, Team benachrichtigen oder Merkmal setzen.
       </p>
+      <section className="card">
+        <div className="row" style={{ alignItems: "center" }}>
+          <h2 style={{ margin: 0, flex: 1 }}>Mit einer Vorlage starten</h2>
+          <button type="button" className="secondary" onClick={() => setShowTemplates((v) => !v)}>
+            {showTemplates ? "Ausblenden" : `${AUTOMATION_TEMPLATES.length} Vorlagen anzeigen`}
+          </button>
+        </div>
+        {showTemplates && (
+          <>
+            <p className="hint">
+              Eine Vorlage legt einen Entwurf an: Auslöser, Schritte und leere Mails mit Betreff. Nichts läuft, bevor Sie die Mails gestalten und
+              „Aktivieren“ klicken – alles lässt sich danach anpassen.
+            </p>
+            <div className="tpl-grid">
+              {AUTOMATION_TEMPLATES.map((t) => (
+                <div key={t.id} className="tpl">
+                  <div className="em" aria-hidden="true">
+                    {t.icon}
+                  </div>
+                  <b>{t.name}</b>
+                  <div className="small">{t.description}</div>
+                  <div className="flow">{t.flow}</div>
+                  {t.todo && <div className="hint">Danach: {t.todo}</div>}
+                  <button type="button" className="secondary" disabled={busyTpl !== null} onClick={() => void applyTemplate(t.id)}>
+                    {busyTpl === t.id ? "Lege an …" : "Verwenden"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
       <section className="card">
         {creating ? (
           <div className="row wrap" style={{ alignItems: "flex-end" }}>
@@ -126,7 +175,7 @@ function AutomationList() {
           </div>
         ) : (
           <button type="button" onClick={() => setCreating(true)}>
-            Neue Automation
+            Leer beginnen
           </button>
         )}
         {error && <p className="msg error">{error}</p>}

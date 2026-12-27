@@ -49,7 +49,7 @@ export function GeoSettings() {
   const r = data.rings;
   return (
     <>
-      <h1>Umkreis & Regionen</h1>
+      <h1>Regionen &amp; Umkreis</h1>
       <p className="muted">
         Aus der Postleitzahl jedes Kontakts ermittelt das Cockpit Landkreis, Bundesland und die Entfernung (Luftlinie) zum Firmensitz. Nutzbar in Zielgruppen
         und Automationen („Im Umkreis von“, „Landkreis / kreisfreie Stadt“). Es werden keine Daten an Dritte übertragen – die PLZ-Liste liegt in der eigenen
