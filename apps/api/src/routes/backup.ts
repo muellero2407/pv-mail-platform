@@ -3,14 +3,19 @@ import { insertEventStmt } from "../lib/events.js";
 import type { AppEnv } from "../types.js";
 import {
   BACKUP_HOUR,
+  MAX_PINNED,
+  PIN_NOTE_MAX,
   RETENTION_LIMITS,
+  type PinInfo,
   deleteBackup,
   isBackupId,
   listBackupIds,
+  loadBackupPins,
   loadBackupState,
   readManifest,
   readPart,
   runBackupTick,
+  saveBackupPins,
   saveBackupState,
   startBackup,
 } from "../backup/auto.js";
@@ -47,13 +52,15 @@ export function backupRoutes() {
   /** Automatische Sicherung: Einstellungen, Stand und vorhandene Sicherungen (neueste zuerst). */
   app.get("/auto", async (c) => {
     const state = await loadBackupState(c.env.DB);
+    const pins = await loadBackupPins(c.env.DB);
     const bucket = c.env.BACKUPS;
-    const backups: { id: string; complete: boolean; trigger?: string; finishedAt?: string; rows?: number; bytes?: number; tables?: number }[] = [];
+    const backups: { id: string; complete: boolean; trigger?: string; finishedAt?: string; rows?: number; bytes?: number; tables?: number; pinned?: PinInfo | null }[] = [];
     if (bucket) {
-      for (const id of (await listBackupIds(bucket)).slice(0, 120)) {
+      for (const id of (await listBackupIds(bucket)).slice(0, 200)) {
         if (id === state.run?.id) continue;
         const m = await readManifest(bucket, id);
-        backups.push(m ? { id, complete: true, trigger: m.trigger, finishedAt: m.finishedAt, rows: m.rows, bytes: m.bytes, tables: m.tables.length } : { id, complete: false });
+        const pinned = pins[id] ?? null;
+        backups.push(m ? { id, complete: true, trigger: m.trigger, finishedAt: m.finishedAt, rows: m.rows, bytes: m.bytes, tables: m.tables.length, pinned } : { id, complete: false, pinned });
       }
     }
     const run = state.run ? { id: state.run.id, trigger: state.run.trigger, startedAt: state.run.startedAt, tablesDone: state.run.tableIdx, tablesTotal: state.run.tables.length, rows: state.run.rows } : null;
@@ -63,6 +70,9 @@ export function backupRoutes() {
       retentionDays: state.retentionDays,
       hour: BACKUP_HOUR,
       limits: RETENTION_LIMITS,
+      pinnedCount: Object.keys(pins).length,
+      maxPinned: MAX_PINNED,
+      pinNoteMax: PIN_NOTE_MAX,
       last: state.last,
       lastError: state.lastError,
       run,
@@ -121,11 +131,33 @@ export function backupRoutes() {
     return c.json({ rows });
   });
 
+  /** Sicherung dauerhaft behalten bzw. Markierung entfernen ({pinned, note}). */
+  app.put("/auto/:id/pin", async (c) => {
+    const id = c.req.param("id");
+    if (!c.env.BACKUPS || !isBackupId(id)) return c.json({ error: "not_found" }, 404);
+    const body = (await c.req.json().catch(() => null)) as { pinned?: unknown; note?: unknown } | null;
+    if (!body || typeof body.pinned !== "boolean") return c.json({ error: "invalid_json" }, 400);
+    const pinned = await loadBackupPins(c.env.DB);
+    const by = c.get("user").email;
+    if (body.pinned) {
+      if (!(await readManifest(c.env.BACKUPS, id))) return c.json({ error: "backup_incomplete" }, 409);
+      if (!pinned[id] && Object.keys(pinned).length >= MAX_PINNED) return c.json({ error: "too_many_pinned" }, 409);
+      const note = typeof body.note === "string" ? body.note.replace(/\s+/g, " ").trim().slice(0, PIN_NOTE_MAX) : pinned[id]?.note ?? "";
+      pinned[id] = { at: pinned[id]?.at ?? new Date().toISOString(), by: pinned[id]?.by ?? by, note };
+    } else {
+      delete pinned[id];
+    }
+    await saveBackupPins(c.env.DB, pinned, by);
+    await insertEventStmt(c.env.DB, { type: body.pinned ? "backup.pinned" : "backup.unpinned", contactId: null, data: { by, backup: id } }).run();
+    return c.json({ ok: true, pinned: pinned[id] ?? null });
+  });
+
   app.delete("/auto/:id", async (c) => {
     const id = c.req.param("id");
     if (!c.env.BACKUPS || !isBackupId(id)) return c.json({ error: "not_found" }, 404);
     const state = await loadBackupState(c.env.DB);
     if (state.run?.id === id) return c.json({ error: "backup_running" }, 409);
+    if ((await loadBackupPins(c.env.DB))[id]) return c.json({ error: "backup_pinned" }, 409);
     const files = await deleteBackup(c.env.BACKUPS, id);
     if (state.last?.id === id) {
       state.last = null;

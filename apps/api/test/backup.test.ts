@@ -120,6 +120,47 @@ describe("automatische Datensicherung", () => {
     expect((await loadBackupState(e.DB)).last).toBeNull();
   });
 
+  it("dauerhaft behaltene Sicherungen werden nie aufgeräumt und nicht gelöscht", async () => {
+    const bucket = e.BACKUPS!;
+    const app = createApp({ accessKeys: () => keys });
+    const h = await auth();
+    const manifest = JSON.stringify({ format: "mc-marketing-cockpit-backup-parts", trigger: "nightly", finishedAt: "2026-10-01T01:10:00.000Z", rows: 1, bytes: 1, tables: [] });
+    await bucket.put("backups/2026-10-01-0200/manifest.json", manifest);
+    await bucket.put("backups/2026-10-02-0200/manifest.json", manifest);
+    await bucket.put("backups/2026-10-03-0200/contacts/00000.json.gz", "x");
+
+    const pin = (id: string, body: unknown) => app.request(`/api/admin/backup/auto/${id}/pin`, { method: "PUT", headers: h, body: JSON.stringify(body) }, e);
+    expect((await pin("2026-10-01-0200", { pinned: true, note: "  Stand vor\n Umstellung " })).status).toBe(200);
+    // Unvollständige Sicherung lässt sich nicht behalten.
+    expect((await pin("2026-10-03-0200", { pinned: true })).status).toBe(409);
+    expect((await pin("2026-10-01-0200", {})).status).toBe(400);
+
+    const overview = (await (await app.request("/api/admin/backup/auto", { headers: h }, e)).json()) as {
+      pinnedCount: number;
+      backups: { id: string; pinned: { note: string; by: string } | null }[];
+    };
+    const item = overview.backups.find((b) => b.id === "2026-10-01-0200")!;
+    expect(item.pinned?.note).toBe("Stand vor Umstellung");
+    expect(item.pinned?.by).toBe("team@example.test");
+    expect(overview.pinnedCount).toBe(1);
+
+    // Löschen gesperrt
+    expect((await app.request("/api/admin/backup/auto/2026-10-01-0200", { method: "DELETE", headers: h }, e)).status).toBe(409);
+
+    // Aufräumen: markierte bleibt, alte unmarkierte und Rest weg.
+    const { pruneBackups, loadBackupPins } = await import("../src/backup/auto.js");
+    const removed = await pruneBackups(bucket, { ...DEFAULT_BACKUP_STATE }, new Date("2026-12-20T03:00:00Z"), await loadBackupPins(e.DB));
+    expect(removed).toContain("2026-10-02-0200");
+    expect(removed).toContain("2026-10-03-0200");
+    expect(removed).not.toContain("2026-10-01-0200");
+    expect(await bucket.head("backups/2026-10-01-0200/manifest.json")).not.toBeNull();
+
+    // Markierung entfernen → löschbar
+    expect((await pin("2026-10-01-0200", { pinned: false })).status).toBe(200);
+    expect((await app.request("/api/admin/backup/auto/2026-10-01-0200", { method: "DELETE", headers: h }, e)).status).toBe(200);
+    expect(await bucket.head("backups/2026-10-01-0200/manifest.json")).toBeNull();
+  });
+
   it("Public-Worker und ausgeschaltete Sicherung tun nichts", async () => {
     expect(await runBackupTick({ ...e, WORKER_ROLE: "public" } as Env, new Date("2026-12-12T03:00:00Z"))).toBe("no_bucket");
     expect(await runBackupTick({ ...e, BACKUPS: undefined } as Env, new Date("2026-12-12T03:00:00Z"))).toBe("no_bucket");

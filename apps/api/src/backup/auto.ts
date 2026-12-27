@@ -69,6 +69,39 @@ export interface BackupState {
   lastError: { at: string; message: string } | null;
 }
 
+export interface PinInfo {
+  at: string;
+  by: string | null;
+  note: string;
+}
+
+export const PIN_NOTE_MAX = 200;
+export const MAX_PINNED = 50;
+/** Eigener Eintrag (nicht in backup_auto), damit ein laufender Takt frische Markierungen nicht überschreibt. */
+const PINS_KEY = "backup_pins";
+
+/** Dauerhaft behaltene Sicherungen: Kennung → Markierung. */
+export async function loadBackupPins(db: D1Database): Promise<Record<string, PinInfo>> {
+  const row = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(PINS_KEY).first<{ value: string }>();
+  if (!row) return {};
+  try {
+    const v = JSON.parse(row.value) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, PinInfo>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveBackupPins(db: D1Database, pins: Record<string, PinInfo>, by: string | null): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    )
+    .bind(PINS_KEY, JSON.stringify(pins), new Date().toISOString(), by)
+    .run();
+}
+
 export const DEFAULT_BACKUP_STATE: BackupState = { enabled: true, retentionDays: 30, nightlyDate: null, run: null, last: null, lastError: null };
 export const RETENTION_LIMITS = { min: 7, max: 90 };
 
@@ -252,11 +285,11 @@ function ageDays(id: string, now: Date): number {
   return Math.floor((now.getTime() - t) / 86_400_000);
 }
 
-/** Entfernt Sicherungen älter als retentionDays und unvollständige Reste (ohne Manifest, älter als 2 Tage). */
-export async function pruneBackups(bucket: R2Bucket, state: BackupState, now: Date): Promise<string[]> {
+/** Entfernt Sicherungen älter als retentionDays und unvollständige Reste (ohne Manifest, älter als 2 Tage); dauerhaft behaltene nie. */
+export async function pruneBackups(bucket: R2Bucket, state: BackupState, now: Date, pins: Record<string, PinInfo> = {}): Promise<string[]> {
   const removed: string[] = [];
   for (const id of await listBackupIds(bucket)) {
-    if (id === state.run?.id) continue;
+    if (id === state.run?.id || pins[id]) continue;
     const age = ageDays(id, now);
     const expired = age > state.retentionDays;
     const orphan = age > 2 && !(await bucket.head(manifestKey(id)));
@@ -320,7 +353,7 @@ async function tick(env: Env, bucket: R2Bucket, now: Date): Promise<"idle" | "st
   try {
     const finished = await advance(env, bucket, state, now);
     if (finished) {
-      await pruneBackups(bucket, state, now);
+      await pruneBackups(bucket, state, now, await loadBackupPins(db));
       result = "finished";
     } else if (result === "idle") result = "running";
     if (state.run) state.run.failures = 0;

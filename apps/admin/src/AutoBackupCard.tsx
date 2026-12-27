@@ -9,6 +9,7 @@ interface BackupItem {
   rows?: number;
   bytes?: number;
   tables?: number;
+  pinned?: { at: string; by: string | null; note: string } | null;
 }
 
 interface Overview {
@@ -17,6 +18,9 @@ interface Overview {
   retentionDays: number;
   hour: number;
   limits: { min: number; max: number };
+  pinnedCount: number;
+  maxPinned: number;
+  pinNoteMax: number;
   last: { id: string; finishedAt: string; rows: number; bytes: number; tables: number } | null;
   lastError: { at: string; message: string } | null;
   run: { id: string; trigger: string; startedAt: string; tablesDone: number; tablesTotal: number; rows: number } | null;
@@ -159,6 +163,31 @@ export function AutoBackupCard() {
     }
   }
 
+  async function setPinned(id: string, pinned: boolean) {
+    let note = "";
+    if (pinned) {
+      const answer = window.prompt(
+        `Sicherung vom ${idLabel(id)} dauerhaft behalten.\n\nKurze Notiz (freiwillig), z. B. „Stand vor WhatsApp-Umstellung“:`,
+        "",
+      );
+      if (answer === null) return;
+      note = answer.slice(0, data?.pinNoteMax ?? 200);
+    } else if (!window.confirm(`Sicherung vom ${idLabel(id)} nicht mehr dauerhaft behalten? Sie wird dann nach ${data?.retentionDays ?? 30} Tagen wie alle anderen gelöscht.`)) {
+      return;
+    }
+    setBusy(`pin:${id}`);
+    setMsg(null);
+    try {
+      await request(`/api/admin/backup/auto/${id}/pin`, { method: "PUT", body: JSON.stringify({ pinned, note }) });
+      await load();
+      setMsg({ kind: "ok", text: pinned ? `Sicherung vom ${idLabel(id)} wird dauerhaft behalten.` : "Markierung entfernt." });
+    } catch (e) {
+      setMsg({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function remove(id: string) {
     if (!window.confirm(`Sicherung vom ${idLabel(id)} endgültig löschen?`)) return;
     setBusy(`del:${id}`);
@@ -204,7 +233,8 @@ export function AutoBackupCard() {
       <h2>Automatische Sicherung</h2>
       <p>
         Jede Nacht ab {data.hour} Uhr wird der komplette Datenbestand in einen eigenen Speicher bei Cloudflare (R2, Rechenzentren in der EU, nicht
-        öffentlich erreichbar) geschrieben. Sicherungen älter als {data.retentionDays} Tage werden automatisch gelöscht, die jüngste bleibt immer.
+        öffentlich erreichbar) geschrieben. Sicherungen älter als {data.retentionDays} Tage werden automatisch gelöscht, die jüngste bleibt immer. Mit
+        „📌 Dauerhaft behalten“ markierte Sicherungen werden nie automatisch gelöscht (z. B. als Stand vor einer großen Änderung).
       </p>
 
       <div className="row" style={{ gap: 16, alignItems: "center", flexWrap: "wrap" }}>
@@ -256,7 +286,17 @@ export function AutoBackupCard() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div>
                   <strong>{idLabel(b.id)}</strong>
+                  {b.pinned && (
+                    <span className="badge neutral" style={{ marginLeft: 8 }} title={`markiert am ${fmtDate(b.pinned.at)}${b.pinned.by ? ` von ${b.pinned.by}` : ""}`}>
+                      📌 dauerhaft
+                    </span>
+                  )}
                 </div>
+                {b.pinned?.note && (
+                  <div style={{ fontSize: "0.9em" }}>
+                    „{b.pinned.note}“
+                  </div>
+                )}
                 <div className="hint" style={{ margin: 0 }}>
                   {b.complete
                     ? `${b.trigger === "manual" ? "von Hand" : "nächtlich"} · ${fmtMb(b.bytes ?? 0)} · ${(b.rows ?? 0).toLocaleString("de-DE")} Zeilen`
@@ -268,7 +308,25 @@ export function AutoBackupCard() {
                   {download?.id === b.id ? `${download.pct} %` : "Herunterladen"}
                 </button>
               )}
-              <button type="button" className="secondary" disabled={busy !== null || download !== null} onClick={() => void remove(b.id)} title="Löschen" aria-label="Löschen">
+              {b.complete && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy !== null || (!b.pinned && data.pinnedCount >= data.maxPinned)}
+                  onClick={() => void setPinned(b.id, !b.pinned)}
+                  title={b.pinned ? "Markierung entfernen – dann wird sie nach der Aufbewahrungszeit gelöscht" : "Nie automatisch löschen"}
+                >
+                  {b.pinned ? "Nicht mehr behalten" : "📌 Dauerhaft behalten"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy !== null || download !== null || Boolean(b.pinned)}
+                onClick={() => void remove(b.id)}
+                title={b.pinned ? "Dauerhaft behaltene Sicherungen erst entmarkieren" : "Löschen"}
+                aria-label="Löschen"
+              >
                 ✕
               </button>
             </li>
