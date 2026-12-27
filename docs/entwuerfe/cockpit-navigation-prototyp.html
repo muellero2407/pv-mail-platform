@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf: Neue Bedienung – Marketing Cockpit</title>
+<style>
+:root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2433; background: #f5f6f8; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #1d4ed8; }
+button { font: inherit; cursor: pointer; }
+.proto { background: #fff7e0; color: #713f12; font-size: .85rem; padding: 6px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.proto select { font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid #e0c98a; background: #fff; }
+.topbar { display: flex; gap: 12px; align-items: center; padding: 10px 24px; background: #fff; border-bottom: 1px solid #e3e6eb; position: sticky; top: 0; z-index: 5; }
+.logo { display: flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: none; color: #1d2433; margin-right: 8px; }
+.logo span.mc { background: #404040; color: #6FC724; border-radius: 8px; padding: 4px 7px; font-size: .85rem; }
+.nav { display: flex; gap: 2px; }
+.nav a { padding: 7px 14px; border-radius: 8px; text-decoration: none; color: #1d2433; position: relative; }
+.nav a.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+.dot { display: inline-block; min-width: 18px; padding: 0 5px; height: 18px; line-height: 18px; border-radius: 9px; background: #dc2626; color: #fff; font-size: .72rem; text-align: center; margin-left: 6px; font-weight: 600; vertical-align: 1px; }
+.spacer { flex: 1; }
+.search-btn { display: flex; align-items: center; gap: 10px; background: #f5f6f8; border: 1px solid #e3e6eb; color: #5b6475; border-radius: 8px; padding: 7px 12px; min-width: 230px; }
+.search-btn kbd, kbd { font-family: inherit; font-size: .75rem; border: 1px solid #c8ced8; border-radius: 4px; padding: 0 5px; background: #fff; color: #5b6475; margin-left: auto; }
+.gear { text-decoration: none; color: #1d2433; padding: 7px 10px; border-radius: 8px; }
+.gear.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+.user { color: #5b6475; font-size: .9rem; }
+.tabs { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid #e3e6eb; }
+.tabs a { padding: 11px 14px; text-decoration: none; color: #5b6475; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a.active { color: #1d4ed8; border-bottom-color: #1d4ed8; font-weight: 600; }
+.page { max-width: 1040px; margin: 0 auto; padding: 24px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.page-head h1 { margin: 0; font-size: 1.6rem; }
+.page-head .sub { color: #5b6475; }
+.btn { background: #1d4ed8; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; text-decoration: none; display: inline-block; }
+.btn.secondary { background: #fff; color: #1d4ed8; border: 1px solid #c8ced8; padding: 6px 12px; font-size: .9rem; }
+.btn.small { padding: 6px 12px; font-size: .9rem; }
+.card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+.card h2 { margin: 0 0 12px; font-size: 1.1rem; }
+.muted { color: #5b6475; }
+.small { font-size: .85rem; }
+.grid2 { display: grid; gap: 16px; grid-template-columns: 2fr 1fr; }
+.grid3 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+@media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } .search-btn { min-width: 0; } .search-btn span { display: none; } }
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #f0f2f5; }
+.todo li:first-child { border-top: 0; }
+.todo .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 1.1rem; flex: none; }
+.todo .txt { flex: 1; }
+.todo .txt b { display: block; }
+.todo .txt span { color: #5b6475; font-size: .85rem; }
+.ic.red { background: #fdecec; } .ic.blue { background: #eaf1fe; } .ic.green { background: #e7f6ec; } .ic.yellow { background: #fff7e0; } .ic.gray { background: #eef0f4; }
+.done-all { text-align: center; padding: 28px; color: #14532d; }
+.kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.kpi { background: #f7f8fa; border-radius: 10px; padding: 12px; text-decoration: none; color: inherit; display: block; }
+.kpi:hover { background: #eef2ff; }
+.kpi .v { font-size: 1.5rem; font-weight: 600; }
+.kpi .l { font-size: .85rem; color: #5b6475; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; white-space: nowrap; }
+.badge.ok { background: #e7f6ec; color: #14532d; } .badge.warn { background: #fff7e0; color: #713f12; } .badge.error { background: #fdecec; color: #7f1d1d; } .badge.neutral { background: #eef0f4; color: #374151; } .badge.info { background: #eaf1fe; color: #1e3a8a; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th { text-align: left; font-weight: 600; color: #5b6475; font-size: .85rem; border-bottom: 1px solid #e3e6eb; padding: 8px; }
+td { border-bottom: 1px solid #f0f2f5; padding: 9px 8px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.filters input, .filters select { padding: 8px 10px; border: 1px solid #c8ced8; border-radius: 8px; font: inherit; background: #fff; }
+.filters input { flex: 1; min-width: 200px; }
+.settings { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+@media (max-width: 760px) { .settings { grid-template-columns: 1fr; } }
+.side input { width: 100%; padding: 8px 10px; border: 1px solid #c8ced8; border-radius: 8px; font: inherit; margin-bottom: 10px; }
+.side h4 { margin: 14px 0 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: #8a93a3; }
+.side a { display: block; padding: 6px 10px; border-radius: 8px; text-decoration: none; color: #1d2433; font-size: .95rem; }
+.side a.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+.side a small { display: block; color: #8a93a3; font-size: .75rem; font-weight: 400; }
+.setup li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid #f0f2f5; }
+.setup li:first-child { border-top: 0; }
+.amp { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: .85rem; flex: none; font-weight: 700; }
+.amp.ok { background: #e7f6ec; color: #14532d; } .amp.wait { background: #fff7e0; color: #713f12; } .amp.miss { background: #fdecec; color: #7f1d1d; }
+details summary { cursor: pointer; color: #1d4ed8; font-size: .9rem; margin-top: 4px; }
+.tpl { border: 1px solid #e3e6eb; border-radius: 12px; padding: 16px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.tpl .em { font-size: 1.6rem; }
+.tpl b { font-size: 1rem; }
+.tpl .flow { font-size: .8rem; color: #5b6475; }
+.tpl .btn { align-self: flex-start; margin-top: auto; }
+.steps { display: flex; gap: 0; margin: 8px 0 20px; flex-wrap: wrap; }
+.steps div { flex: 1; min-width: 120px; padding: 10px 12px; border-bottom: 3px solid #e3e6eb; color: #8a93a3; font-size: .9rem; }
+.steps div.on { border-color: #1d4ed8; color: #1d4ed8; font-weight: 600; }
+.steps div.ok { border-color: #6FC724; color: #14532d; }
+.overlay { position: fixed; inset: 0; background: rgba(15,23,42,.35); display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 20; }
+.overlay.open { display: flex; }
+.palette { width: min(620px, 92vw); background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.25); overflow: hidden; }
+.palette input { width: 100%; border: 0; border-bottom: 1px solid #e3e6eb; padding: 16px 18px; font: inherit; font-size: 1.05rem; outline: none; }
+.palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+.palette li { padding: 9px 12px; border-radius: 8px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.palette li.sel, .palette li:hover { background: #eef2ff; }
+.palette li .grp { margin-left: auto; font-size: .75rem; color: #8a93a3; }
+.palette .empty { padding: 18px; color: #8a93a3; }
+.help { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid #c8ced8; color: #5b6475; font-size: .75rem; cursor: help; margin-left: 6px; }
+.map-ph { height: 340px; border-radius: 12px; background: linear-gradient(135deg,#e8eef6,#dfe8d8); display: grid; place-items: center; color: #5b6475; }
+.chat { display: grid; grid-template-columns: 260px 1fr; min-height: 300px; border: 1px solid #e3e6eb; border-radius: 12px; overflow: hidden; }
+.chat .list div { padding: 12px; border-bottom: 1px solid #f0f2f5; }
+.chat .list div.sel { background: #eef2ff; }
+.chat .msgs { padding: 16px; background: #f7f8fa; display: flex; flex-direction: column; gap: 8px; }
+.bubble { max-width: 70%; padding: 8px 12px; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.bubble.me { align-self: flex-end; background: #dcf8c6; }
+.where td:first-child { color: #5b6475; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2433; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: .9rem; display: none; z-index: 30; }
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <b>Entwurf – nur zum Durchklicken.</b> Alle Namen und Zahlen sind erfunden, nichts wird gespeichert.
+  <label>Ansicht als <select id="role"><option value="admin">Admin</option><option value="marketing">Marketing</option><option value="sales">Vertrieb</option></select></label>
+  <label><input type="checkbox" id="allDone"> „Alles erledigt“ zeigen</label>
+  <a href="#/wo-ist-was">Wo ist was? (alt → neu)</a>
+</div>
+
+<header class="topbar">
+  <a class="logo" href="#/start"><span class="mc">MC</span> Marketing Cockpit</a>
+  <nav class="nav" id="nav"></nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="openSearch">🔍 <span>Suchen …</span> <kbd>Strg K</kbd></button>
+  <a class="gear" id="gear" href="#/einstellungen">⚙ Einstellungen</a>
+  <span class="user">Christian</span>
+</header>
+<div class="tabs" id="tabs" hidden></div>
+<main class="page" id="main"></main>
+
+<div class="overlay" id="overlay"><div class="palette">
+  <input id="q" placeholder="Kontakt, Newsletter, Automation oder Einstellung suchen …" autocomplete="off">
+  <ul id="results"></ul>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // ---------- Struktur ----------
+  const AREAS = [
+    { id: "start", label: "Start", roles: ["admin", "marketing", "sales"] },
+    { id: "kontakte", label: "Kontakte", roles: ["admin", "marketing", "sales"], tabs: [["kontakte", "Kontakte"], ["anfragen", "Anfragen", 3], ["whatsapp", "WhatsApp", 2]] },
+    { id: "marketing", label: "Marketing", roles: ["admin", "marketing"], tabs: [["newsletter", "Newsletter"], ["automationen", "Automationen"], ["zielgruppen", "Zielgruppen"]] },
+    { id: "werbung", label: "Werbung", roles: ["admin", "marketing"] },
+    { id: "markt", label: "Markt", roles: ["admin", "marketing", "sales"], tabs: [["karte", "Karte"], ["anlagen", "PV-Anlagen"], ["netzbetreiber", "Netzbetreiber"], ["regionen", "Regionen"]] },
+  ];
+  const SETTINGS = [
+    ["Start", [["einrichtung", "Einrichtung", "Was noch einzurichten ist", "3 offen"]]],
+    ["Gestaltung", [["marke", "Markenvorlagen", "Farben, Schriften, Logo"], ["mediathek", "Mediathek", "Bilder"], ["kundenstimmen", "Kundenstimmen", "Google-Rezensionen"], ["platzhalter", "Platzhalter", "Persönliche Angaben in Mails"]]],
+    ["Empfänger & Inhalte", [["themen", "Newsletter-Themen", "Themenwahl statt Abmeldung"], ["interessen", "Interessen", "Auswahl für Klick-Interessen"], ["merkmale", "Merkmale", "Feste Liste"], ["felder", "Eigene Felder", "Zusätzliche Kontaktfelder"], ["bestandskunden", "Bestandskunden", "§ 7 Abs. 3 UWG"], ["zufriedenheit", "Zufriedenheit (NPS)", "Umfrage und Auswertung"]]],
+    ["Anfragen & Bewertung", [["formulare", "Formulare", "Website, Google, Meta"], ["scoring", "Lead-Scoring", "Punkte, heiß/warm"], ["besuche", "Website-Besuche", "Bekannte Kontakte"], ["auswertung", "Auswertung", "Was als Auftrag zählt"]]],
+    ["Verbindungen", [["photovate", "Photovate", "Abgleich und Rückübertragung"], ["werbekonten", "Werbekonten", "Google Ads, Meta"], ["whatsapp-s", "WhatsApp", "Cloud API"], ["import", "Importe", "HubSpot"]]],
+    ["Verwaltung", [["benutzer", "Benutzer", "Wer darf was", null, "admin"], ["system", "System", "Status, Testmail, Sicherung", null, "admin"]]],
+  ];
+  const SALES_SETTINGS = new Set(["einrichtung"]);
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const role = () => $("#role").value;
+  const toast = (t) => { const el = $("#toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = "none"), 2200); };
+  window.__toast = toast;
+
+  function parse() {
+    const parts = (location.hash.replace(/^#\/?/, "") || "start").split("/");
+    return { area: parts[0], tab: parts[1] || null };
+  }
+
+  function renderNav(cur) {
+    const visible = AREAS.filter((a) => a.roles.includes(role()));
+    $("#nav").innerHTML = visible.map((a) => {
+      const badge = a.id === "kontakte" && !$("#allDone").checked ? '<span class="dot">5</span>' : "";
+      return `<a href="#/${a.id}" class="${cur.area === a.id ? "active" : ""}">${a.label}${badge}</a>`;
+    }).join("");
+    $("#gear").classList.toggle("active", cur.area === "einstellungen");
+    const area = AREAS.find((a) => a.id === cur.area);
+    const tabs = $("#tabs");
+    if (area && area.tabs) {
+      const t = cur.tab || area.tabs[0][0];
+      tabs.hidden = false;
+      tabs.innerHTML = area.tabs.map(([id, label, n]) =>
+        `<a href="#/${area.id}/${id}" class="${t === id ? "active" : ""}">${label}${n && !$("#allDone").checked ? `<span class="dot">${n}</span>` : ""}</a>`).join("");
+    } else tabs.hidden = true;
+  }
+
+  // ---------- Seiten ----------
+  const TODOS = [
+    ["red", "📨", "3 neue Anfragen", "Website (2), Energiekonzept (1) – älteste vor 2 Std.", "Ansehen", "#/kontakte/anfragen", ["admin", "marketing", "sales"]],
+    ["blue", "💬", "2 WhatsApp-Nachrichten ungelesen", "Antworten möglich noch 21 Std.", "Antworten", "#/kontakte/whatsapp", ["admin", "marketing", "sales"]],
+    ["yellow", "📄", "5 Registrierungsbestätigungen prüfen", "Kontakt nicht eindeutig zugeordnet", "Prüfen", "#/markt/anlagen", ["admin", "marketing"]],
+    ["red", "⚠️", "1 Übertragung nach Photovate fehlgeschlagen", "Anfrage von Max Beispiel – „Adresse unvollständig“", "Beheben", "#/einstellungen/photovate", ["admin"]],
+    ["green", "🔥", "4 Kontakte sind heiß", "Viel Interesse in den letzten Tagen – jetzt anrufen?", "Liste öffnen", "#/kontakte/kontakte", ["admin", "marketing", "sales"]],
+    ["gray", "🗓️", "Newsletter „Frühjahrs-Check“ geht morgen 9:00 raus", "1.214 Empfänger · Testmail geprüft", "Ansehen", "#/marketing/newsletter", ["admin", "marketing"]],
+  ];
+
+  function pageStart() {
+    const done = $("#allDone").checked;
+    const items = TODOS.filter((t) => t[6].includes(role()));
+    const list = done
+      ? `<div class="done-all"><div style="font-size:2rem">✓</div><b>Alles erledigt</b><div class="muted small">Neue Aufgaben erscheinen hier automatisch.</div></div>`
+      : `<ul class="todo">${items.map(([c, ic, t, s, b, href]) =>
+          `<li><div class="ic ${c}">${ic}</div><div class="txt"><b>${t}</b><span>${s}</span></div><a class="btn small" href="${href}">${b}</a></li>`).join("")}</ul>`;
+    const sales = role() === "sales";
+    return `
+      <div class="page-head"><h1>Guten Morgen, Christian</h1><span class="sub">Samstag, 27. Dezember</span></div>
+      <div class="grid2">
+        <div>
+          <div class="card"><h2>Heute zu tun ${done ? "" : `<span class="badge error">${items.length}</span>`}</h2>${list}</div>
+          ${sales ? "" : `<div class="card"><h2>Auf einen Blick <span class="muted small" style="font-weight:400">· letzte 7 Tage</span></h2>
+            <div class="kpis">
+              <a class="kpi" href="#/kontakte/kontakte"><div class="v">1.214</div><div class="l">Abonnenten <span style="color:#14532d">+12</span></div></a>
+              <a class="kpi" href="#/kontakte/anfragen"><div class="v">9</div><div class="l">Anfragen</div></a>
+              <a class="kpi" href="#/marketing/newsletter"><div class="v">41 %</div><div class="l">Öffnungsrate letzter Newsletter</div></a>
+              <a class="kpi" href="#/werbung"><div class="v">94 €</div><div class="l">Werbeausgaben</div></a>
+            </div></div>`}
+        </div>
+        <div>
+          <div class="card"><h2>Als Nächstes</h2>
+            <ul class="todo small">
+              <li><div class="txt"><b>Newsletter „Frühjahrs-Check“</b><span>morgen 9:00 · geplant</span></div></li>
+              <li><div class="txt"><b>Automation „EEG-Ende“</b><span>3 Kontakte starten am 30.11.</span></div></li>
+              <li><div class="txt"><b>Photovate-Abgleich</b><span>zuletzt vor 6 Min. · ✓</span></div></li>
+            </ul></div>
+          ${role() === "admin" ? `<div class="card"><h2>Einrichtung <span class="badge warn">3 offen</span></h2>
+            <p class="muted small" style="margin:0 0 10px">Einmalige Schritte, z. B. WhatsApp-Zugang und Borlabs-Dienst.</p>
+            <a class="btn secondary" href="#/einstellungen/einrichtung">Übersicht öffnen</a></div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  const PEOPLE = [["Anna Musterfrau", "97631 Bad Königshofen", "Abonnent", "ok", "🔥 heiß"], ["Max Beispiel", "97616 Bad Neustadt", "ohne Einwilligung", "neutral", ""], ["Erika Probe", "96450 Coburg", "Abonnent", "ok", "warm"], ["Jonas Testmann", "98646 Hildburghausen", "Bestätigung ausstehend", "warn", ""], ["Lena Vorlage", "97633 Saal", "Abonnent", "ok", "🔥 heiß"]];
+  function pageKontakte(tab) {
+    if (tab === "anfragen") return head("Anfragen", "Neue Anfragen aus Website, Energiekonzept, Google und Meta", "") + `
+      <div class="card"><div class="filters"><input placeholder="Name, E-Mail, Ort …"><select><option>Alle Quellen</option><option>Website</option><option>Energiekonzept</option></select><select><option>Neu</option><option>Alle</option></select></div>
+      <table><tr><th>Eingang</th><th>Name</th><th>Quelle</th><th>Interesse</th><th>Photovate</th></tr>
+      <tr><td>vor 2 Std.</td><td><b>Max Beispiel</b> <span class="badge error">neu</span></td><td>Website · Kontakt</td><td>Photovoltaik, Speicher</td><td><span class="badge warn">fehlgeschlagen</span></td></tr>
+      <tr><td>vor 4 Std.</td><td><b>Lena Vorlage</b> <span class="badge error">neu</span></td><td>Energiekonzept</td><td>Wärmepumpe</td><td><span class="badge ok">übertragen</span></td></tr>
+      <tr><td>gestern</td><td><b>Jonas Testmann</b> <span class="badge error">neu</span></td><td>Google Ads</td><td>Wallbox</td><td><span class="badge ok">übertragen</span></td></tr>
+      <tr><td>22.12.</td><td>Erika Probe</td><td>Website · Fehlerortung</td><td>Wartung</td><td><span class="badge ok">übertragen</span></td></tr></table></div>`;
+    if (tab === "whatsapp") return head("WhatsApp", "Gespräche mit Kunden", "") + `
+      <div class="chat"><div class="list"><div class="sel"><b>Anna Musterfrau</b><br><span class="muted small">Wann kommt der Techniker? · 09:12</span></div><div><b>+49 171 …</b><br><span class="muted small">Danke! · gestern</span></div></div>
+      <div class="msgs"><div class="bubble">Hallo, wann kommt der Techniker nächste Woche?</div><div class="bubble me">Guten Morgen Frau Musterfrau, am Dienstag zwischen 8 und 10 Uhr.</div><div class="muted small" style="margin-top:auto">Antworten möglich noch 21 Std.</div></div></div>`;
+    return head("Kontakte", "4.381 Kontakte · 1.214 Abonnenten", `<a class="btn" href="javascript:__toast('Entwurf: hier öffnet sich „Kontakt anlegen“')">+ Kontakt</a>`) + `
+      <div class="card"><div class="filters"><input placeholder="Name, E-Mail, PLZ, Ort …"><select><option>Alle</option><option>Abonnenten</option><option>Bestandskunden</option></select><select><option>Jeder Score</option><option>🔥 heiß</option></select><button class="btn secondary">Weitere Filter</button></div>
+      <table><tr><th>Name</th><th>Ort</th><th>Newsletter</th><th>Score</th></tr>
+      ${PEOPLE.map(([n, o, s, c, h]) => `<tr><td><a href="javascript:__toast('Entwurf: Kontaktfenster mit Verlauf')">${n}</a></td><td>${o}</td><td><span class="badge ${c}">${s}</span></td><td>${h}</td></tr>`).join("")}</table></div>`;
+  }
+
+  const TEMPLATES = [
+    ["📨", "Neue Anfrage → Danke + Vertrieb", "Auslöser: neue Anfrage → Antwort-Mail → Vertrieb benachrichtigen → nach 2 Tagen Photovate-Aufgabe"],
+    ["⏳", "EEG-Vergütung endet", "13 Monate vor EEG-Ende → Info-Mail Speicher/Eigenverbrauch → nach 14 Tagen Erinnerung"],
+    ["🎂", "Geburtstagsgruß", "Jährlich am Geburtstag, 9 Uhr → persönliche Mail"],
+    ["⭐", "Zufriedenheit nach Auftrag", "Projektstatus „abgeschlossen“ → nach 7 Tagen Umfrage → Kritiker: Aufgabe für Vertrieb"],
+    ["🔥", "Heißer Kontakt", "Lead-Score wird heiß → Vertrieb benachrichtigen"],
+    ["🔋", "Interesse Stromspeicher", "Klick auf „Stromspeicher“ → Folge-Mail mit Beispielen → nach 5 Tagen Anruf-Aufgabe"],
+  ];
+  function pageMarketing(tab) {
+    if (tab === "automationen") return head("Automationen", "Laufen im Hintergrund", `<a class="btn" href="javascript:__toast('Entwurf: leere Automation')">+ Leer beginnen</a>`) + `
+      <div class="card"><h2>Mit einer Vorlage starten</h2><p class="muted small" style="margin-top:-6px">Alles lässt sich danach anpassen. Nichts läuft, bevor Sie „Aktivieren“ klicken.</p>
+      <div class="grid3">${TEMPLATES.map(([e, t, f]) => `<div class="tpl"><div class="em">${e}</div><b>${t}</b><div class="flow">${f}</div><a class="btn secondary" href="javascript:__toast('Entwurf: Vorlage „${t}“ wird als Entwurf angelegt')">Verwenden</a></div>`).join("")}</div></div>
+      <div class="card"><h2>Ihre Automationen</h2><table><tr><th>Name</th><th>Status</th><th>Aktiv</th></tr>
+      <tr><td>Anfrage beantworten</td><td><span class="badge ok">läuft</span></td><td>12 Kontakte</td></tr><tr><td>EEG-Ende 2027</td><td><span class="badge ok">läuft</span></td><td>3 Kontakte</td></tr><tr><td>Speicher-Nachfass</td><td><span class="badge neutral">Entwurf</span></td><td>–</td></tr></table></div>`;
+    if (tab === "zielgruppen") return head("Zielgruppen", "Wer bekommt welche Mail", `<a class="btn" href="javascript:__toast('Entwurf: Zielgruppen-Baukasten')">+ Zielgruppe</a>`) + `
+      <div class="card"><table><tr><th>Name</th><th>Kontakte</th><th>Genutzt in</th></tr><tr><td>Umkreis 50 km, mit Anlage</td><td>412</td><td>2 Newsletter</td></tr><tr><td>EEG-Ende bis 2028</td><td>96</td><td>1 Automation</td></tr><tr><td>Interesse Wärmepumpe</td><td>138</td><td>–</td></tr></table></div>`;
+    if (tab === "neu") return head("Neuer Newsletter", "Schritt 1 von 5", "") + `
+      <div class="steps"><div class="on">1 Vorlage</div><div>2 Empfänger</div><div>3 Inhalt</div><div>4 Testmail</div><div>5 Versand</div></div>
+      <div class="card"><h2>Womit möchten Sie beginnen?</h2><div class="grid3">
+      <div class="tpl"><div class="em">📄</div><b>Leer mit Markenvorlage</b><div class="flow">Kopf, Fußzeile und Farben sind schon da</div><a class="btn secondary" href="javascript:__toast('Entwurf: weiter zu Schritt 2')">Wählen</a></div>
+      <div class="tpl"><div class="em">📋</div><b>Letzten Newsletter kopieren</b><div class="flow">„Winter-Tipps“ vom 02.12.</div><a class="btn secondary" href="javascript:__toast('Entwurf: weiter zu Schritt 2')">Wählen</a></div>
+      <div class="tpl"><div class="em">⭐</div><b>Vorlage „Kundenstimmen“</b><div class="flow">Mit Google-Bewertungen und Umfrage</div><a class="btn secondary" href="javascript:__toast('Entwurf: weiter zu Schritt 2')">Wählen</a></div></div></div>`;
+    return head("Newsletter", "Entwürfe, geplante und versendete", `<a class="btn" href="#/marketing/neu">+ Neuer Newsletter</a>`) + `
+      <div class="card"><div class="filters"><input placeholder="Name oder Betreff …"><select><option>Alle</option><option>Entwürfe</option><option>Geplant</option><option>Versendet</option></select></div>
+      <table><tr><th>Name</th><th>Status</th><th>Empfänger</th><th>Geöffnet</th></tr>
+      <tr><td>Frühjahrs-Check</td><td><span class="badge info">geplant · morgen 9:00</span></td><td>1.214</td><td>–</td></tr>
+      <tr><td>Winter-Tipps</td><td><span class="badge ok">versendet 02.12.</span></td><td>1.198</td><td>41 %</td></tr>
+      <tr><td>Notstrom erklärt</td><td><span class="badge neutral">Entwurf</span></td><td>–</td><td>–</td></tr></table></div>`;
+  }
+
+  function pageWerbung() {
+    return head("Werbung", "26. Nov. – 25. Dez. 2026", "") + `<div class="card"><div class="kpis">
+      <div class="kpi"><div class="v">390 €</div><div class="l">Ausgaben</div></div><div class="kpi"><div class="v">343</div><div class="l">Klicks</div></div>
+      <div class="kpi"><div class="v">7</div><div class="l">Anfragen über Anzeigen</div></div><div class="kpi"><div class="v">1</div><div class="l">Auftrag</div></div></div>
+      <p class="muted small">Unverändert wie heute – nur im Menü einfacher erreichbar.</p></div>`;
+  }
+
+  function pageMarkt(tab) {
+    const t = tab || "karte";
+    const map = { karte: ["Karte", "PV-Anlagen aus dem Marktstammdatenregister und unsere eigenen", `<div class="map-ph">🗺️ Karte wie heute</div>`],
+      anlagen: ["PV-Anlagen", "Zuordnungen, Registrierungsbestätigungen, Marktzahlen", `<div class="card"><h2>Zu prüfen <span class="badge warn">5</span></h2><p class="muted small">Registrierungsbestätigungen ohne eindeutigen Kontakt – hierher kommt man direkt aus „Heute zu tun“.</p></div>`],
+      netzbetreiber: ["Netzbetreiber", "Netzgebiete je PLZ und Ansprechpartner", `<div class="card muted">Wie heute unter Einstellungen → Netzbetreiber.</div>`],
+      regionen: ["Regionen", "Umkreis, Landkreise, Fahrzeit", `<div class="card muted">Wie heute unter Einstellungen → Umkreis &amp; Regionen.</div>`] };
+    const [h, s, body] = map[t] || map.karte;
+    return head(h, s, "") + body;
+  }
+
+  const SETUP = [
+    ["ok", "Mailversand (Amazon SES)", "Domain bestätigt, Zustellung läuft"],
+    ["ok", "Photovate-Verbindung", "Abgleich alle 15 Minuten"],
+    ["ok", "Google Ads", "Kennzahlen täglich, Conversions an"],
+    ["wait", "WhatsApp-Zugang", "Token wartet auf Freigabe durch einen zweiten Admin bei Meta", "Weiter mit Schritt 4: Token in Cloudflare eintragen"],
+    ["miss", "Borlabs-Dienst „Werbe-Klick merken“", "Noch nicht auf der Website eingerichtet", "Anleitung mit Codes zum Kopieren"],
+    ["miss", "Meta-Werbekonto", "Noch nicht verbunden", "Anleitung öffnen"],
+    ["ok", "Automatische Datensicherung", "Letzte heute 02:07 · 1 dauerhaft behalten"],
+  ];
+  function pageSettings(sec) {
+    const r = role();
+    const groups = SETTINGS.map(([g, items]) => [g, items.filter((i) => (r === "admin") || (r === "marketing" && i[4] !== "admin" && !["formulare", "photovate", "werbekonten", "whatsapp-s", "import"].includes(i[0])) || (r === "sales" && SALES_SETTINGS.has(i[0])))]).filter(([, i]) => i.length);
+    const cur = sec || "einrichtung";
+    const side = `<div class="side card" style="padding:14px"><input id="sfilter" placeholder="Einstellung suchen …">${groups.map(([g, items]) => `<div class="sg"><h4>${g}</h4>${items.map(([id, label, hint, extra]) => `<a href="#/einstellungen/${id}" data-s="${esc((label + " " + hint).toLowerCase())}" class="${cur === id ? "active" : ""}">${label}${extra ? ` <span class="badge warn">${extra}</span>` : ""}<small>${hint}</small></a>`).join("")}</div>`).join("")}</div>`;
+    let body;
+    if (cur === "einrichtung") {
+      body = `<div class="card"><h2>Einrichtung</h2><p class="muted small" style="margin-top:-6px">Alle einmaligen Schritte an einer Stelle. Erledigtes verschwindet aus den übrigen Seiten.</p>
+        <ul class="todo setup">${SETUP.map(([s, t, d, a]) => `<li><div class="amp ${s}">${s === "ok" ? "✓" : s === "wait" ? "…" : "!"}</div><div class="txt"><b>${t}</b><span>${d}</span>${a ? `<details><summary>${a}</summary><div class="muted small" style="margin-top:6px">Hier steht die Schritt-für-Schritt-Anleitung (heute verteilt auf mehrere Seiten).</div></details>` : ""}</div></li>`).join("")}</ul></div>`;
+    } else {
+      const item = SETTINGS.flatMap(([, i]) => i).find((i) => i[0] === cur);
+      body = `<div class="card"><h2>${item ? item[1] : "Einstellung"}<span class="help" title="Erklärung erscheint hier beim Draufzeigen">?</span></h2><p class="muted">${item ? item[2] : ""}</p>
+        <p class="muted small">Inhalt wie heute. Neu: Erklärungen hinter dem „?“, seltene Optionen unter „Erweitert“.</p><details><summary>Erweitert</summary><p class="muted small">Selten gebrauchte Einstellungen.</p></details></div>`;
+    }
+    return `<div class="page-head"><h1>Einstellungen</h1></div><div class="settings">${side}<div>${body}</div></div>`;
+  }
+
+  const WHERE = [
+    ["Übersicht", "Start (mit „Heute zu tun“)"], ["Leads", "Kontakte → Anfragen"], ["WhatsApp", "Kontakte → WhatsApp"], ["Kontakte", "Kontakte → Kontakte"],
+    ["Newsletter", "Marketing → Newsletter"], ["Automationen", "Marketing → Automationen (mit Vorlagen)"], ["Zielgruppen", "Marketing → Zielgruppen"], ["Werbung", "Werbung"],
+    ["Karte", "Markt → Karte"], ["Einstellungen → PV-Anlagen (Register)", "Markt → PV-Anlagen"], ["Einstellungen → Netzbetreiber", "Markt → Netzbetreiber"], ["Einstellungen → Umkreis & Regionen", "Markt → Regionen"],
+    ["Einstellungen (23 Punkte in einer Liste)", "Einstellungen in 6 Gruppen mit Suchfeld"], ["Anleitungen verteilt (WhatsApp, Borlabs, Meta …)", "Einstellungen → Einrichtung (Ampel)"],
+  ];
+  function pageWhere() {
+    return head("Wo ist was?", "Nichts fällt weg – es liegt nur woanders", "") + `<div class="card"><table class="where"><tr><th>Heute</th><th>Im Entwurf</th></tr>${WHERE.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table></div>`;
+  }
+
+  function head(t, sub, action) {
+    return `<div class="page-head"><h1>${t}</h1><span class="sub">${sub}</span><div class="spacer"></div>${action}</div>`;
+  }
+
+  function render() {
+    const cur = parse();
+    const area = AREAS.find((a) => a.id === cur.area);
+    if (area && !area.roles.includes(role())) { location.hash = "#/start"; return; }
+    renderNav(cur);
+    let html;
+    switch (cur.area) {
+      case "kontakte": html = pageKontakte(cur.tab || "kontakte"); break;
+      case "marketing": html = pageMarketing(cur.tab || "newsletter"); break;
+      case "werbung": html = pageWerbung(); break;
+      case "markt": html = pageMarkt(cur.tab); break;
+      case "einstellungen": html = pageSettings(cur.tab); break;
+      case "wo-ist-was": html = pageWhere(); break;
+      default: html = pageStart();
+    }
+    $("#main").innerHTML = html;
+    const sf = $("#sfilter");
+    if (sf) sf.addEventListener("input", () => {
+      const q = sf.value.trim().toLowerCase();
+      document.querySelectorAll(".side a").forEach((a) => (a.style.display = !q || a.dataset.s.includes(q) ? "" : "none"));
+      document.querySelectorAll(".side .sg").forEach((g) => (g.style.display = [...g.querySelectorAll("a")].some((a) => a.style.display !== "none") ? "" : "none"));
+    });
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- Schnellsuche ----------
+  const INDEX = [
+    ...PEOPLE.map(([n, o]) => ["👤", n, "Kontakt · " + o, "#/kontakte/kontakte"]),
+    ["📰", "Frühjahrs-Check", "Newsletter · geplant", "#/marketing/newsletter"], ["📰", "Winter-Tipps", "Newsletter · versendet", "#/marketing/newsletter"],
+    ["⚙️", "Anfrage beantworten", "Automation · läuft", "#/marketing/automationen"], ["⚙️", "EEG-Ende 2027", "Automation · läuft", "#/marketing/automationen"],
+    ["🎯", "Umkreis 50 km, mit Anlage", "Zielgruppe", "#/marketing/zielgruppen"],
+    ...SETTINGS.flatMap(([g, items]) => items.map(([id, label, hint]) => ["🔧", label, "Einstellung · " + hint, "#/einstellungen/" + id])),
+    ["🔧", "Logo ändern", "Einstellung · Markenvorlagen", "#/einstellungen/marke"], ["🔧", "Abmeldelink / Fußzeile", "Einstellung · Markenvorlagen", "#/einstellungen/marke"],
+    ["➕", "Neuer Newsletter", "Aktion", "#/marketing/neu"], ["🗺️", "Karte", "Markt", "#/markt/karte"],
+  ];
+  let sel = 0, hits = [];
+  function search() {
+    const q = $("#q").value.trim().toLowerCase();
+    hits = (q ? INDEX.filter((i) => (i[1] + " " + i[2]).toLowerCase().includes(q)) : INDEX.slice(0, 8)).slice(0, 10);
+    sel = 0;
+    $("#results").innerHTML = hits.length ? hits.map((h, i) => `<li data-i="${i}" class="${i === sel ? "sel" : ""}">${h[0]} <span>${esc(h[1])}</span><span class="grp">${esc(h[2])}</span></li>`).join("") : `<div class="empty">Nichts gefunden.</div>`;
+  }
+  function openSearch() { $("#overlay").classList.add("open"); $("#q").value = ""; search(); setTimeout(() => $("#q").focus(), 0); }
+  function closeSearch() { $("#overlay").classList.remove("open"); }
+  function go(i) { if (hits[i]) { location.hash = hits[i][3]; closeSearch(); } }
+  $("#openSearch").addEventListener("click", openSearch);
+  $("#q").addEventListener("input", search);
+  $("#results").addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) go(+li.dataset.i); });
+  $("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeSearch(); });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); return; }
+    if (!$("#overlay").classList.contains("open")) return;
+    if (e.key === "Escape") closeSearch();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === "ArrowDown" ? 1 : -1)));
+      document.querySelectorAll("#results li").forEach((li, i) => li.classList.toggle("sel", i === sel));
+    }
+    if (e.key === "Enter") go(sel);
+  });
+
+  $("#role").addEventListener("change", render);
+  $("#allDone").addEventListener("change", render);
+  window.addEventListener("hashchange", render);
+  render();
+})();
+</script>
+</body>
+</html>
