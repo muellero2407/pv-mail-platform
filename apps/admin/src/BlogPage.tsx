@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BLOG_CATEGORIES, BLOG_LIMITS, blogMissing, renderBlogHtml, type BlogFields, type BlogTextField } from "@pv/shared";
-import { AI_ERRORS, AI_ERRORS_CHATGPT, PROVIDER, type Provider } from "./ai";
+import { AI_ERRORS, AI_ERRORS_CHATGPT, geminiImage, PROVIDER, type Provider } from "./ai";
 import { ApiError, request, type Account } from "./api";
 import { MediaLibrary } from "./newsletter/Editor";
 import { uploadImage } from "./newsletter/images";
@@ -146,20 +146,6 @@ function BlogOverview({ list, account }: { list: BlogList; account: Account }) {
 
 const TEXT_FIELDS = Object.keys(BLOG_LIMITS) as BlogTextField[];
 const pick = (p: Post): BlogFields => ({ ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, p[k]])) as Record<BlogTextField, string>), image_ai: p.image_ai });
-
-/** Bild aus der Gemini-Antwort (Base64) als Datei. */
-async function geminiImage(prompt: string): Promise<File> {
-  const data = await send<{ steps?: { type?: string; content?: { type?: string; data?: string; mime_type?: string }[] }[] }>("/ai/image", "POST", { prompt });
-  const img = (data.steps ?? [])
-    .filter((s) => s.type === "model_output")
-    .flatMap((s) => s.content ?? [])
-    .filter((c) => c.type === "image" && c.data)
-    .at(-1);
-  if (!img?.data) throw new Error(ERR.ai_blocked);
-  const type = img.mime_type ?? "image/jpeg";
-  const bytes = Uint8Array.from(atob(img.data), (ch) => ch.charCodeAt(0));
-  return new File([bytes], `KI-Bild.${type === "image/png" ? "png" : "jpg"}`, { type });
-}
 
 function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: Account }) {
   const [post, setPost] = useState<Post | null>(null);

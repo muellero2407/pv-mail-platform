@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { draftJob, parseDraft, parseRewrite, parseSubjects, REWRITE, rewriteJob, subjectsJob, type RewriteStyle } from "../blog/newsletter.js";
+import { draftJob, imageIdeasJob, parseDraft, parseImageIdeas, parseRewrite, parseSubjects, REWRITE, rewriteJob, subjectsJob, type RewriteStyle } from "../blog/newsletter.js";
 import { askAi, countUse, hasKey, providerOf } from "../blog/service.js";
 import { AiError } from "../blog/text.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -57,6 +57,17 @@ export function newsletterAiRoutes(deps: AppDeps) {
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
     const current = typeof body.subject === "string" ? body.subject.trim().slice(0, 300) : "";
     return c.json({ ideas: parseSubjects(await askAi(c.env, deps, provider, (style) => subjectsJob(text, current, style))) });
+  });
+
+  /** Bildideen und genannte Produkte. Die Bilder selbst erzeugt /blog/ai/image. */
+  app.post("/image-ideas", async (c) => {
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    const provider = providerOf(body.provider);
+    if (!hasKey(c.env, provider)) return c.json({ error: "ai_not_configured" }, 503);
+    const text = typeof body.text === "string" ? body.text.trim().slice(0, 8000) : "";
+    if (text.length < 60) return c.json({ error: "too_short" }, 400);
+    if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
+    return c.json(parseImageIdeas(await askAi(c.env, deps, provider, (style) => imageIdeasJob(text, style))));
   });
 
   /** Einen Textbaustein überarbeiten. Links und Platzhalter ersetzt der Browser vorher durch Nummern. */

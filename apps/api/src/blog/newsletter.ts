@@ -60,6 +60,27 @@ ${current ? `Bisheriger Betreff: ${current}\n\n` : ""}${text}
   };
 }
 
+export interface ImageIdeas {
+  ideas: { motif: string; alt: string }[];
+  products: string[];
+}
+/** Bildideen zum Newsletter und die darin genannten Produkte (für die Suche nach Herstellerbildern). */
+export function imageIdeasJob(text: string, style: AiStyle): AiJob {
+  return {
+    system: systemFor(MEDIUM, style),
+    prompt: `Der Newsletter ist fertig, es fehlt ein Bild. Schlagen Sie drei deutlich verschiedene Fotomotive vor, die zum Inhalt passen: echte, alltägliche Situationen an Haus, Dach oder Technikraum. Keine Menschen, keine Schrift, keine Marken, keine Collagen oder Symbolgrafiken.
+Nennen Sie außerdem die Produkte und Hersteller, die ausdrücklich im Text stehen.
+
+<vorlage>
+${text}
+</vorlage>`,
+    schema: object({
+      ideas: { type: "array", description: "Genau 3 Motive", items: object({ motif: str("Was auf dem Foto zu sehen ist, ein bis zwei Sätze"), alt: str("Bildbeschreibung für Blinde, höchstens 100 Zeichen") }) },
+      products: { type: "array", items: { type: "string" }, description: "Hersteller und Produkt wie im Text, z. B. „my-PV AC ELWA 2“. Höchstens 5, keine allgemeinen Begriffe wie Heizstab. Leer, wenn keines genannt ist" },
+    }),
+  };
+}
+
 export const REWRITE = {
   shorter: "Kürzen Sie den Text auf etwa die Hälfte. Behalten Sie die wichtigste Aussage und alle konkreten Angaben.",
   simpler: "Schreiben Sie den Text einfacher: kurze Sätze, geläufige Wörter, Fachbegriffe vermeiden oder kurz erklären. Der Umfang bleibt ähnlich.",
@@ -117,6 +138,17 @@ export function parseDraft(answer: AiAnswer): MailDraft {
   };
   if (!draft.intro && !draft.sections.length) throw new AiError("ai_failed", "Antwort ohne Text");
   return draft;
+}
+
+export function parseImageIdeas(answer: AiAnswer): ImageIdeas {
+  const p = parseAnswer(answer);
+  const ideas = items(p.ideas)
+    .map((x) => ({ motif: line(x.motif, 400), alt: line(x.alt, 150) }))
+    .filter((x) => x.motif.length >= 10)
+    .slice(0, 3);
+  const products = [...new Set((Array.isArray(p.products) ? p.products : []).map((x) => line(x, 80)).filter(Boolean))].slice(0, 5);
+  if (!ideas.length) throw new AiError("ai_failed", "Antwort ohne Bildideen");
+  return { ideas, products };
 }
 
 export function parseSubjects(answer: AiAnswer): SubjectIdea[] {

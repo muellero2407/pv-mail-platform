@@ -65,7 +65,7 @@ export function createBlogImage(env: Env, fetchFn: AiFetch, prompt: string): Pro
     fetchFn,
     {
       model: env.GEMINI_IMAGE_MODEL || IMAGE_MODEL,
-      input: `Erstellen Sie ein realistisches, hochwertiges Foto im Querformat für den Blog eines deutschen Fachbetriebs für Photovoltaik und Haustechnik.
+      input: `Erstellen Sie ein realistisches, hochwertiges Foto im Querformat für Blog und Newsletter eines deutschen Fachbetriebs für Photovoltaik und Haustechnik.
 Motiv: ${prompt}
 Vorgaben: natürliches Tageslicht, ruhiger Bildaufbau, typische Bauweise in Deutschland, technisch glaubwürdige Montage. Keine Menschen, keine Schrift, keine Logos oder Markennamen, keine Collage.`,
       response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "16:9", image_size: "1K" },

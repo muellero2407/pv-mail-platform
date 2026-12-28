@@ -44,6 +44,7 @@ import { AudienceEditor, audienceSummary, loadSegmentOptions } from "./AudienceE
 import type { SegmentOptions } from "./api";
 import { CampaignStatsPanel } from "./Stats";
 import { AbTestPanel } from "./AbTest";
+import { AiImageDialog, type ChosenImage } from "./AiImage";
 import { AiDraftDialog, loadAiSetup, RewriteBox, SubjectIdeas, type AiSetup } from "./AiNewsletter";
 
 const ERRORS: Record<string, string> = {
@@ -76,6 +77,13 @@ function withImage(b: Block, url: string, card?: number, alt = ""): Block {
   if (b.type === "quote") return { ...b, src: url };
   return b;
 }
+const AI_NOTE = "<p><em>Bild mit KI erzeugt</em></p>";
+const isAiNote = (b?: Block) => b?.type === "text" && b.html.includes(AI_NOTE);
+/** Neues Bild nach dem markierten Baustein (samt KI-Hinweis darunter), sonst ganz oben. */
+const imagePosition = (blocks: Block[], selected: string | null) => {
+  const at = selected ? blocks.findIndex((b) => b.id === selected) + 1 : 0;
+  return at > 0 && isAiNote(blocks[at]) ? at + 1 : at;
+};
 const busyKey = (bid: string, card?: number) => (card === undefined ? bid : `${bid}#${card}`);
 
 type Compiled = { html: string; errors: string[]; mjml: string; htmlB: string | null; mjmlB: string };
@@ -111,6 +119,8 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [saveBlockFrom, setSaveBlockFrom] = useState<number | null>(null);
   const [ai, setAi] = useState<AiSetup | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  /** Ziel für das Bild-Fenster: vorhandener Baustein oder null = neuer Bild-Baustein. */
+  const [imageFor, setImageFor] = useState<{ bid: string | null; card?: number } | undefined>();
   const [aiCheck, setAiCheck] = useState<string[]>([]);
   const [autoSave, setAutoSave] = useState<{ at: Date | null; error: string | null }>({ at: null, error: null });
   const rev = useRef(0);
@@ -268,6 +278,41 @@ export function NewsletterEditor({ id }: { id: string }) {
     },
     [],
   );
+  /** Bild aus dem Bild-Fenster einsetzen; KI-Bilder bekommen den Hinweis darunter. */
+  async function placeImage({ file, alt, ai: made }: ChosenImage, bid: string | null, card?: number) {
+    setImageFor(undefined);
+    let target = bid;
+    if (!target) {
+      const block: Block = { id: newBlockId(), type: "image", src: "", alt: "", href: "", width: 100, align: "center" };
+      const at = imagePosition(design!.blocks, selected);
+      insertAt(at, [block]);
+      target = block.id;
+    }
+    const key = busyKey(target, card);
+    setBusyFor(key, "Bild wird gespeichert …");
+    try {
+      const { url } = await uploadImage(made ? new File([file], `KI-Bild ${alt}`.slice(0, 80), { type: file.type }) : file);
+      const note = (h: string) => (made && !h.includes(AI_NOTE) ? `${h}${AI_NOTE}` : h);
+      const apply = (d: Design): Design => ({
+        ...d,
+        blocks: d.blocks.flatMap((b, i): Block[] => {
+          if (b.id !== target) return [b];
+          if (b.type === "cards") return [{ ...b, items: b.items.map((it, n) => (n === card ? { ...it, src: url, alt, html: note(it.html) } : it)) }];
+          if (b.type === "columns") return [{ ...b, src: url, alt, html: note(b.html) }];
+          if (b.type !== "image") return [b];
+          return [{ ...b, src: url, alt }, ...(made && !isAiNote(d.blocks[i + 1]) ? [{ id: newBlockId(), type: "text", html: AI_NOTE, align: "center" } as Block] : [])];
+        }),
+      });
+      if (bid) update(apply);
+      else update(apply, false);
+      setMessage({ kind: "ok", text: made ? "Das KI-Bild ist eingesetzt. Bitte prüfen Sie, ob die Technik darauf richtig aussieht." : "Das Bild ist eingesetzt." });
+    } catch (e) {
+      setMessage({ kind: "error", text: errorText(e) });
+    } finally {
+      setBusyFor(key, null);
+    }
+  }
+
   const libraryInto = (bid: string, card?: number) =>
     setLibrary(() => (url: string) => update((d) => ({ ...d, blocks: d.blocks.map((b) => (b.id === bid ? withImage(b, url, card) : b)) })));
 
@@ -374,6 +419,11 @@ export function NewsletterEditor({ id }: { id: string }) {
         {editable && ai && ai.providers.length > 0 && (
           <button type="button" className="secondary" onClick={() => setAiOpen(true)}>
             ✨ Mit KI schreiben
+          </button>
+        )}
+        {editable && ai && (
+          <button type="button" className="secondary" onClick={() => setImageFor({ bid: null })}>
+            🖼 Bild einfügen
           </button>
         )}
         {editable && (
@@ -595,6 +645,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                     onChange={(p, snap) => updateBlock(b.id, p, snap)}
                     onUpload={(f, card) => void uploadInto(b.id, f, card)}
                     onLibrary={(card) => libraryInto(b.id, card)}
+                    onIdeas={ai ? (card) => setImageFor({ bid: b.id, card }) : undefined}
                     onVideo={async (url) => {
                       setBusyFor(b.id, "Vorschaubild wird erstellt …");
                       try {
@@ -658,6 +709,7 @@ export function NewsletterEditor({ id }: { id: string }) {
                 onChange={(p, snap) => updateBlock(sel.id, p, snap)}
                 onUpload={(f, card) => void uploadInto(sel.id, f, card)}
                 onLibrary={(card) => libraryInto(sel.id, card)}
+                onIdeas={ai && sel.type !== "quote" ? (card) => setImageFor({ bid: sel.id, card }) : undefined}
               />
               {editable && ai && ai.providers.length > 0 && (
                 <>
@@ -742,6 +794,21 @@ export function NewsletterEditor({ id }: { id: string }) {
         </aside>
       </div>
 
+      {imageFor && ai && (
+        <AiImageDialog
+          setup={ai}
+          text={() => toText({ ...design, blocks: design.blocks.filter((b) => b.type !== "quote" && !isAiNote(b)) }, ctx)}
+          onClose={() => setImageFor(undefined)}
+          onUse={(x) => void placeImage(x, imageFor.bid, imageFor.card)}
+          onLibrary={() => {
+            const { bid, card } = imageFor;
+            setImageFor(undefined);
+            if (bid) return libraryInto(bid, card);
+            const at = imagePosition(design.blocks, selected);
+            setLibrary(() => (url: string) => insertAt(at, [{ id: newBlockId(), type: "image", src: url, alt: "", href: "", width: 100, align: "center" }]));
+          }}
+        />
+      )}
       {aiOpen && ai && (
         <AiDraftDialog
           setup={ai}
@@ -915,7 +982,7 @@ function DropZone({ active, onDrop, last }: { active: boolean; onDrop: (e: DragE
 // Darstellung der Bausteine in der Arbeitsfläche (nah an der fertigen Mail)
 // ---------------------------------------------------------------------------
 
-function ImageDrop({ busy, editable, onUpload, onLibrary, compact }: { busy?: string; editable: boolean; onUpload: (f: File) => void; onLibrary: () => void; compact?: boolean }) {
+function ImageDrop({ busy, editable, onUpload, onLibrary, onIdeas, compact }: { busy?: string; editable: boolean; onUpload: (f: File) => void; onLibrary: () => void; onIdeas?: () => void; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   if (busy) return <div className={`nle-imgdrop ${compact ? "compact" : ""}`}>⏳ {busy}</div>;
@@ -942,13 +1009,18 @@ function ImageDrop({ busy, editable, onUpload, onLibrary, compact }: { busy?: st
       <div>🖼</div>
       <div>Bild hierher ziehen</div>
       {editable && (
-        <div className="row" style={{ justifyContent: "center", marginTop: 8 }}>
+        <div className="row wrap" style={{ justifyContent: "center", marginTop: 8 }}>
           <button type="button" className="small-button" onClick={(e) => (e.stopPropagation(), input.current?.click())}>
             Vom Computer
           </button>
           <button type="button" className="secondary small-button" onClick={(e) => (e.stopPropagation(), onLibrary())}>
             Mediathek
           </button>
+          {onIdeas && (
+            <button type="button" className="secondary small-button" onClick={(e) => (e.stopPropagation(), onIdeas())}>
+              ✨ KI oder Produktbild
+            </button>
+          )}
         </div>
       )}
       <input
@@ -976,6 +1048,7 @@ function BlockView({
   onChange,
   onUpload,
   onLibrary,
+  onIdeas,
   onVideo,
 }: {
   block: Block;
@@ -987,6 +1060,7 @@ function BlockView({
   onChange: (p: Partial<Block>, snapshot?: boolean) => void;
   onUpload: (f: File, card?: number) => void;
   onLibrary: (card?: number) => void;
+  onIdeas?: (card?: number) => void;
   onVideo: (url: string) => Promise<void>;
 }) {
   const brand = ctx.brand;
@@ -1022,7 +1096,7 @@ function BlockView({
           {b.src && !busy ? (
             <img src={b.src} alt={b.alt} style={{ width: `${b.width}%`, display: "inline-block" }} />
           ) : (
-            <ImageDrop busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} />
+            <ImageDrop busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} onIdeas={onIdeas && (() => onIdeas())} />
           )}
         </div>
       );
@@ -1052,7 +1126,7 @@ function BlockView({
       );
     case "columns": {
       const image = b.src && !busy ? <img src={b.src} alt={b.alt} style={{ width: "100%", display: "block" }} /> : (
-        <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} />
+        <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f)} onLibrary={() => onLibrary()} onIdeas={onIdeas && (() => onIdeas())} />
       );
       return (
         <div className="nle-columns" style={{ flexDirection: b.imageSide === "right" ? "row-reverse" : "row", ["--pv-link" as string]: brand.primaryColor }}>
@@ -1064,7 +1138,7 @@ function BlockView({
       );
     }
     case "cards":
-      return <CardsView block={b} ctx={ctx} editable={editable} active={active} busyAll={busyAll} onChange={onChange} onUpload={onUpload} onLibrary={onLibrary} />;
+      return <CardsView block={b} ctx={ctx} editable={editable} active={active} busyAll={busyAll} onChange={onChange} onUpload={onUpload} onLibrary={onLibrary} onIdeas={onIdeas} />;
     case "quote":
       return (
         <div style={{ padding: "8px 24px" }}>
@@ -1197,6 +1271,7 @@ function CardsView({
   onChange,
   onUpload,
   onLibrary,
+  onIdeas,
 }: {
   block: Extract<Block, { type: "cards" }>;
   ctx: BrandContext;
@@ -1206,6 +1281,7 @@ function CardsView({
   onChange: (p: Partial<Block>, snapshot?: boolean) => void;
   onUpload: (f: File, card?: number) => void;
   onLibrary: (card?: number) => void;
+  onIdeas?: (card?: number) => void;
 }) {
   const [focus, setFocus] = useState(0);
   const brand = ctx.brand;
@@ -1219,7 +1295,7 @@ function CardsView({
             {it.src && !busy ? (
               <img src={it.src} alt={it.alt} style={{ width: "100%", display: "block" }} />
             ) : busy || active ? (
-              <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f, i)} onLibrary={() => onLibrary(i)} />
+              <ImageDrop compact busy={busy} editable={editable} onUpload={(f) => onUpload(f, i)} onLibrary={() => onLibrary(i)} onIdeas={onIdeas && (() => onIdeas(i))} />
             ) : null}
             <div style={{ fontSize: 15 }}>
               <RichText value={it.html} onChange={(html) => setItem(i, { html })} disabled={!editable} active={active && focus === i} />
@@ -1324,6 +1400,7 @@ function BlockSettings({
   onChange,
   onUpload,
   onLibrary,
+  onIdeas,
   interests,
 }: {
   interests: string[];
@@ -1333,6 +1410,7 @@ function BlockSettings({
   onChange: (p: Partial<Block>, snapshot?: boolean) => void;
   onUpload: (f: File, card?: number) => void;
   onLibrary: (card?: number) => void;
+  onIdeas?: (card?: number) => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
   const target = useRef<number | undefined>(undefined);
@@ -1357,6 +1435,11 @@ function BlockSettings({
       <button type="button" className="secondary small-button" onClick={() => onLibrary(card)} disabled={disabled}>
         Mediathek
       </button>
+      {onIdeas && (
+        <button type="button" className="secondary small-button" onClick={() => onIdeas(card)} disabled={disabled}>
+          ✨ KI oder Produktbild
+        </button>
+      )}
     </div>
   );
   const imageButtons = (

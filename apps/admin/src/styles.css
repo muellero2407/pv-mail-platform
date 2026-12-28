@@ -915,3 +915,6 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
   .rt-toolbar { flex-wrap: wrap; width: auto; }
 }
 .blog-field select.ai-expensive { border: 2px solid #b91c1c; background-color: #fdecec; color: #8f1515; font-weight: 600; }
+.nl-motif { display: block; text-align: left; font-weight: 400; background: #fff; color: #1d2433; border: 1px solid #c8ced8; margin-top: 8px; }
+.nl-motif.on { border-color: #4f9a14; background: #eef7e4; }
+.nl-search { display: inline-block; border: 1px solid #c8ced8; border-radius: 8px; padding: 9px 14px; text-decoration: none; font-weight: 600; background: #fff; }

@@ -1,5 +1,6 @@
 /** Gemeinsam für Blog und Newsletter: KI-Anbieter und ihre Fehlermeldungen. */
 import type { AiProvider } from "@pv/shared";
+import { request } from "./api";
 
 export type Provider = AiProvider;
 export const PROVIDER: Record<Provider, string> = { gemini: "Gemini", chatgpt: "ChatGPT" };
@@ -19,3 +20,17 @@ export const AI_ERRORS_CHATGPT: Record<string, string> = {
   ai_blocked: "ChatGPT hat dazu nichts geliefert. Bitte anders formulieren.",
   ai_failed: "ChatGPT hat nicht richtig geantwortet. Bitte noch einmal versuchen.",
 };
+
+/** Bild aus der Gemini-Antwort (Base64) als Datei. */
+export async function geminiImage(prompt: string): Promise<File> {
+  const data = await request<{ steps?: { type?: string; content?: { type?: string; data?: string; mime_type?: string }[] }[] }>("/api/admin/blog/ai/image", { method: "POST", body: JSON.stringify({ prompt }) });
+  const img = (data.steps ?? [])
+    .filter((s) => s.type === "model_output")
+    .flatMap((s) => s.content ?? [])
+    .filter((c) => c.type === "image" && c.data)
+    .at(-1);
+  if (!img?.data) throw new Error(AI_ERRORS.ai_blocked);
+  const type = img.mime_type ?? "image/jpeg";
+  const bytes = Uint8Array.from(atob(img.data), (ch) => ch.charCodeAt(0));
+  return new File([bytes], `KI-Bild.${type === "image/png" ? "png" : "jpg"}`, { type });
+}

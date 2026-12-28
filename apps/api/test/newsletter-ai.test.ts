@@ -118,6 +118,20 @@ describe("Newsletter mit KI", () => {
     expect(requiredPermission("PUT", "/ai-settings")).toBe("content.edit");
   });
 
+  it("Bildideen mit den genannten Produkten", async () => {
+    const g = gemini({ ideas: [1, 2, 3, 4].map((i) => ({ motif: `Heizungskeller mit Speicher ${i}`, alt: `Keller ${i}` })), products: ["my-PV AC ELWA 2", "my-PV AC ELWA 2", "", 5] });
+    const text = "Mit dem my-PV AC ELWA 2 erwärmen Sie Wasser mit Sonnenstrom vom eigenen Dach.";
+    const res = await call("POST", "/newsletter-ai/image-ideas", { text }, g);
+    const out = (await res.json()) as { ideas: { motif: string; alt: string }[]; products: string[] };
+    expect(out.ideas).toHaveLength(3);
+    expect(out.ideas[0]).toEqual({ motif: "Heizungskeller mit Speicher 1", alt: "Keller 1" });
+    expect(out.products[0]).toBe("my-PV AC ELWA 2");
+    expect(out.products.filter((p) => p.includes("ELWA"))).toHaveLength(1);
+    expect((await call("POST", "/newsletter-ai/image-ideas", { text: "kurz" }, g)).status).toBe(400);
+    expect((await call("POST", "/newsletter-ai/image-ideas", { text }, gemini({ ideas: [] }))).status).toBe(502);
+    expect(requiredPermission("POST", "/newsletter-ai/image-ideas")).toBe("content.edit");
+  });
+
   it("leere Antworten und Rechte", async () => {
     expect((await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, gemini({}))).status).toBe(502);
     expect((await call("POST", "/newsletter-ai/subjects", { text: "x".repeat(80) }, gemini(null))).status).toBe(502);
