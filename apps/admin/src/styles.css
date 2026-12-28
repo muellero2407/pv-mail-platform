@@ -908,3 +908,9 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
   .tabs { overflow-x: auto; }
   .tabs > * { flex: none; }
 }
+.nl-rewrite { max-height: 320px; overflow-y: auto; font-size: .92rem; line-height: 1.5; }
+.nl-rewrite > :first-child { margin-top: 0; }
+@media (max-width: 900px) {
+  .nle-block-tools { flex-direction: row; align-items: center; right: 0; top: -36px; border-radius: 6px 6px 0 0; }
+  .rt-toolbar { flex-wrap: wrap; width: auto; }
+}

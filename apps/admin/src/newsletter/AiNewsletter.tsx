@@ -2,7 +2,8 @@ import { useState } from "react";
 import { renderBlogHtml } from "@pv/shared";
 import { AI_ERRORS, AI_ERRORS_CHATGPT, PROVIDER, type Provider } from "../ai";
 import { ApiError, request } from "../api";
-import { defaultDesign, newBlockId, normalizeLink, safeImageUrl, safeUrl, sanitizeHtml, type Block, type Design } from "./design";
+import { htmlToMarkdown } from "../pasteMarkdown";
+import { defaultDesign, newBlockId, normalizeLink, previewPersonalize, safeImageUrl, safeUrl, sanitizeHtml, type Block, type Design } from "./design";
 
 /** Newsletter mit KI: Entwurf aus Stichworten oder Blogbeitrag, Vorschläge für den Betreff. Es wird nichts verschickt. */
 interface Post {
@@ -41,6 +42,7 @@ export const loadAiSetup = (): Promise<AiSetup> =>
 const ERR: Record<string, string> = {
   ...AI_ERRORS,
   too_short: "Bitte zuerst etwas mehr Text schreiben, damit die KI genug Stoff hat.",
+  too_long: "Dieser Text ist zu lang. Bitte auf mehrere Textbausteine aufteilen.",
   post_not_found: "Dieser Beitrag ist nicht mehr veröffentlicht. Bitte laden Sie die Seite neu.",
 };
 function errText(p: Provider, e: unknown): string {
@@ -221,6 +223,92 @@ export function SubjectIdeas({ setup, subject, text, onUse, onUseB }: { setup: A
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+const LINK = "https://link.invalid/";
+
+/** Links und Platzhalter durch Nummern ersetzen: Die KI sieht weder Adressen noch Platzhalter und kann sie nicht verändern. */
+export function maskText(source: string) {
+  const links: string[] = [];
+  const tokens: string[] = [];
+  const masked = source.replace(/href="([^"]*)"/g, (_, h: string) => `href="${LINK}${links.push(h)}"`).replace(/\{\{[^}]*\}\}/g, (t) => `⟦${tokens.push(t)}⟧`);
+  const text = htmlToMarkdown(masked).replace(/\]\(https:\/\/link\.invalid\/(\d+)\)/g, "](link-$1)");
+  const restore = (answer: string) => {
+    const seen = new Set<string>();
+    const prepared = answer.replace(/\[([^\]\n]*)\]\(([^)\n]*)\)/g, (_, label: string, to: string) => {
+      const n = /^link-(\d+)$/.exec(to.trim())?.[1];
+      return n && links[Number(n) - 1] !== undefined ? `[${label}](${LINK}${n})` : label;
+    });
+    const out = html(prepared)
+      .replace(/href="https:\/\/link\.invalid\/(\d+)"/g, (_, n: string) => (seen.add(`l${n}`), `href="${links[Number(n) - 1]}"`))
+      .replace(/⟦(\d+)⟧/g, (_, n: string) => (seen.add(`t${n}`), tokens[Number(n) - 1] ?? ""));
+    return { html: out, complete: links.every((_, i) => seen.has(`l${i + 1}`)) && tokens.every((_, i) => seen.has(`t${i + 1}`)) };
+  };
+  return { text, restore };
+}
+
+const STYLES = [
+  ["shorter", "Kürzer"],
+  ["simpler", "Einfacher"],
+  ["rephrase", "Anders formulieren"],
+] as const;
+
+/** Einen Textbaustein überarbeiten lassen. Der Vorschlag erscheint zuerst hier und ersetzt den Text erst auf Klick. */
+export function RewriteBox({ setup, value, label, onUse }: { setup: AiSetup; value: string; label?: string; onUse: (html: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [found, setFound] = useState<{ source: string; results: Result<{ html: string; complete: boolean }>[] } | null>(null);
+  const enough = maskText(value).text.trim().length >= 20;
+
+  async function run(style: string) {
+    setBusy(style);
+    setFound(null);
+    const m = maskText(value);
+    const results = await askAll(setup.providers, (provider) => post<{ text: string }>("/rewrite", { provider, style, text: m.text }).then((r) => m.restore(r.text)));
+    setFound({ source: value, results });
+    setBusy(null);
+  }
+  function use(h: string) {
+    // Safari lässt den Cursor beim Tippen auf einen Knopf im Text stehen, das Textfeld übernähme die Änderung dann nicht.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    setFound(null);
+    onUse(h);
+  }
+
+  return (
+    <div className="nl-ideas">
+      <div className="sfield-label">{label ?? "Mit KI überarbeiten"}</div>
+      <div className="row wrap">
+        {STYLES.map(([key, name]) => (
+          <button key={key} type="button" className="secondary small-button" onClick={() => void run(key)} disabled={!!busy || !enough}>
+            {busy === key ? "Schreibt …" : name}
+          </button>
+        ))}
+      </div>
+      <p className="hint">Dieser Text geht an {goesTo(setup.providers)}: bitte ohne Namen oder Adressen von Kunden.</p>
+      {found && found.source !== value && <p className="msg warn">Der Text wurde inzwischen geändert. Bitte noch einmal überarbeiten lassen.</p>}
+      {found?.source === value &&
+        found.results.map((r) => (
+          <div key={r.provider} className="nl-idea">
+            {setup.providers.length > 1 && <strong>{PROVIDER[r.provider]}</strong>}
+            {r.error && <p className="msg error">{r.error}</p>}
+            {r.value && (
+              <>
+                <div className="nl-rewrite" dangerouslySetInnerHTML={{ __html: previewPersonalize(r.value.html) }} />
+                {!r.value.complete && <p className="msg warn">Im Vorschlag fehlt ein Link oder Platzhalter. Bitte nach dem Übernehmen ergänzen.</p>}
+                <div className="row wrap">
+                  <button type="button" className="small-button" onClick={() => use(r.value!.html)}>
+                    Übernehmen
+                  </button>
+                  <button type="button" className="secondary small-button" onClick={() => setFound(null)}>
+                    Verwerfen
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
     </div>
   );
 }

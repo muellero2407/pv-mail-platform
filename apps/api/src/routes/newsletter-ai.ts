@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { draftJob, parseDraft, parseSubjects, subjectsJob } from "../blog/newsletter.js";
+import { draftJob, parseDraft, parseRewrite, parseSubjects, REWRITE, rewriteJob, subjectsJob, type RewriteStyle } from "../blog/newsletter.js";
 import { askAi, countUse, hasKey, providerOf } from "../blog/service.js";
 import { AiError } from "../blog/text.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -57,6 +57,19 @@ export function newsletterAiRoutes(deps: AppDeps) {
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
     const current = typeof body.subject === "string" ? body.subject.trim().slice(0, 300) : "";
     return c.json({ ideas: parseSubjects(await askAi(c.env, deps, provider, subjectsJob(text, current))) });
+  });
+
+  /** Einen Textbaustein überarbeiten. Links und Platzhalter ersetzt der Browser vorher durch Nummern. */
+  app.post("/rewrite", async (c) => {
+    const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+    const provider = providerOf(body.provider);
+    if (!hasKey(c.env, provider)) return c.json({ error: "ai_not_configured" }, 503);
+    if (typeof body.style !== "string" || !Object.hasOwn(REWRITE, body.style)) return c.json({ error: "invalid_style" }, 400);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (text.length < 20) return c.json({ error: "too_short" }, 400);
+    if (text.length > 6000) return c.json({ error: "too_long" }, 400);
+    if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
+    return c.json({ text: parseRewrite(await askAi(c.env, deps, provider, rewriteJob(text, body.style as RewriteStyle))) });
   });
 
   return app;

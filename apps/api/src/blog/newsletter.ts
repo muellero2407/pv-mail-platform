@@ -58,6 +58,35 @@ ${current ? `Bisheriger Betreff: ${current}\n\n` : ""}${text}
   };
 }
 
+export const REWRITE = {
+  shorter: "Kürzen Sie den Text auf etwa die Hälfte. Behalten Sie die wichtigste Aussage und alle konkreten Angaben.",
+  simpler: "Schreiben Sie den Text einfacher: kurze Sätze, geläufige Wörter, Fachbegriffe vermeiden oder kurz erklären. Der Umfang bleibt ähnlich.",
+  rephrase: "Formulieren Sie den Text deutlich anders, mit neuem Einstieg. Inhalt, Ton und Umfang bleiben gleich.",
+} as const;
+export type RewriteStyle = keyof typeof REWRITE;
+
+export function rewriteJob(source: string, style: RewriteStyle): AiJob {
+  return {
+    system: SYSTEM,
+    prompt: `${REWRITE[style]}
+Fügen Sie keine neuen Aussagen, Zahlen oder Versprechen hinzu. Behalten Sie die Anredeform der Vorlage (Sie oder du) bei.
+Einfaches Markdown: Absätze, Listen und **fett** wie in der Vorlage, keine Überschriften.
+Zeichen wie ⟦1⟧ sind Platzhalter und [Text](link-1) sind Links: Übernehmen Sie jeden genau einmal an passender Stelle, die Nummern unverändert.
+
+<vorlage>
+${source}
+</vorlage>`,
+    schema: object({ text: str("Der überarbeitete Text") }),
+  };
+}
+
+export function parseRewrite(answer: AiAnswer): string {
+  const v = parseAnswer(answer).text;
+  const out = (typeof v === "string" ? v : "").replace(/[{}]/g, "").replace(/\r\n?/g, "\n").trim().slice(0, 8000);
+  if (!out) throw new AiError("ai_failed", "Antwort ohne Text");
+  return out;
+}
+
 /** Platzhalter und Links aus der Antwort entfernen: beides setzt nur der Betrieb selbst. */
 const text = (v: unknown, max: number) =>
   (typeof v === "string" ? v : "")

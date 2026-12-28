@@ -88,6 +88,17 @@ describe("Newsletter mit KI", () => {
     expect((await call("POST", "/newsletter-ai/subjects", body)).status).toBe(503);
   });
 
+  it("überarbeitet einen Text und lässt Nummern für Links und Platzhalter stehen", async () => {
+    const g = gemini({ text: "Hallo ⟦1⟧, {{email}} siehe [hier](link-1)." });
+    const body = { style: "shorter", text: "Hallo ⟦1⟧, alles Weitere finden Sie [hier](link-1)." };
+    const r = await call("POST", "/newsletter-ai/rewrite", body, g);
+    expect(await r.json()).toEqual({ text: "Hallo ⟦1⟧, email siehe [hier](link-1)." });
+    expect(g.seen[0]!.input).toContain("auf etwa die Hälfte");
+    for (const bad of [{ ...body, style: "toString" }, { ...body, text: "kurz" }, { ...body, text: "x".repeat(6001) }]) expect((await call("POST", "/newsletter-ai/rewrite", bad, g)).status).toBe(400);
+    expect(g.seen).toHaveLength(1);
+    expect((await call("POST", "/newsletter-ai/rewrite", body, gemini({ text: "" }))).status).toBe(502);
+  });
+
   it("leere Antworten und Rechte", async () => {
     expect((await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, gemini({}))).status).toBe(502);
     expect((await call("POST", "/newsletter-ai/subjects", { text: "x".repeat(80) }, gemini(null))).status).toBe(502);

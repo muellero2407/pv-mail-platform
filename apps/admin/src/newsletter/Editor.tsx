@@ -44,7 +44,7 @@ import { AudienceEditor, audienceSummary, loadSegmentOptions } from "./AudienceE
 import type { SegmentOptions } from "./api";
 import { CampaignStatsPanel } from "./Stats";
 import { AbTestPanel } from "./AbTest";
-import { AiDraftDialog, loadAiSetup, SubjectIdeas, type AiSetup } from "./AiNewsletter";
+import { AiDraftDialog, loadAiSetup, RewriteBox, SubjectIdeas, type AiSetup } from "./AiNewsletter";
 
 const ERRORS: Record<string, string> = {
   ...UPLOAD_ERRORS,
@@ -659,6 +659,23 @@ export function NewsletterEditor({ id }: { id: string }) {
                 onUpload={(f, card) => void uploadInto(sel.id, f, card)}
                 onLibrary={(card) => libraryInto(sel.id, card)}
               />
+              {editable && ai && ai.providers.length > 0 && (
+                <>
+                  {(sel.type === "text" || sel.type === "infobox" || sel.type === "columns") && (
+                    <RewriteBox key={sel.id} setup={ai} value={sel.html} onUse={(html) => updateBlock(sel.id, { html }, true)} />
+                  )}
+                  {sel.type === "cards" &&
+                    sel.items.map((it, i) => (
+                      <RewriteBox
+                        key={`${sel.id}#${i}`}
+                        setup={ai}
+                        label={`Karte ${i + 1} mit KI überarbeiten`}
+                        value={it.html}
+                        onUse={(html) => updateBlock(sel.id, { items: sel.items.map((x, j) => (j === i ? { ...x, html } : x)) }, true)}
+                      />
+                    ))}
+                </>
+              )}
               <AudienceEditor
                 campaignId={id}
                 blockId={sel.id}
