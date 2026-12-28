@@ -44,6 +44,7 @@ import { AudienceEditor, audienceSummary, loadSegmentOptions } from "./AudienceE
 import type { SegmentOptions } from "./api";
 import { CampaignStatsPanel } from "./Stats";
 import { AbTestPanel } from "./AbTest";
+import { AiDraftDialog, loadAiSetup, SubjectIdeas, type AiSetup } from "./AiNewsletter";
 
 const ERRORS: Record<string, string> = {
   ...UPLOAD_ERRORS,
@@ -108,6 +109,9 @@ export function NewsletterEditor({ id }: { id: string }) {
   const [sendOpen, setSendOpen] = useState(false);
   const [saved, setSaved] = useState<SavedBlockItem[]>([]);
   const [saveBlockFrom, setSaveBlockFrom] = useState<number | null>(null);
+  const [ai, setAi] = useState<AiSetup | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiCheck, setAiCheck] = useState<string[]>([]);
   const [autoSave, setAutoSave] = useState<{ at: Date | null; error: string | null }>({ at: null, error: null });
   const rev = useRef(0);
   const saveRef = useRef<(opts?: { quiet?: boolean }) => Promise<boolean>>(async () => false);
@@ -128,6 +132,7 @@ export function NewsletterEditor({ id }: { id: string }) {
   useEffect(reload, [reload]);
   useEffect(() => {
     savedBlocksApi.list().then((r) => setSaved(r.items), () => {});
+    loadAiSetup().then(setAi, () => {});
   }, []);
 
   useEffect(() => {
@@ -366,6 +371,11 @@ export function NewsletterEditor({ id }: { id: string }) {
         />
         <SaveBadge dirty={dirty} saving={saving} autoSave={autoSave} editable={editable} />
         <span className="spacer" />
+        {editable && ai && ai.providers.length > 0 && (
+          <button type="button" className="secondary" onClick={() => setAiOpen(true)}>
+            ✨ Mit KI schreiben
+          </button>
+        )}
         {editable && (
           <button type="button" className="secondary" onClick={undo} disabled={!history.current.length} title="Rückgängig (Strg+Z)">
             ↶ Rückgängig
@@ -386,6 +396,19 @@ export function NewsletterEditor({ id }: { id: string }) {
         )}
       </div>
       {message && <p className={`msg ${message.kind}`}>{message.text}</p>}
+      {aiCheck.length > 0 && (
+        <div className="msg warn">
+          <strong>Bitte vor dem Versand fachlich prüfen:</strong>
+          <ul>
+            {aiCheck.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+          <button type="button" className="secondary small-button" onClick={() => setAiCheck([])}>
+            Geprüft
+          </button>
+        </div>
+      )}
       {data.automation && (
         <p className="msg info">
           Diese E-Mail gehört zur Automation „{data.automation.name}“ und wird von dort verschickt. Änderungen gelten nach dem Speichern für alle
@@ -661,6 +684,7 @@ export function NewsletterEditor({ id }: { id: string }) {
               dirty={dirty}
               save={save}
               setMessage={setMessage}
+              ai={ai}
               automationMail={!!data.automation}
               projectPicker={data.automation ? null : <CampaignProjectTypes campaignId={id} options={data.projectTypes ?? []} initial={data.campaign.project_types ?? []} />}
               brandPicker={
@@ -701,6 +725,21 @@ export function NewsletterEditor({ id }: { id: string }) {
         </aside>
       </div>
 
+      {aiOpen && ai && (
+        <AiDraftDialog
+          setup={ai}
+          design={design}
+          onClose={() => setAiOpen(false)}
+          onUse={(d) => {
+            setSubject(d.subject);
+            update((old) => ({ ...old, preheader: d.preheader, blocks: d.blocks }));
+            setSelected(null);
+            setAiCheck(d.check);
+            setAiOpen(false);
+            setMessage({ kind: "ok", text: "Der Entwurf steht im Newsletter. Bitte lesen und anpassen Sie ihn. „Rückgängig“ holt den vorherigen Inhalt zurück." });
+          }}
+        />
+      )}
       {sendOpen && (
         <SendDialog
           campaignId={id}
@@ -1685,7 +1724,9 @@ function NewsletterSettings({
   automationMail,
   ab,
   setAb,
+  ai,
 }: {
+  ai: AiSetup | null;
   automationMail?: boolean;
   /** undefined = kein A/B-Test möglich (Automations-Mail) */
   ab?: AbConfig | null;
@@ -1764,6 +1805,18 @@ function NewsletterSettings({
             <LengthHint text={design.preheader} good={90} max={140} />
           </div>
         </Field>
+        {editable && ai && ai.providers.length > 0 && (
+          <SubjectIdeas
+            setup={ai}
+            subject={subject}
+            text={() => toText({ ...design, blocks: design.blocks.filter((b) => b.type !== "quote") }, ctx)}
+            onUse={(x) => {
+              setSubject(x.subject);
+              update((d) => ({ ...d, preheader: x.preheader }));
+            }}
+            onUseB={ab === undefined ? undefined : (x) => setAb({ ...(ab ?? DEFAULT_AB), subjectB: x.subject, preheaderB: x.preheader })}
+          />
+        )}
         <InboxPreview subject={subject} preheader={design.preheader} fallbackText={toText(design, ctx)} sender={ctx.companyName} />
         {ab !== undefined && <AbSubjectFields ab={ab} setAb={setAb} subject={subject} preheader={design.preheader} editable={editable} ctx={ctx} fallbackText={toText(design, ctx)} />}
       </SideSection>

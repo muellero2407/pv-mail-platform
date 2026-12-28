@@ -1,0 +1,98 @@
+import { AiError, parseAnswer, parseCheck, str, systemFor, type AiAnswer, type AiJob } from "./text.js";
+
+/** KI-Entwürfe für Newsletter. Nur Stichworte bzw. Newsletter-Text gehen hinaus, nie Kontaktdaten. */
+export interface SubjectIdea {
+  subject: string;
+  preheader: string;
+}
+export interface MailDraft extends SubjectIdea {
+  headline: string;
+  intro: string;
+  sections: { heading: string; text: string }[];
+  closing: string;
+  button: string;
+  check: string[];
+}
+
+const SUBJECT = str("Betreff, höchstens 50 Zeichen, konkret und ehrlich, ohne Großschrift und ohne Ausrufezeichen");
+const PREHEADER = str("Vorschautext neben dem Betreff, höchstens 90 Zeichen, ergänzt den Betreff statt ihn zu wiederholen");
+const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties) });
+
+const COMMON = `Keine Platzhalter und keine geschweiften Klammern. Keine Links oder Internetadressen im Text.`;
+const SYSTEM = systemFor("den E-Mail-Newsletter");
+
+const DRAFT = `Schreiben Sie daraus einen Newsletter mit zusammen 120 bis 220 Wörtern.
+Die Anrede steht schon da: Beginnen Sie direkt mit dem ersten Satz, ohne „Hallo“ oder „Guten Tag“. Keine Grußformel am Ende.
+1 bis 3 Abschnitte. Texte als einfaches Markdown: Absätze, bei Bedarf eine kurze Liste oder **fett**, keine Überschriften im Text.
+Der Newsletter hat genau einen Knopf. closing führt mit einem Satz darauf hin.
+${COMMON}`;
+const FROM_POST = `Die Vorlage ist ein Beitrag aus unserem Blog. Der Knopf führt zum ganzen Beitrag: Machen Sie neugierig und nennen Sie die zwei bis drei wichtigsten Punkte, statt alles zu wiederholen.`;
+
+export function draftJob(source: string, fromPost: boolean): AiJob {
+  return {
+    system: SYSTEM,
+    prompt: `${DRAFT}${fromPost ? `\n${FROM_POST}` : ""}\n\n<vorlage>\n${source}\n</vorlage>`,
+    schema: object({
+      subject: SUBJECT,
+      preheader: PREHEADER,
+      headline: str("Überschrift im Newsletter, höchstens 60 Zeichen"),
+      intro: str("Einstieg, zwei bis drei Sätze"),
+      sections: { type: "array", description: "1 bis 3 Abschnitte", items: object({ heading: str("Zwischenüberschrift, höchstens 50 Zeichen"), text: str("Text des Abschnitts") }) },
+      closing: str("Ein Satz, der zum Knopf hinführt"),
+      button: str("Beschriftung des Knopfs, höchstens 25 Zeichen"),
+      check: { type: "array", items: { type: "string" }, description: "Fachliche Aussagen, Zahlen und Zusagen, die der Betrieb vor dem Versand prüfen sollte, höchstens 5" },
+    }),
+  };
+}
+
+export function subjectsJob(text: string, current: string): AiJob {
+  return {
+    system: SYSTEM,
+    prompt: `Der Newsletter ist fertig. Schlagen Sie drei deutlich verschiedene Betreffzeilen vor, jeweils mit passendem Vorschautext: eine sachliche, eine als Frage, eine mit dem Nutzen für den Leser. Versprechen Sie nichts, was nicht im Text steht.
+${COMMON}
+
+<vorlage>
+${current ? `Bisheriger Betreff: ${current}\n\n` : ""}${text}
+</vorlage>`,
+    schema: object({ ideas: { type: "array", description: "Genau 3 Vorschläge", items: object({ subject: SUBJECT, preheader: PREHEADER }) } }),
+  };
+}
+
+/** Platzhalter und Links aus der Antwort entfernen: beides setzt nur der Betrieb selbst. */
+const text = (v: unknown, max: number) =>
+  (typeof v === "string" ? v : "")
+    .replace(/\{\{[^}]*\}\}|[{}]/g, "")
+    .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
+    .replace(/\r\n?/g, "\n")
+    .trim()
+    .slice(0, max);
+const line = (v: unknown, max: number) => text(v, 1000).replace(/\s+/g, " ").slice(0, max).trim();
+const items = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
+
+export function parseDraft(answer: AiAnswer): MailDraft {
+  const p = parseAnswer(answer);
+  const draft: MailDraft = {
+    subject: line(p.subject, 120),
+    preheader: line(p.preheader, 200),
+    headline: line(p.headline, 120),
+    intro: text(p.intro, 2000),
+    sections: items(p.sections)
+      .slice(0, 4)
+      .map((s) => ({ heading: line(s.heading, 120), text: text(s.text, 3000) }))
+      .filter((s) => s.text),
+    closing: text(p.closing, 500),
+    button: line(p.button, 40),
+    check: parseCheck(p.check),
+  };
+  if (!draft.intro && !draft.sections.length) throw new AiError("ai_failed", "Antwort ohne Text");
+  return draft;
+}
+
+export function parseSubjects(answer: AiAnswer): SubjectIdea[] {
+  const ideas = items(parseAnswer(answer).ideas)
+    .map((x) => ({ subject: line(x.subject, 120), preheader: line(x.preheader, 200) }))
+    .filter((x) => x.subject)
+    .slice(0, 3);
+  if (!ideas.length) throw new AiError("ai_failed", "Antwort ohne Vorschläge");
+  return ideas;
+}

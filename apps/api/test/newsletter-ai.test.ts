@@ -1,0 +1,97 @@
+import { env } from "cloudflare:test";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { requiredPermission } from "../src/auth/permissions.js";
+import type { Env } from "../src/env.js";
+import type { AppDeps } from "../src/types.js";
+
+let headers: Record<string, string>;
+let keys: JWTVerifyGetKey;
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "RS256" }] });
+  const jwt = await new SignJWT({ email: "nl@example.com" })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setSubject("nl")
+    .setIssuer("https://test-team.cloudflareaccess.com")
+    .setAudience("test-aud")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(pair.privateKey as CryptoKey);
+  headers = { "cf-access-jwt-assertion": jwt, "content-type": "application/json" };
+});
+
+const withKeys = (over: Partial<Env> = {}): Env => ({ ...(env as unknown as Env), GEMINI_API_KEY: "geheim", WEBSITE_URL: "https://site.example/", ...over });
+const call = (method: string, path: string, body?: unknown, deps: AppDeps = {}, e: Env = withKeys()) =>
+  createApp({ accessKeys: () => keys, ...deps }).request(`/api/admin${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, e);
+
+const DRAFT = {
+  subject: "Speicher\nnachrüsten",
+  preheader: "Kurz erklärt",
+  headline: "Mehr vom eigenen Strom",
+  intro: "Hallo {{unsubscribe_url}} mehr [hier](https://boese.example/).",
+  sections: [{ heading: "A", text: "- eins\n- zwei" }, { heading: "leer", text: "" }],
+  closing: "Fragen Sie uns.",
+  button: "Beratung anfragen",
+  check: ["Zahl prüfen", 5],
+};
+/** Fängt den Auftrag ab und antwortet wie Gemini. */
+function gemini(answer: unknown) {
+  const seen: { input: string; store: boolean }[] = [];
+  const geminiFetch: AppDeps["geminiFetch"] = async (_u, init) => {
+    seen.push(JSON.parse(init!.body as string) as (typeof seen)[number]);
+    return Response.json({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: JSON.stringify(answer) }] }] });
+  };
+  return { seen, geminiFetch };
+}
+
+describe("Newsletter mit KI", () => {
+  it("Entwurf aus Stichworten, ohne Platzhalter und Links der KI", async () => {
+    const g = gemini(DRAFT);
+    const r = await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, g);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ...DRAFT, subject: "Speicher nachrüsten", intro: "Hallo  mehr hier.", sections: [DRAFT.sections[0]], check: ["Zahl prüfen"] });
+    expect(g.seen[0]!.input).toContain("Speicher nachrüsten für Bestandskunden");
+    expect(g.seen[0]!.store).toBe(false);
+    expect((await call("POST", "/newsletter-ai/draft", { notes: "kurz" }, g)).status).toBe(400);
+    expect(g.seen).toHaveLength(1);
+  });
+
+  it("Entwurf aus einem Blogbeitrag nur, wenn er veröffentlicht ist", async () => {
+    const { id } = (await (await call("POST", "/blog", {})).json()) as { id: string };
+    await call("PUT", `/blog/${id}`, { title: "Notstrom verstehen", body: "Veröffentlichter Inhalt", teaser: "Kurz" });
+    const g = gemini(DRAFT);
+    expect((await call("POST", "/newsletter-ai/draft", { postId: id }, g)).status).toBe(404);
+    await call("POST", `/blog/${id}/publish`, {}, { websiteFetch: async () => Response.json({ success: true }) });
+    await call("PUT", `/blog/${id}`, { body: "Noch geheimer Entwurf" });
+    expect((await call("POST", "/newsletter-ai/draft", { postId: id }, g)).status).toBe(200);
+    expect(g.seen[0]!.input).toContain("Veröffentlichter Inhalt");
+    expect(g.seen[0]!.input).not.toContain("geheimer");
+    const setup = (await (await call("GET", "/newsletter-ai")).json()) as { gemini: boolean; chatgpt: boolean; posts: { id: string; url: string }[] };
+    expect(setup).toMatchObject({ gemini: true, chatgpt: false });
+    expect(setup.posts.find((p) => p.id === id)!.url).toBe("https://site.example/blog/notstrom-verstehen/");
+  });
+
+  it("Betreffzeilen von ChatGPT mit strengem Schema in jeder Ebene", async () => {
+    let schema: { additionalProperties: boolean; properties: { ideas: { items: { additionalProperties: boolean } } } } | null = null;
+    const ideas = [1, 2, 3, 4].map((n) => ({ subject: `Betreff ${n}`, preheader: "" }));
+    const openaiFetch: AppDeps["openaiFetch"] = async (_u, init) => {
+      schema = (JSON.parse(init!.body as string) as { text: { format: { schema: typeof schema } } }).text.format.schema;
+      return Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ ideas }) }] }] });
+    };
+    const body = { provider: "chatgpt", text: "Ein Newsletter-Text, der lang genug ist, damit Vorschläge sinnvoll sind." };
+    const r = await call("POST", "/newsletter-ai/subjects", body, { openaiFetch }, withKeys({ OPENAI_API_KEY: "x" }));
+    expect(await r.json()).toEqual({ ideas: ideas.slice(0, 3) });
+    expect(schema!.additionalProperties).toBe(false);
+    expect(schema!.properties.ideas.items.additionalProperties).toBe(false);
+    expect((await call("POST", "/newsletter-ai/subjects", body)).status).toBe(503);
+  });
+
+  it("leere Antworten und Rechte", async () => {
+    expect((await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, gemini({}))).status).toBe(502);
+    expect((await call("POST", "/newsletter-ai/subjects", { text: "x".repeat(80) }, gemini(null))).status).toBe(502);
+    expect(requiredPermission("POST", "/newsletter-ai/draft")).toBe("content.edit");
+    expect(requiredPermission("GET", "/newsletter-ai")).toBe("view");
+  });
+});

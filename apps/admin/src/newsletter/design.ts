@@ -666,6 +666,7 @@ export function warnings(design: Design, subject: string, ctx: BrandContext): st
   if (conditional > MAX_AUDIENCE_BLOCKS) w.push(`Höchstens ${MAX_AUDIENCE_BLOCKS} Bausteine mit „nur für bestimmte Empfänger“ – weitere werden allen gezeigt.`);
   if (design.blocks.some((b) => b.audience && b.audience.rules.length === 0))
     w.push("Ein Baustein ist auf „nur für bestimmte Empfänger“ gestellt, hat aber noch keine Bedingung – er wird allen gezeigt.");
+  if (/https:\/\/[\w.-]+\.workers\.dev\//i.test(JSON.stringify(design.blocks.map((b) => ("href" in b ? b.href : "html" in b ? b.html : ""))))) w.push("Ein Link führt noch auf die Testadresse der Website. Bitte erst versenden, wenn die neue Website online ist.");
   const unknown = unknownPlaceholders(`${subject}\n${JSON.stringify(design)}`, customPlaceholderKeys());
   if (unknown.length)
     w.push(`Unbekannter Platzhalter: ${unknown.map((k) => `{{${k}}}`).join(", ")} – bleibt so in der Mail stehen (Liste: Einstellungen → Platzhalter).`);

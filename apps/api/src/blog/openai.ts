@@ -1,5 +1,5 @@
 import type { Env } from "../env.js";
-import { AiError, blogPrompt, blogSchema, parseBlogText, SYSTEM, type AiFetch, type TextInput, type TextResult } from "./text.js";
+import { AiError, type AiAnswer, type AiFetch, type AiJob } from "./text.js";
 
 /**
  * OpenAI Responses API für die zweite Textvariante (geprüft 2026-12-28 gegen developers.openai.com/api/docs:
@@ -14,7 +14,15 @@ interface Answer {
   output?: { type?: string; content?: { type?: string; text?: string }[] }[];
 }
 
-export async function writeWithOpenAi(env: Env, fetchFn: AiFetch, input: TextInput): Promise<TextResult> {
+/** strict: true verlangt additionalProperties: false in jedem Objekt des Schemas. */
+function strictSchema(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(strictSchema);
+  if (!v || typeof v !== "object") return v;
+  const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strictSchema(x)]));
+  return o.type === "object" ? { ...o, additionalProperties: false } : o;
+}
+
+export async function askOpenAi(env: Env, fetchFn: AiFetch, job: AiJob): Promise<AiAnswer> {
   let res: Response;
   try {
     res = await fetchFn(ENDPOINT, {
@@ -25,12 +33,12 @@ export async function writeWithOpenAi(env: Env, fetchFn: AiFetch, input: TextInp
         model: env.OPENAI_TEXT_MODEL || OPENAI_TEXT_MODEL,
         store: false,
         input: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: blogPrompt(input) },
+          { role: "system", content: job.system },
+          { role: "user", content: job.prompt },
         ],
         reasoning: { effort: "low" },
         max_output_tokens: 8000,
-        text: { format: { type: "json_schema", name: "blogbeitrag", strict: true, schema: { ...blogSchema(input.mode), additionalProperties: false } } },
+        text: { format: { type: "json_schema", name: "entwurf", strict: true, schema: strictSchema(job.schema) } },
       }),
       signal: AbortSignal.timeout(90_000),
     });
@@ -49,5 +57,5 @@ export async function writeWithOpenAi(env: Env, fetchFn: AiFetch, input: TextInp
     .flatMap((o) => o.content ?? [])
     .map((c) => (c.type === "output_text" ? (c.text ?? "") : ""))
     .join("");
-  return parseBlogText(input.mode, text, data?.status);
+  return { text, status: data?.status };
 }

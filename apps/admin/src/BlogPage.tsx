@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BLOG_CATEGORIES, BLOG_LIMITS, blogMissing, renderBlogHtml, type BlogFields, type BlogTextField } from "@pv/shared";
+import { AI_ERRORS, AI_ERRORS_CHATGPT, PROVIDER, type Provider } from "./ai";
 import { ApiError, request, type Account } from "./api";
 import { MediaLibrary } from "./newsletter/Editor";
 import { uploadImage } from "./newsletter/images";
@@ -22,8 +23,6 @@ interface BlogList {
   hook: boolean;
   siteUrl: string;
 }
-type Provider = "gemini" | "chatgpt";
-const PROVIDER: Record<Provider, string> = { gemini: "Gemini", chatgpt: "ChatGPT" };
 interface Draft {
   fields: Partial<BlogFields>;
   check: string[];
@@ -34,12 +33,7 @@ const URL_ = "/api/admin/blog";
 const send = <T,>(path: string, method: string, body?: unknown) => request<T>(`${URL_}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
 const ERR: Record<string, string> = {
-  ai_not_configured: "Der Gemini-Schlüssel ist noch nicht hinterlegt.",
-  ai_key: "Google lehnt den Gemini-Schlüssel ab. Bitte Schlüssel und Zahlungsart in Google AI Studio prüfen.",
-  ai_quota: "Google nimmt gerade keine Anfragen an: Guthaben aufgebraucht oder Limit erreicht. Bitte in Google AI Studio nachsehen.",
-  ai_blocked: "Gemini hat dazu nichts geliefert. Bitte anders formulieren.",
-  ai_failed: "Gemini hat nicht richtig geantwortet. Bitte noch einmal versuchen.",
-  ai_daily_limit: "Das Tageslimit für KI-Aufrufe ist erreicht. Morgen geht es weiter.",
+  ...AI_ERRORS,
   too_short: "Bitte etwas mehr schreiben, damit die KI genug Stoff hat.",
   changed_elsewhere: "Der Beitrag wurde inzwischen an anderer Stelle geändert. Bitte kopieren Sie Ihren Text und laden Sie die Seite neu.",
   is_live: "Der Beitrag ist auf der Website. Bitte zuerst von der Website nehmen.",
@@ -47,13 +41,7 @@ const ERR: Record<string, string> = {
   not_found: "Diesen Beitrag gibt es nicht mehr.",
 };
 const errText = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? e.detail ?? `Das hat nicht geklappt (Fehler ${e.status}). Ihr Text ist gespeichert, wenn „Speichern“ grau ist.`) : e instanceof Error && e.message ? e.message : "Das hat nicht geklappt.");
-const ERR_CHATGPT: Record<string, string> = {
-  ai_key: "OpenAI lehnt den Schlüssel ab. Bitte den Schlüssel auf platform.openai.com prüfen.",
-  ai_quota: "Bei OpenAI ist das Guthaben aufgebraucht oder ein Limit erreicht. Bitte auf platform.openai.com nachsehen.",
-  ai_blocked: "ChatGPT hat dazu nichts geliefert. Bitte anders formulieren.",
-  ai_failed: "ChatGPT hat nicht richtig geantwortet. Bitte noch einmal versuchen.",
-};
-const draftError = (p: Provider, e: unknown) => (p === "chatgpt" && e instanceof ApiError && ERR_CHATGPT[e.message]) || errText(e);
+const draftError = (p: Provider, e: unknown) => (p === "chatgpt" && e instanceof ApiError && AI_ERRORS_CHATGPT[e.message]) || errText(e);
 const BUILD: Record<Build, string> = {
   started: "Die Website wird neu aufgebaut. Das dauert etwa ein bis zwei Minuten.",
   not_configured: "Gespeichert. Die Verbindung zur Website fehlt noch, deshalb erscheint die Änderung erst beim nächsten Aufbau der Website.",

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { blogMissing, blogSlug, cleanBlogFields, renderBlogHtml, type BlogFields, type BlogLivePost } from "@pv/shared";
-import { createBlogImage, writeWithGemini } from "../blog/gemini.js";
-import { writeWithOpenAi } from "../blog/openai.js";
-import { AiError, DAILY_LIMIT } from "../blog/text.js";
+import { createBlogImage } from "../blog/gemini.js";
+import { askAi, countUse, hasKey, providerOf } from "../blog/service.js";
+import { AiError, blogJob, parseBlogText } from "../blog/text.js";
 import type { Env } from "../env.js";
 import { newId } from "../lib/ids.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -19,7 +19,7 @@ type Row = Omit<BlogFields, "image_ai"> & {
   updated_by: string | null;
 };
 /** Stand der letzten Veröffentlichung: Felder als Markdown, HTML entsteht erst bei der Ausgabe. */
-type Live = Omit<BlogLivePost, "html"> & { body: string };
+export type Live = Omit<BlogLivePost, "html"> & { body: string };
 
 const get = (db: D1Database, id: string) => db.prepare(`SELECT * FROM blog_posts WHERE id = ?`).bind(id).first<Row>();
 const fieldsOf = (r: Row): BlogFields => ({ ...r, image_ai: !!r.image_ai });
@@ -51,22 +51,9 @@ async function rebuild(env: Env, deps: AppDeps): Promise<"started" | "not_config
   return "failed";
 }
 
-/** Zählt den Aufruf und lehnt ab, wenn das Tageslimit erreicht ist (Kostenbremse). */
-async function countUse(db: D1Database, kind: "text" | "image"): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `INSERT INTO blog_ai_usage (day, kind, n) VALUES (?, ?, 1)
-       ON CONFLICT(day, kind) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n`,
-    )
-    .bind(new Date().toISOString().slice(0, 10), kind, DAILY_LIMIT[kind])
-    .first<{ n: number }>();
-  return !!row;
-}
-
 export function blogRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
   const gemini = deps.geminiFetch ?? ((i: string, init?: RequestInit) => fetch(i, init));
-  const openai = deps.openaiFetch ?? ((i: string, init?: RequestInit) => fetch(i, init));
 
   app.onError((err, c) => {
     if (err instanceof AiError) {
@@ -102,14 +89,14 @@ export function blogRoutes(deps: AppDeps) {
   /** Vorschlag der KI. Speichert nichts, der Browser übernimmt die Felder in die Maske. */
   app.post("/ai/text", async (c) => {
     const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-    const chatgpt = body.provider === "chatgpt";
-    if (!(chatgpt ? c.env.OPENAI_API_KEY : c.env.GEMINI_API_KEY)) return c.json({ error: "ai_not_configured" }, 503);
+    const provider = providerOf(body.provider);
+    if (!hasKey(c.env, provider)) return c.json({ error: "ai_not_configured" }, 503);
     const f = cleanBlogFields(body);
     const mode = body.mode === "meta" ? "meta" : "draft";
     if ((mode === "draft" ? (f.notes ?? "") : (f.body ?? "")).trim().length < 20) return c.json({ error: "too_short" }, 400);
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
     const input = { mode, notes: f.notes ?? "", title: f.title ?? "", body: f.body ?? "" } as const;
-    return c.json(await (chatgpt ? writeWithOpenAi(c.env, openai, input) : writeWithGemini(c.env, gemini, input)));
+    return c.json(parseBlogText(mode, await askAi(c.env, deps, provider, blogJob(input))));
   });
 
   app.post("/ai/image", async (c) => {

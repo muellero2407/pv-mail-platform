@@ -1,5 +1,5 @@
 import type { Env } from "../env.js";
-import { AiError, blogPrompt, blogSchema, parseBlogText, SYSTEM, type AiFetch, type TextInput, type TextResult } from "./text.js";
+import { AiError, type AiAnswer, type AiFetch, type AiJob } from "./text.js";
 
 /**
  * Google Gemini, Interactions API (geprüft 2026-12-28 gegen aistudio.google.com/docs/interactions-overview,
@@ -36,15 +36,15 @@ interface Interaction {
   steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
 }
 
-export async function writeWithGemini(env: Env, fetchFn: AiFetch, input: TextInput): Promise<TextResult> {
+export async function askGemini(env: Env, fetchFn: AiFetch, job: AiJob): Promise<AiAnswer> {
   const res = await call(
     env,
     fetchFn,
     {
       model: env.GEMINI_TEXT_MODEL || TEXT_MODEL,
-      system_instruction: SYSTEM,
-      input: blogPrompt(input),
-      response_format: { type: "text", mime_type: "application/json", schema: blogSchema(input.mode) },
+      system_instruction: job.system,
+      input: job.prompt,
+      response_format: { type: "text", mime_type: "application/json", schema: job.schema },
       generation_config: { thinking_level: "low", max_output_tokens: 8000 },
     },
     90_000,
@@ -55,7 +55,7 @@ export async function writeWithGemini(env: Env, fetchFn: AiFetch, input: TextInp
     .flatMap((s) => s.content ?? [])
     .map((c) => (c.type === "text" ? (c.text ?? "") : ""))
     .join("");
-  return parseBlogText(input.mode, text, data?.status);
+  return { text, status: data?.status };
 }
 
 /** Ein Bild. Die Antwort (mehrere MB Base64) wird unverändert an den Browser durchgereicht: spart Rechenzeit im Worker. */
