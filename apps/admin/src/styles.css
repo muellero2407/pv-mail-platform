@@ -887,3 +887,10 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
   .subnav { padding: 0 8px; }
   .page { padding: 16px; }
 }
+.blog-drafts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; margin-top: 16px; }
+.blog-drafts section { display: flex; flex-direction: column; gap: 10px; min-width: 0; background: #fff; border: 1px solid #c8ced8; border-radius: 10px; padding: 14px; }
+.blog-drafts section > h3 { margin: 0; }
+.blog-draft-text { max-height: 420px; overflow-y: auto; overflow-wrap: anywhere; font-size: .95rem; line-height: 1.5; }
+.blog-draft-text > strong { font-size: 1.1rem; }
+.blog-draft-text h2 { font-size: 1.05rem; margin: 14px 0 4px; }
+.blog-draft-text h3 { font-size: 1rem; margin: 12px 0 4px; color: inherit; text-transform: none; letter-spacing: 0; }

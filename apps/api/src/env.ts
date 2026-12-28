@@ -103,11 +103,14 @@ export interface Env {
   ORS_API_KEY?: string;
   /** Blog: Schlüssel der Gemini API (Google AI Studio, bezahlter Zugang). Nur Admin-Worker. */
   GEMINI_API_KEY?: string;
+  /** Blog: Schlüssel der OpenAI API für die zweite Textvariante (ChatGPT). Nur Admin-Worker, optional. */
+  OPENAI_API_KEY?: string;
   /** Blog: Deploy-Hook der Website (Workers Builds) – wer die Adresse kennt, kann den Aufbau starten. Nur Admin-Worker. */
   WEBSITE_DEPLOY_HOOK_URL?: string;
   /** Blog: Adresse der Website für Links im Cockpit. Var. */
   WEBSITE_URL?: string;
-  /** Blog: andere Gemini-Modelle als die Vorgaben in src/blog/gemini.ts. Var, optional. */
+  /** Blog: andere Modelle als die Vorgaben in src/blog. Var, optional. */
+  OPENAI_TEXT_MODEL?: string;
   GEMINI_TEXT_MODEL?: string;
   GEMINI_IMAGE_MODEL?: string;
   /** Optional: Basis-Adresse der OpenRouteService-API (Standard https://api.heigit.org/openrouteservice). */

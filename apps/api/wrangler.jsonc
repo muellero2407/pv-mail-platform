@@ -55,7 +55,7 @@
     "PHOTOVATE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjaXBoc2xoc3ZiZWJodGRlZHN6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAzNDIyMjQsImV4cCI6MjA3NTkxODIyNH0.iXpbBCsNIcjvfXHpYj2zY5ZhUkPIvJr98bxqlPmypzk"
   },
   // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET, PHOTOVATE_API_TOKEN,
-  // GEMINI_API_KEY (Blog: Text und Bilder), WEBSITE_DEPLOY_HOOK_URL (Blog: Website neu bauen)
+  // GEMINI_API_KEY (Blog: Text und Bilder), OPENAI_API_KEY (Blog: zweite Textvariante, optional), WEBSITE_DEPLOY_HOOK_URL (Blog: Website neu bauen)
   // → wrangler secret put <NAME>   bzw. lokal in .dev.vars
 
   "d1_databases": [

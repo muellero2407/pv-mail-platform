@@ -18,8 +18,15 @@ type Post = BlogFields & PostMeta;
 interface BlogList {
   items: (PostMeta & { title: string; category: string; image_url: string })[];
   ai: boolean;
+  chatgpt: boolean;
   hook: boolean;
   siteUrl: string;
+}
+type Provider = "gemini" | "chatgpt";
+const PROVIDER: Record<Provider, string> = { gemini: "Gemini", chatgpt: "ChatGPT" };
+interface Draft {
+  fields: Partial<BlogFields>;
+  check: string[];
 }
 type Build = "started" | "not_configured" | "failed";
 
@@ -40,6 +47,13 @@ const ERR: Record<string, string> = {
   not_found: "Diesen Beitrag gibt es nicht mehr.",
 };
 const errText = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? e.detail ?? `Das hat nicht geklappt (Fehler ${e.status}). Ihr Text ist gespeichert, wenn „Speichern“ grau ist.`) : e instanceof Error && e.message ? e.message : "Das hat nicht geklappt.");
+const ERR_CHATGPT: Record<string, string> = {
+  ai_key: "OpenAI lehnt den Schlüssel ab. Bitte den Schlüssel auf platform.openai.com prüfen.",
+  ai_quota: "Bei OpenAI ist das Guthaben aufgebraucht oder ein Limit erreicht. Bitte auf platform.openai.com nachsehen.",
+  ai_blocked: "ChatGPT hat dazu nichts geliefert. Bitte anders formulieren.",
+  ai_failed: "ChatGPT hat nicht richtig geantwortet. Bitte noch einmal versuchen.",
+};
+const draftError = (p: Provider, e: unknown) => (p === "chatgpt" && e instanceof ApiError && ERR_CHATGPT[e.message]) || errText(e);
 const BUILD: Record<Build, string> = {
   started: "Die Website wird neu aufgebaut. Das dauert etwa ein bis zwei Minuten.",
   not_configured: "Gespeichert. Die Verbindung zur Website fehlt noch, deshalb erscheint die Änderung erst beim nächsten Aufbau der Website.",
@@ -165,6 +179,7 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
   const [check, setCheck] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<{ provider: Provider; draft?: Draft; error?: string }[]>([]);
   const [images, setImages] = useState<{ file: File; url: string }[]>([]);
   const [library, setLibrary] = useState(false);
   const [mode, setMode] = useState<"own" | "notes">("own");
@@ -218,10 +233,37 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
     return p;
   }
 
+  const providers: Provider[] = [...(env.ai ? (["gemini"] as const) : []), ...(env.chatgpt ? (["chatgpt"] as const) : [])];
+  const ask = (provider: Provider, kind: "draft" | "meta") => send<Draft>("/ai/text", "POST", { provider, mode: kind, notes: f.notes, title: f.title, body: f.body });
+
+  const compare = () =>
+    void run("Gemini und ChatGPT schreiben je einen Entwurf, das dauert bis zu einer Minute …", async () => {
+      setDrafts([]);
+      const r = await Promise.allSettled(providers.map((p) => ask(p, "draft")));
+      setDrafts(r.map((x, i) => (x.status === "fulfilled" ? { provider: providers[i]!, draft: x.value } : { provider: providers[i]!, error: draftError(providers[i]!, x.reason) })));
+    });
+
+  const useDraft = (d: Draft) => {
+    if (f.body.trim() && !window.confirm("Der vorhandene Text wird durch diese Variante ersetzt. Fortfahren?")) return;
+    void run("Variante wird übernommen …", async () => {
+      const patch = { ...d.fields };
+      if (f.image_url) delete patch.image_alt;
+      const next = { ...f, ...patch };
+      setCheck(d.check);
+      setF(next);
+      await save(next, post.updated_at);
+      setDrafts([]);
+      setMsg({ kind: "ok", text: "Die Variante ist übernommen und gespeichert. Bitte lesen und prüfen Sie sie." });
+    });
+  };
+
   const write = (kind: "draft" | "meta") => {
     if (kind === "draft" && f.body.trim() && !window.confirm("Der vorhandene Text wird durch den neuen Entwurf ersetzt. Fortfahren?")) return;
     void run(kind === "draft" ? "Beitrag wird geschrieben …" : "Felder werden ausgefüllt …", async () => {
-      const r = await send<{ fields: Partial<BlogFields>; check: string[] }>("/ai/text", "POST", { mode: kind, notes: f.notes, title: f.title, body: f.body });
+      const provider = providers[0]!;
+      const r = await ask(provider, kind).catch((e: unknown) => {
+        throw new Error(draftError(provider, e));
+      });
       const patch = { ...r.fields };
       // Die eigene Überschrift bleibt stehen, die Bildbeschreibung gehört zu einem schon gewählten Bild.
       if (kind === "meta" && f.title.trim()) delete patch.title;
@@ -341,10 +383,33 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
             </div>
             {mode === "notes" && (
               <div className="blog-notes">
-                {input("notes", "Worum geht es?", { rows: 5, hint: "Ein paar Sätze genügen, am Handy auch diktiert. Der Text geht an Google: bitte keine Namen oder Adressen von Kunden." })}
-                <button type="button" onClick={() => write("draft")} disabled={!env.ai || f.notes.trim().length < 20}>
-                  Beitrag schreiben lassen
+                {input("notes", "Worum geht es?", { rows: 5, hint: `Ein paar Sätze genügen, am Handy auch diktiert. ${providers.length > 1 ? "Der Text geht an Google und OpenAI" : providers[0] === "chatgpt" ? "Der Text geht an OpenAI" : "Der Text geht an Google"}: bitte keine Namen oder Adressen von Kunden.` })}
+                <button type="button" onClick={() => (providers.length > 1 ? compare() : write("draft"))} disabled={!providers.length || f.notes.trim().length < 20}>
+                  {providers.length > 1 ? "2 Varianten schreiben lassen" : "Beitrag schreiben lassen"}
                 </button>
+                {drafts.length > 0 && (
+                  <div className="blog-drafts">
+                    {drafts.map(({ provider, draft, error }) => (
+                      <section key={provider} aria-label={`Variante von ${PROVIDER[provider]}`}>
+                        <h3>{PROVIDER[provider]}</h3>
+                        {draft ? (
+                          <>
+                            <div className="blog-draft-text" tabIndex={0}>
+                              <strong>{draft.fields.title}</strong>
+                              <p>{draft.fields.teaser}</p>
+                              <div dangerouslySetInnerHTML={{ __html: renderBlogHtml(draft.fields.body ?? "") }} />
+                            </div>
+                            <button type="button" onClick={() => useDraft(draft)}>
+                              Diese übernehmen
+                            </button>
+                          </>
+                        ) : (
+                          <p className="msg error">{error}</p>
+                        )}
+                      </section>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {input("title", "Überschrift")}
@@ -353,7 +418,7 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
           <div className="card">
             <h2>2. Kurztexte</h2>
             <p>
-              <button type="button" className="secondary" onClick={() => write("meta")} disabled={!env.ai || f.body.trim().length < 20}>
+              <button type="button" className="secondary" onClick={() => write("meta")} disabled={!providers.length || f.body.trim().length < 20}>
                 Aus dem Beitrag ausfüllen lassen
               </button>
             </p>

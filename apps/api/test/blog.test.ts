@@ -121,6 +121,31 @@ describe("Blog", () => {
     expect(meta.fields).not.toHaveProperty("body");
   });
 
+  it("holt die zweite Variante von ChatGPT und gibt den Schlüssel nie preis", async () => {
+    const e = withKeys({ OPENAI_API_KEY: "sk-geheim" });
+    let sent: { url: string; init: RequestInit } | null = null;
+    const openaiFetch: AppDeps["openaiFetch"] = async (url, init) => {
+      sent = { url, init: init! };
+      return Response.json({ status: "completed", output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: JSON.stringify({ title: "T2", body: "Text 2", check: [] }) }] }] });
+    };
+    const body = { provider: "chatgpt", mode: "draft", notes: "Speicher lohnt sich auch im Winter" };
+    expect((await json<{ fields: { title: string } }>(call("POST", "/ai/text", body, { openaiFetch }, e))).fields.title).toBe("T2");
+    expect(sent!.url).toBe("https://api.openai.com/v1/responses");
+    const req = JSON.parse(sent!.init.body as string) as { store: boolean; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: object } } } };
+    expect(req.store).toBe(false);
+    expect(req.text.format).toMatchObject({ strict: true, schema: { additionalProperties: false } });
+    expect(req.text.format.schema.required).toEqual(Object.keys(req.text.format.schema.properties));
+
+    const fail = async (status: number) => call("POST", "/ai/text", body, { openaiFetch: async () => Response.json({ error: { message: "Incorrect API key provided: sk-geheim" } }, { status }) }, e);
+    const key = await (await fail(401)).text();
+    expect(key).toContain("ai_key");
+    expect(key).not.toContain("sk-geheim");
+    expect((await json<{ error: string }>(fail(429))).error).toBe("ai_quota");
+    const refusal: AppDeps["openaiFetch"] = async () => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "refusal" }] }] });
+    expect((await json<{ error: string }>(call("POST", "/ai/text", body, { openaiFetch: refusal }, e))).error).toBe("ai_blocked");
+    expect((await call("POST", "/ai/text", body)).status).toBe(503);
+  });
+
   it("reicht Bilder durch und übersetzt Fehler", async () => {
     const image = { steps: [{ type: "model_output", content: [{ type: "image", data: "AAAA", mime_type: "image/jpeg" }] }] };
     expect(await json(call("POST", "/ai/image", { prompt: "Haus mit Solardach" }, { geminiFetch: async () => Response.json(image) }))).toEqual(image);
