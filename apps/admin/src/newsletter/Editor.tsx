@@ -2176,6 +2176,8 @@ export function MediaLibrary({ onClose, onPick, inline }: { onClose?: () => void
                               ? "Dieses Bild wird in einer Markenvorlage verwendet (z. B. als Logo) und kann nicht gelöscht werden."
                               : r.savedBlock
                               ? "Dieses Bild steckt in einem eigenen Baustein – zuerst den Baustein links unter „Eigene Bausteine“ löschen."
+                              : r.blog
+                              ? "Dieses Bild wird in einem Blogbeitrag verwendet und bleibt deshalb erhalten."
                               : `Dieses Bild steckt in ${r.sent} geplanten oder versendeten Newsletter(n) – es bleibt erhalten, damit es in verschickten Mails weiter angezeigt wird.`
                             : r.error,
                         );

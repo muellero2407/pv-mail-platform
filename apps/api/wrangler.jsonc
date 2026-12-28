@@ -34,6 +34,7 @@
   "vars": {
     "ENVIRONMENT": "production",
     "WORKER_ROLE": "admin",
+    "WEBSITE_URL": "https://mueller-systems-website.mueller-1ae.workers.dev", // Blog-Links; beim Livegang auf https://mueller-systems.eu ändern
     "SEND_BATCH_SIZE": "10", // Empfänger je Queue-Nachricht (Newsletter-Versand)
     "ACCESS_TEAM_DOMAIN": "mueller-systems.cloudflareaccess.com",
     "ACCESS_AUD": "86ec9b54ef9992fc7fc8ff2107fb870c1a94ba2935f713f9237ac3ee38239c9b",
@@ -53,7 +54,8 @@
     "WHATSAPP_BUSINESS_ACCOUNT_ID": "411860302002356",
     "PHOTOVATE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjaXBoc2xoc3ZiZWJodGRlZHN6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAzNDIyMjQsImV4cCI6MjA3NTkxODIyNH0.iXpbBCsNIcjvfXHpYj2zY5ZhUkPIvJr98bxqlPmypzk"
   },
-  // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET, PHOTOVATE_API_TOKEN
+  // Secrets (NICHT hier eintragen): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, UNSUBSCRIBE_SECRET, PHOTOVATE_API_TOKEN,
+  // GEMINI_API_KEY (Blog: Text und Bilder), WEBSITE_DEPLOY_HOOK_URL (Blog: Website neu bauen)
   // → wrangler secret put <NAME>   bzw. lokal in .dev.vars
 
   "d1_databases": [

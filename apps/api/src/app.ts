@@ -3,6 +3,7 @@ import { accessAuth } from "./auth/access.js";
 import { adminRoutes } from "./routes/admin.js";
 import { leadFormRoutes } from "./routes/lead-form.js";
 import { energyConceptRoutes } from "./routes/energy-concept.js";
+import { blogPublicRoutes } from "./routes/blog.js";
 import { formRoutes } from "./routes/forms.js";
 import { trackRoutes } from "./routes/track.js";
 import { webVisitPublicRoutes } from "./routes/web-visits.js";
@@ -42,6 +43,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/f", leadFormRoutes(deps));
   app.route("/f", energyConceptRoutes(deps));
   app.route("/f", webVisitPublicRoutes());
+  app.route("/f", blogPublicRoutes());
   app.route("/f/umfrage", surveyRoutes());
 
   // Admin-API: nur mit Cloudflare-Access-Login

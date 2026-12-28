@@ -18,6 +18,10 @@ const RULES: Rule[] = [
   [["POST"], /^\/automations\/trigger-preview$/, "view"],
   [["POST"], /^\/crm\/sync\/step$/, "view"], // geöffnete Photovate-Seite treibt einen laufenden Abgleich voran
 
+  // Blog: Veröffentlichen wie Newsletter-Versand
+  [["POST"], /^\/blog\/(rebuild|[^/]+\/(publish|unpublish))$/, "newsletter.send"],
+  ["WRITE", /^\/blog(\/|$)/, "content.edit"],
+
   // Newsletter
   [["POST"], /^\/campaigns\/[^/]+\/(send|unschedule|pause|resume|cancel|ab\/decide)$/, "newsletter.send"],
   ["WRITE", /^\/campaigns\/attribution$/, "settings"],

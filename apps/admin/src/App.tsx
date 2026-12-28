@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { ROLE_LABELS } from "@pv/shared";
 import { api, ApiError, FORBIDDEN_EVENT, overviewApi, whatsappApi, type Me } from "./api";
 import { WhatsAppPage } from "./WhatsAppPage";
+import { BlogPage } from "./BlogPage";
 import { AutomationsPage } from "./AutomationsPage";
 import { ContactsPage, type ContactsTab } from "./ContactsPage";
 import { LeadsPage } from "./LeadsPage";
@@ -18,7 +19,7 @@ import { PlantsSettings } from "./PlantsSettings";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 import { SearchPalette } from "./SearchPalette";
 
-type Page = "start" | "newsletter" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
+type Page = "start" | "newsletter" | "blog" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
 type Area = "start" | "kontakte" | "marketing" | "werbung" | "markt" | "einstellungen";
 type MarketTab = "anlagen" | "netzbetreiber" | "regionen";
 const AREA_OF: Record<Page, Area> = {
@@ -27,6 +28,7 @@ const AREA_OF: Record<Page, Area> = {
   leads: "kontakte",
   whatsapp: "kontakte",
   newsletter: "marketing",
+  blog: "marketing",
   automationen: "marketing",
   zielgruppen: "marketing",
   werbung: "werbung",
@@ -41,6 +43,7 @@ const marketTabFromHash = (): MarketTab => {
 const segmentIdFromHash = (): string | null => /^#\/zielgruppen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const waThreadFromHash = (): string | null => /^#\/whatsapp\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const automationIdFromHash = (): string | null => /^#\/automationen\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
+const blogIdFromHash = (): string | null => /^#\/blog\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 const newsletterIdFromHash = (): string | null => /^#\/newsletter\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? null;
 
 // Alte Adressen (Lesezeichen) auf die neue Ordnung umlenken.
@@ -64,6 +67,7 @@ const pageFromHash = (): Page => {
   normalizeHash();
   const h = window.location.hash;
   if (h.startsWith("#/newsletter")) return "newsletter";
+  if (h.startsWith("#/blog")) return "blog";
   if (h.startsWith("#/automationen")) return "automationen";
   if (h.startsWith("#/zielgruppen")) return "zielgruppen";
   if (h.startsWith("#/kontakte")) return "kontakte";
@@ -99,6 +103,7 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>(pageFromHash);
   const [newsletterId, setNewsletterId] = useState<string | null>(newsletterIdFromHash);
+  const [blogId, setBlogId] = useState<string | null>(blogIdFromHash);
   const [segmentId, setSegmentId] = useState<string | null>(segmentIdFromHash);
   const [automationId, setAutomationId] = useState<string | null>(automationIdFromHash);
   const [waThread, setWaThread] = useState<string | null>(waThreadFromHash);
@@ -144,6 +149,7 @@ export function App() {
     const onHash = () => {
       setPage(pageFromHash());
       setNewsletterId(newsletterIdFromHash());
+      setBlogId(blogIdFromHash());
       setSegmentId(segmentIdFromHash());
       setAutomationId(automationIdFromHash());
       setWaThread(waThreadFromHash());
@@ -232,6 +238,7 @@ export function App() {
     ],
     marketing: [
       { page: "newsletter", label: "Newsletter", href: "#/newsletter" },
+      { page: "blog", label: "Blog", href: "#/blog" },
       { page: "automationen", label: "Automationen", href: "#/automationen" },
       { page: "zielgruppen", label: "Zielgruppen", href: "#/zielgruppen" },
     ],
@@ -292,9 +299,11 @@ export function App() {
           ))}
         </nav>
       )}
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
         {page === "einstellungen" ? (
           <SettingsPage section={section} account={me} />
+        ) : page === "blog" ? (
+          <BlogPage id={blogId} account={me} />
         ) : page === "automationen" ? (
           <AutomationsPage id={automationId} key={automationId ?? "list"} />
         ) : page === "zielgruppen" ? (

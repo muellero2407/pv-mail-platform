@@ -101,6 +101,15 @@ export interface Env {
   GOOGLE_ADS_SERVICE_ACCOUNT?: string;
   /** Fahrstrecke: API-Schlüssel von OpenRouteService (HeiGIT, kostenloses Konto). Nur Admin-Worker. */
   ORS_API_KEY?: string;
+  /** Blog: Schlüssel der Gemini API (Google AI Studio, bezahlter Zugang). Nur Admin-Worker. */
+  GEMINI_API_KEY?: string;
+  /** Blog: Deploy-Hook der Website (Workers Builds) – wer die Adresse kennt, kann den Aufbau starten. Nur Admin-Worker. */
+  WEBSITE_DEPLOY_HOOK_URL?: string;
+  /** Blog: Adresse der Website für Links im Cockpit. Var. */
+  WEBSITE_URL?: string;
+  /** Blog: andere Gemini-Modelle als die Vorgaben in src/blog/gemini.ts. Var, optional. */
+  GEMINI_TEXT_MODEL?: string;
+  GEMINI_IMAGE_MODEL?: string;
   /** Optional: Basis-Adresse der OpenRouteService-API (Standard https://api.heigit.org/openrouteservice). */
   ORS_BASE_URL?: string;
 }

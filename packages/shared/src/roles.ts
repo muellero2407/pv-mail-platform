@@ -47,8 +47,8 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 export const PERMISSION_LABELS: Record<Permission, string> = {
   view: "Ansehen",
   "contacts.edit": "Kontakte und Anfragen bearbeiten",
-  "content.edit": "Newsletter, Zielgruppen und Vorlagen bearbeiten",
-  "newsletter.send": "Newsletter versenden",
+  "content.edit": "Newsletter, Blog, Zielgruppen und Vorlagen bearbeiten",
+  "newsletter.send": "Newsletter versenden, Blog veröffentlichen",
   "automations.edit": "Automationen bearbeiten",
   settings: "Systemeinstellungen",
   "ads.control": "Werbekampagnen steuern (Budget, Pausieren)",

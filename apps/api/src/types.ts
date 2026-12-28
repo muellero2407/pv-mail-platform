@@ -38,4 +38,8 @@ export interface AppDeps {
   mapFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Abrufe bei der WhatsApp Cloud API (Tests). */
   whatsappFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Google Gemini für den Blog (Tests). */
+  geminiFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** Anstoß zum Neuaufbau der Website (Tests). */
+  websiteFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }

@@ -29,6 +29,7 @@ function staticHits(account: Account): Hit[] {
     { key: "p-sperrliste", group: "Seiten", icon: "⛔", label: "Sperrliste", href: "#/kontakte/sperrliste" },
     { key: "p-hot", group: "Seiten", icon: "🔥", label: "Heiße Kontakte", sub: "Lead-Score", href: "#/kontakte?score=hot" },
     { key: "p-newsletter", group: "Seiten", icon: "📰", label: "Newsletter", href: "#/newsletter", show: !salesView },
+    { key: "p-blog", group: "Seiten", icon: "✍️", label: "Blog", sub: "Beiträge für die Website", href: "#/blog", show: !salesView },
     { key: "p-auswertung", group: "Seiten", icon: "📊", label: "Newsletter-Auswertung", sub: "Vergleich, beste Versandzeit", href: "#/newsletter", show: !salesView },
     { key: "p-automationen", group: "Seiten", icon: "⚙️", label: "Automationen", href: "#/automationen", show: !salesView },
     { key: "p-zielgruppen", group: "Seiten", icon: "🎯", label: "Zielgruppen", href: "#/zielgruppen", show: !salesView },

@@ -212,11 +212,11 @@ export const savedBlocksApi = {
 
 export const assetsApi = {
   /** Löschen; bei Nutzung kommt { error, drafts, sent, brand } zurück. */
-  async remove(id: string, force = false): Promise<{ ok: true } | { error: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean }> {
+  async remove(id: string, force = false): Promise<{ ok: true } | { error: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean; blog?: boolean }> {
     const res = await fetch(`/api/admin/assets/${encodeURIComponent(id)}${force ? "?force=1" : ""}`, { method: "DELETE", credentials: "same-origin" });
-    const body = (await res.json().catch(() => ({}))) as { ok?: true; error?: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean };
+    const body = (await res.json().catch(() => ({}))) as { ok?: true; error?: string; drafts?: number; sent?: number; brand?: boolean; savedBlock?: boolean; blog?: boolean };
     if (res.ok) return { ok: true };
-    if (res.status === 409 && body.error) return { error: body.error, drafts: body.drafts, sent: body.sent, brand: body.brand, savedBlock: body.savedBlock };
+    if (res.status === 409 && body.error) return { error: body.error, drafts: body.drafts, sent: body.sent, brand: body.brand, savedBlock: body.savedBlock, blog: body.blog };
     throw new ApiError(res.status, body.error ?? res.statusText);
   },
   list: () => request<{ configured: boolean; items: AssetItem[] }>("/api/admin/assets"),
