@@ -159,7 +159,8 @@ export function blogRoutes(deps: AppDeps) {
     let slug = row.slug;
     if (!slug) {
       const base = blogSlug(f.title);
-      const taken = await c.env.DB.prepare(`SELECT slug FROM blog_posts WHERE slug = ? OR slug LIKE ?`).bind(base, `${base}-%`).all<{ slug: string }>();
+      // Kein LIKE: D1 erlaubt dort höchstens 50 Byte, lange Überschriften brachen sonst ab.
+      const taken = await c.env.DB.prepare(`SELECT slug FROM blog_posts WHERE slug = ?1 OR substr(slug, 1, length(?1) + 1) = ?1 || '-'`).bind(base).all<{ slug: string }>();
       const used = new Set(taken.results.map((x) => x.slug));
       slug = base;
       for (let i = 2; used.has(slug); i++) slug = `${base}-${i}`;

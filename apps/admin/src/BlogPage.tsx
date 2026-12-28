@@ -39,7 +39,7 @@ const ERR: Record<string, string> = {
   invalid_image: "Dieses Bild liegt nicht in der Mediathek.",
   not_found: "Diesen Beitrag gibt es nicht mehr.",
 };
-const errText = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? e.detail ?? "Das hat nicht geklappt.") : e instanceof Error && e.message ? e.message : "Das hat nicht geklappt.");
+const errText = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? e.detail ?? `Das hat nicht geklappt (Fehler ${e.status}). Ihr Text ist gespeichert, wenn „Speichern“ grau ist.`) : e instanceof Error && e.message ? e.message : "Das hat nicht geklappt.");
 const BUILD: Record<Build, string> = {
   started: "Die Website wird neu aufgebaut. Das dauert etwa ein bis zwei Minuten.",
   not_configured: "Gespeichert. Die Verbindung zur Website fehlt noch, deshalb erscheint die Änderung erst beim nächsten Aufbau der Website.",

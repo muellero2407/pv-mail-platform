@@ -876,3 +876,14 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
 }
 .page-settings > .msg { margin: 0 0 16px; }
 .page-settings > .msg ul { margin: 6px 0 0; padding-left: 20px; }
+
+/* Kopfzeile am Handy: Bereiche in eigener, wischbarer Zeile statt über den Rand hinaus */
+@media (max-width: 800px) {
+  .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 10px 16px 0; }
+  .topbar .nav { order: 10; flex: 1 0 100%; margin: 0 -8px; padding-bottom: 8px; overflow-x: auto; }
+  .topbar .nav a { white-space: nowrap; }
+  .topbar > .muted { display: none; }
+  .topbar .nav-settings { padding: 6px 0; }
+  .subnav { padding: 0 8px; }
+  .page { padding: 16px; }
+}

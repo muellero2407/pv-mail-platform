@@ -73,6 +73,19 @@ describe("Blog", () => {
     expect([one.post.slug, two.post.slug]).toEqual(["doppelt", "doppelt-2"]);
   });
 
+  it("veröffentlicht auch lange Überschriften (D1: LIKE nur bis 50 Byte)", async () => {
+    const title = "Mieterstrommodell: PV-Strom direkt an Mieter verkaufen und Kosten sparen";
+    const slugs: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const p = await make(title);
+      const r = await call("POST", `/${p.id}/publish`, {});
+      expect(r.status).toBe(200);
+      slugs.push((await json<{ post: P }>(r)).post.slug);
+    }
+    const slug = "mieterstrommodell-pv-strom-direkt-an-mieter-verkaufen-und-kosten-sparen";
+    expect(slugs).toEqual([slug, `${slug}-2`]);
+  });
+
   it("prüft Pflichtfelder, Bildquelle und gleichzeitige Änderungen", async () => {
     const { id } = await json<{ id: string }>(call("POST", "", {}));
     const inc = await call("POST", `/${id}/publish`, {});
