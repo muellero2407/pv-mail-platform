@@ -109,9 +109,7 @@ export interface Env {
   WEBSITE_DEPLOY_HOOK_URL?: string;
   /** Blog: Adresse der Website für Links im Cockpit. Var. */
   WEBSITE_URL?: string;
-  /** Blog: andere Modelle als die Vorgaben in src/blog. Var, optional. */
-  OPENAI_TEXT_MODEL?: string;
-  GEMINI_TEXT_MODEL?: string;
+  /** Blog: anderes Bildmodell als die Vorgabe in src/blog/gemini.ts. Var, optional. Textmodelle: Einstellungen → KI-Texte. */
   GEMINI_IMAGE_MODEL?: string;
   /** Optional: Basis-Adresse der OpenRouteService-API (Standard https://api.heigit.org/openrouteservice). */
   ORS_BASE_URL?: string;

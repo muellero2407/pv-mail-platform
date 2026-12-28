@@ -45,7 +45,7 @@ export function newsletterAiRoutes(deps: AppDeps) {
     }
     if (source.length < 20) return c.json({ error: "too_short" }, 400);
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
-    return c.json(parseDraft(await askAi(c.env, deps, provider, draftJob(source, fromPost))));
+    return c.json(parseDraft(await askAi(c.env, deps, provider, (style) => draftJob(source, fromPost, style))));
   });
 
   app.post("/subjects", async (c) => {
@@ -56,7 +56,7 @@ export function newsletterAiRoutes(deps: AppDeps) {
     if (text.length < 60) return c.json({ error: "too_short" }, 400);
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
     const current = typeof body.subject === "string" ? body.subject.trim().slice(0, 300) : "";
-    return c.json({ ideas: parseSubjects(await askAi(c.env, deps, provider, subjectsJob(text, current))) });
+    return c.json({ ideas: parseSubjects(await askAi(c.env, deps, provider, (style) => subjectsJob(text, current, style))) });
   });
 
   /** Einen Textbaustein überarbeiten. Links und Platzhalter ersetzt der Browser vorher durch Nummern. */
@@ -69,7 +69,7 @@ export function newsletterAiRoutes(deps: AppDeps) {
     if (text.length < 20) return c.json({ error: "too_short" }, 400);
     if (text.length > 6000) return c.json({ error: "too_long" }, 400);
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
-    return c.json({ text: parseRewrite(await askAi(c.env, deps, provider, rewriteJob(text, body.style as RewriteStyle))) });
+    return c.json({ text: parseRewrite(await askAi(c.env, deps, provider, (style) => rewriteJob(text, body.style as RewriteStyle, style))) });
   });
 
   return app;

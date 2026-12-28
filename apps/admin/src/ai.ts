@@ -1,5 +1,7 @@
 /** Gemeinsam für Blog und Newsletter: KI-Anbieter und ihre Fehlermeldungen. */
-export type Provider = "gemini" | "chatgpt";
+import type { AiProvider } from "@pv/shared";
+
+export type Provider = AiProvider;
 export const PROVIDER: Record<Provider, string> = { gemini: "Gemini", chatgpt: "ChatGPT" };
 
 export const AI_ERRORS: Record<string, string> = {
@@ -8,6 +10,7 @@ export const AI_ERRORS: Record<string, string> = {
   ai_quota: "Google nimmt gerade keine Anfragen an: Guthaben aufgebraucht oder Limit erreicht. Bitte in Google AI Studio nachsehen.",
   ai_blocked: "Gemini hat dazu nichts geliefert. Bitte anders formulieren.",
   ai_failed: "Gemini hat nicht richtig geantwortet. Bitte noch einmal versuchen.",
+  ai_model: "Dieses Modell ist für Ihren Schlüssel nicht verfügbar. Bitte unter Einstellungen > KI-Texte ein anderes wählen.",
   ai_daily_limit: "Das Tageslimit für KI-Aufrufe ist erreicht. Morgen geht es weiter.",
 };
 export const AI_ERRORS_CHATGPT: Record<string, string> = {

@@ -7,7 +7,6 @@ import { AiError, type AiAnswer, type AiFetch, type AiJob } from "./text.js";
  * store: false = Google bewahrt Anfrage und Antwort nicht zum späteren Abruf auf.
  */
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
-export const TEXT_MODEL = "gemini-helium";
 export const IMAGE_MODEL = "gemini-nano-banana-3";
 
 async function call(env: Env, fetchFn: AiFetch, body: Record<string, unknown>, timeoutMs: number): Promise<Response> {
@@ -27,6 +26,7 @@ async function call(env: Env, fetchFn: AiFetch, body: Record<string, unknown>, t
   const detail = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `HTTP ${res.status}`;
   const message = detail.slice(0, 300);
   if (res.status === 401 || res.status === 403 || /api key/i.test(message)) throw new AiError("ai_key", message);
+  if (res.status === 404) throw new AiError("ai_model", message);
   if (res.status === 402 || res.status === 429) throw new AiError("ai_quota", message);
   throw new AiError("ai_failed", message);
 }
@@ -36,12 +36,12 @@ interface Interaction {
   steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
 }
 
-export async function askGemini(env: Env, fetchFn: AiFetch, job: AiJob): Promise<AiAnswer> {
+export async function askGemini(env: Env, fetchFn: AiFetch, job: AiJob, model: string): Promise<AiAnswer> {
   const res = await call(
     env,
     fetchFn,
     {
-      model: env.GEMINI_TEXT_MODEL || TEXT_MODEL,
+      model,
       system_instruction: job.system,
       input: job.prompt,
       response_format: { type: "text", mime_type: "application/json", schema: job.schema },

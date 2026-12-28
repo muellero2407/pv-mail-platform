@@ -1,3 +1,4 @@
+import type { AiStyle } from "@pv/shared";
 import { AiError, parseAnswer, parseCheck, str, systemFor, type AiAnswer, type AiJob } from "./text.js";
 
 /** KI-Entwürfe für Newsletter. Nur Stichworte bzw. Newsletter-Text gehen hinaus, nie Kontaktdaten. */
@@ -19,19 +20,20 @@ const PREHEADER = str("Vorschautext neben dem Betreff, höchstens 90 Zeichen, er
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties) });
 
 const COMMON = `Keine Platzhalter und keine geschweiften Klammern. Keine Links oder Internetadressen im Text.`;
-const SYSTEM = systemFor("den E-Mail-Newsletter");
+const MEDIUM = "den E-Mail-Newsletter";
+const WORDS: Record<AiStyle["length"], string> = { short: "70 bis 120", normal: "120 bis 220", long: "220 bis 350" };
 
-const DRAFT = `Schreiben Sie daraus einen Newsletter mit zusammen 120 bis 220 Wörtern.
+const draft = (style: AiStyle) => `Schreiben Sie daraus einen Newsletter mit zusammen ${WORDS[style.length]} Wörtern.
 Die Anrede steht schon da: Beginnen Sie direkt mit dem ersten Satz, ohne „Hallo“ oder „Guten Tag“. Keine Grußformel am Ende.
 1 bis 3 Abschnitte. Texte als einfaches Markdown: Absätze, bei Bedarf eine kurze Liste oder **fett**, keine Überschriften im Text.
 Der Newsletter hat genau einen Knopf. closing führt mit einem Satz darauf hin.
 ${COMMON}`;
 const FROM_POST = `Die Vorlage ist ein Beitrag aus unserem Blog. Der Knopf führt zum ganzen Beitrag: Machen Sie neugierig und nennen Sie die zwei bis drei wichtigsten Punkte, statt alles zu wiederholen.`;
 
-export function draftJob(source: string, fromPost: boolean): AiJob {
+export function draftJob(source: string, fromPost: boolean, style: AiStyle): AiJob {
   return {
-    system: SYSTEM,
-    prompt: `${DRAFT}${fromPost ? `\n${FROM_POST}` : ""}\n\n<vorlage>\n${source}\n</vorlage>`,
+    system: systemFor(MEDIUM, style),
+    prompt: `${draft(style)}${fromPost ? `\n${FROM_POST}` : ""}\n\n<vorlage>\n${source}\n</vorlage>`,
     schema: object({
       subject: SUBJECT,
       preheader: PREHEADER,
@@ -45,9 +47,9 @@ export function draftJob(source: string, fromPost: boolean): AiJob {
   };
 }
 
-export function subjectsJob(text: string, current: string): AiJob {
+export function subjectsJob(text: string, current: string, style: AiStyle): AiJob {
   return {
-    system: SYSTEM,
+    system: systemFor(MEDIUM, style),
     prompt: `Der Newsletter ist fertig. Schlagen Sie drei deutlich verschiedene Betreffzeilen vor, jeweils mit passendem Vorschautext: eine sachliche, eine als Frage, eine mit dem Nutzen für den Leser. Versprechen Sie nichts, was nicht im Text steht.
 ${COMMON}
 
@@ -65,10 +67,10 @@ export const REWRITE = {
 } as const;
 export type RewriteStyle = keyof typeof REWRITE;
 
-export function rewriteJob(source: string, style: RewriteStyle): AiJob {
+export function rewriteJob(source: string, how: RewriteStyle, style: AiStyle): AiJob {
   return {
-    system: SYSTEM,
-    prompt: `${REWRITE[style]}
+    system: systemFor(MEDIUM, style, true),
+    prompt: `${REWRITE[how]}
 Fügen Sie keine neuen Aussagen, Zahlen oder Versprechen hinzu. Behalten Sie die Anredeform der Vorlage (Sie oder du) bei.
 Einfaches Markdown: Absätze, Listen und **fett** wie in der Vorlage, keine Überschriften.
 Zeichen wie ⟦1⟧ sind Platzhalter und [Text](link-1) sind Links: Übernehmen Sie jeden genau einmal an passender Stelle, die Nummern unverändert.

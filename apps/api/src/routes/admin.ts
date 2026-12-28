@@ -4,6 +4,7 @@ import { SendService } from "../mail/send-service.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { createMailProvider } from "../mail/factory.js";
 import { assetRoutes, brandRoutes } from "./assets.js";
+import { aiSettingsRoutes } from "./ai-settings.js";
 import { blogRoutes } from "./blog.js";
 import { newsletterAiRoutes } from "./newsletter-ai.js";
 import { campaignRoutes } from "./campaigns.js";
@@ -85,6 +86,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/testimonials", testimonialRoutes());
   app.route("/campaigns", campaignRoutes(deps));
   app.route("/blog", blogRoutes(deps));
+  app.route("/ai-settings", aiSettingsRoutes());
   app.route("/newsletter-ai", newsletterAiRoutes(deps));
   app.route("/segments", segmentRoutes());
   app.route("/custom-fields", customFieldRoutes());

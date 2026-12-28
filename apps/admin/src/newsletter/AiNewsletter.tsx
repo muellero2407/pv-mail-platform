@@ -143,6 +143,7 @@ export function AiDraftDialog({ setup, design, onClose, onUse }: { setup: AiSetu
         <button type="button" onClick={() => void write()} disabled={busy || (from === "notes" ? notes.trim().length < 20 || !linkOk : !chosen)}>
           {busy ? "Schreibt … bis zu einer Minute" : two ? "2 Varianten schreiben lassen" : "Newsletter schreiben lassen"}
         </button>
+        <p className="hint"><a href="#/einstellungen/ki" target="_blank" rel="noopener">Modell und Schreibstil</a></p>
         {results.length > 0 && (
           <div className="blog-drafts">
             {results.map(({ provider, value, error, post: p }) => (

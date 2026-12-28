@@ -99,6 +99,25 @@ describe("Newsletter mit KI", () => {
     expect((await call("POST", "/newsletter-ai/rewrite", body, gemini({ text: "" }))).status).toBe(502);
   });
 
+  it("Modell und Schreibstil aus den Einstellungen gelten für jeden Aufruf", async () => {
+    const style = { address: "du", tone: "casual", length: "short", rules: "Immer Stromspeicher sagen", sample: "Moin, so klingen wir." };
+    const saved = await call("PUT", "/ai-settings", { models: { gemini: "gemini-4-neon", chatgpt: "erfunden" }, style });
+    expect(await saved.json()).toEqual({ settings: { models: { gemini: "gemini-4-neon", chatgpt: "gpt-6.1-terra" }, style } });
+    const g = gemini(DRAFT) as ReturnType<typeof gemini> & { seen: { model: string; system_instruction: string }[] };
+    await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, g);
+    expect(g.seen[0]).toMatchObject({ model: "gemini-4-neon" });
+    for (const part of ["Du-Form", "locker", "Immer Stromspeicher sagen", "Moin, so klingen wir.", "keine Zahlen"]) expect(g.seen[0]!.system_instruction).toContain(part);
+    expect(g.seen[0]!.input).toContain("70 bis 120 Wörtern");
+    const rw = gemini({ text: "Neu" }) as typeof g;
+    await call("POST", "/newsletter-ai/rewrite", { style: "simpler", text: "Ein Text, der lang genug ist." }, rw);
+    expect(rw.seen[0]!.system_instruction).not.toContain("Du-Form");
+
+    const gone = await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, { geminiFetch: async () => Response.json({ error: { message: "not found" } }, { status: 404 }) });
+    expect(((await gone.json()) as { error: string }).error).toBe("ai_model");
+    await call("PUT", "/ai-settings", {});
+    expect(requiredPermission("PUT", "/ai-settings")).toBe("content.edit");
+  });
+
   it("leere Antworten und Rechte", async () => {
     expect((await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, gemini({}))).status).toBe(502);
     expect((await call("POST", "/newsletter-ai/subjects", { text: "x".repeat(80) }, gemini(null))).status).toBe(502);

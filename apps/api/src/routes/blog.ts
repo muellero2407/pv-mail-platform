@@ -96,7 +96,7 @@ export function blogRoutes(deps: AppDeps) {
     if ((mode === "draft" ? (f.notes ?? "") : (f.body ?? "")).trim().length < 20) return c.json({ error: "too_short" }, 400);
     if (!(await countUse(c.env.DB, "text"))) return c.json({ error: "ai_daily_limit" }, 429);
     const input = { mode, notes: f.notes ?? "", title: f.title ?? "", body: f.body ?? "" } as const;
-    return c.json(parseBlogText(mode, await askAi(c.env, deps, provider, blogJob(input))));
+    return c.json(parseBlogText(mode, await askAi(c.env, deps, provider, (style) => blogJob(input, style))));
   });
 
   app.post("/ai/image", async (c) => {

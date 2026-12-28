@@ -25,7 +25,7 @@ const RULES: Rule[] = [
   // Newsletter
   [["POST"], /^\/campaigns\/[^/]+\/(send|unschedule|pause|resume|cancel|ab\/decide)$/, "newsletter.send"],
   ["WRITE", /^\/campaigns\/attribution$/, "settings"],
-  ["WRITE", /^\/(campaigns|newsletter-ai)(\/|$)/, "content.edit"],
+  ["WRITE", /^\/(campaigns|newsletter-ai|ai-settings)(\/|$)/, "content.edit"],
   ["WRITE", /^\/newsletter-topics\/contacts\//, "contacts.edit"],
   ["WRITE", /^\/(segments|saved-blocks|brand|assets|interests|testimonials|tags|newsletter-topics|survey)(\/|$)/, "content.edit"],
   [["POST"], /^\/test-mail$/, "content.edit"],

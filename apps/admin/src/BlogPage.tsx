@@ -375,6 +375,7 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
                 <button type="button" onClick={() => (providers.length > 1 ? compare() : write("draft"))} disabled={!providers.length || f.notes.trim().length < 20}>
                   {providers.length > 1 ? "2 Varianten schreiben lassen" : "Beitrag schreiben lassen"}
                 </button>
+                <p className="hint"><a href="#/einstellungen/ki" target="_blank" rel="noopener">Modell und Schreibstil</a></p>
                 {drafts.length > 0 && (
                   <div className="blog-drafts">
                     {drafts.map(({ provider, draft, error }) => (

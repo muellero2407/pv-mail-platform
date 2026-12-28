@@ -4,6 +4,7 @@ import { api, request, type Account, type TestMailResult } from "./api";
 import { UsersSettings } from "./UsersSettings";
 import { AttributionSettings } from "./AttributionSettings";
 import { AdsSettings } from "./AdsSettings";
+import { AiSettingsPage } from "./AiSettingsPage";
 import { BrandPage } from "./BrandPage";
 import { ImportPage } from "./ImportPage";
 import { InterestsSettings } from "./InterestsSettings";
@@ -23,7 +24,7 @@ import { PlaceholdersSettings } from "./PlaceholdersSettings";
 import { WhatsAppSettings } from "./WhatsAppPage";
 import { SetupSettings } from "./SetupSettings";
 
-export type SettingsSection = "einrichtung" | "marke" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
+export type SettingsSection = "einrichtung" | "marke" | "ki" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
 export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "Anfragen & Bewertung" | "Verbindungen" | "Verwaltung";
 
@@ -31,6 +32,7 @@ export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "A
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
   { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
   { group: "Gestaltung", perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
+  { group: "Gestaltung", perm: "content.edit", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
   { group: "Gestaltung", perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
   { group: "Gestaltung", perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter", keywords: "bewertung rezension zitat" },
   { group: "Gestaltung", perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung" },
@@ -106,6 +108,8 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
           <SetupSettings />
         ) : section === "marke" ? (
           <BrandPage />
+        ) : section === "ki" ? (
+          <AiSettingsPage />
         ) : section === "mediathek" ? (
           <>
             <h1>Mediathek</h1>

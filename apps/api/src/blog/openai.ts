@@ -7,7 +7,6 @@ import { AiError, type AiAnswer, type AiFetch, type AiJob } from "./text.js";
  * store: false = Antwort wird nicht zum Abruf gespeichert; Missbrauchsprüfung bei OpenAI bis 30 Tage, kein Training.
  */
 const ENDPOINT = "https://api.openai.com/v1/responses";
-export const OPENAI_TEXT_MODEL = "gpt-6.1-terra";
 
 interface Answer {
   status?: string;
@@ -22,7 +21,7 @@ function strictSchema(v: unknown): unknown {
   return o.type === "object" ? { ...o, additionalProperties: false } : o;
 }
 
-export async function askOpenAi(env: Env, fetchFn: AiFetch, job: AiJob): Promise<AiAnswer> {
+export async function askOpenAi(env: Env, fetchFn: AiFetch, job: AiJob, model: string): Promise<AiAnswer> {
   let res: Response;
   try {
     res = await fetchFn(ENDPOINT, {
@@ -30,7 +29,7 @@ export async function askOpenAi(env: Env, fetchFn: AiFetch, job: AiJob): Promise
       redirect: "manual",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY ?? ""}` },
       body: JSON.stringify({
-        model: env.OPENAI_TEXT_MODEL || OPENAI_TEXT_MODEL,
+        model,
         store: false,
         input: [
           { role: "system", content: job.system },
@@ -49,7 +48,7 @@ export async function askOpenAi(env: Env, fetchFn: AiFetch, job: AiJob): Promise
     // Meldungen zum Schlüssel enthalten Teile davon: nicht weitergeben.
     if (res.status === 401 || res.status === 403) throw new AiError("ai_key", `HTTP ${res.status}`);
     const detail = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `HTTP ${res.status}`;
-    throw new AiError(res.status === 429 || res.status === 402 ? "ai_quota" : "ai_failed", detail.slice(0, 300));
+    throw new AiError(res.status === 404 ? "ai_model" : res.status === 429 || res.status === 402 ? "ai_quota" : "ai_failed", detail.slice(0, 300));
   }
   const data = (await res.json().catch(() => null)) as Answer | null;
   const text = (data?.output ?? [])
