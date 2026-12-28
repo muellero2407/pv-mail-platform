@@ -914,3 +914,4 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
   .nle-block-tools { flex-direction: row; align-items: center; right: 0; top: -36px; border-radius: 6px 6px 0 0; }
   .rt-toolbar { flex-wrap: wrap; width: auto; }
 }
+.blog-field select.ai-expensive { border: 2px solid #b91c1c; background-color: #fdecec; color: #8f1515; font-weight: 600; }

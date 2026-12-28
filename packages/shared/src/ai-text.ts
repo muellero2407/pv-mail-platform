@@ -23,6 +23,11 @@ export const AI_MODELS: Record<AiProvider, AiModel[]> = {
   ],
 };
 
+/** Ab hier warnt die Einstellungsseite deutlich vor den Kosten. */
+export const isExpensive = (m: AiModel) => m.cents >= 5;
+/** Höchstzahl KI-Texte je Tag, Blog und Newsletter zusammen (Kostenbremse). */
+export const AI_TEXTS_PER_DAY = 60;
+
 export const AI_ADDRESS = { sie: "Sie", du: "Du" } as const;
 export const AI_TONE = { factual: "Sachlich", friendly: "Freundlich", casual: "Locker" } as const;
 export const AI_LENGTH = { short: "Kurz", normal: "Normal", long: "Ausführlich" } as const;

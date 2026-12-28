@@ -1,7 +1,7 @@
-import { BLOG_CATEGORIES, cleanBlogFields, type AiStyle, type BlogFields } from "@pv/shared";
+import { AI_TEXTS_PER_DAY, BLOG_CATEGORIES, cleanBlogFields, type AiStyle, type BlogFields } from "@pv/shared";
 
 /** Gemeinsame Vorgaben für die Textentwürfe: Gemini und ChatGPT bekommen denselben Auftrag und liefern dieselben Felder. */
-export const DAILY_LIMIT = { text: 60, image: 60 } as const;
+export const DAILY_LIMIT = { text: AI_TEXTS_PER_DAY, image: 60 } as const;
 
 /** Ein Auftrag an ein Textmodell: Antwort ist JSON nach `schema`. */
 export interface AiJob {

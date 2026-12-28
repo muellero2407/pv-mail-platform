@@ -1,4 +1,4 @@
-import { AI_ADDRESS, AI_LENGTH, AI_MODELS, AI_RULES_MAX, AI_SAMPLE_MAX, AI_TONE, normalizeAiSettings, type AiSettings, type AiStyle } from "@pv/shared";
+import { AI_ADDRESS, AI_LENGTH, AI_MODELS, AI_RULES_MAX, AI_SAMPLE_MAX, AI_TEXTS_PER_DAY, AI_TONE, isExpensive, normalizeAiSettings, type AiSettings, type AiStyle } from "@pv/shared";
 import { useEffect, useState } from "react";
 import { PROVIDER, type Provider } from "./ai";
 import { request } from "./api";
@@ -72,16 +72,24 @@ export function AiSettingsPage() {
         <h2>Modelle</h2>
         {(Object.keys(AI_MODELS) as Provider[]).map((p) => {
           const m = AI_MODELS[p].find((x) => x.id === form.models[p])!;
+          const base = AI_MODELS[p][0]!;
+          const expensive = isExpensive(m);
           return (
             <label key={p} className="blog-field">
               <span>{PROVIDER[p]}</span>
-              <select value={m.id} onChange={(e) => change({ ...form, models: { ...form.models, [p]: e.target.value } })}>
+              <select className={expensive ? "ai-expensive" : ""} value={m.id} onChange={(e) => change({ ...form, models: { ...form.models, [p]: e.target.value } })}>
                 {AI_MODELS[p].map((x) => (
                   <option key={x.id} value={x.id}>
-                    {x.label} ({x.hint})
+                    {`${isExpensive(x) ? "⚠ " : ""}${x.label}, ca. ${x.cents.toLocaleString("de-DE")} US-Cent${isExpensive(x) ? ", teuer" : ""} (${x.hint})`}
                   </option>
                 ))}
               </select>
+              {expensive && (
+                <span className="msg error" role="alert">
+                  <strong>⚠ Teures Modell:</strong> {cents(m.cents)}, rund {(m.cents / base.cents).toLocaleString("de-DE", { maximumFractionDigits: 1 })}-mal so viel wie {base.label}. Wird das Tageslimit von {AI_TEXTS_PER_DAY} Texten
+                  ausgeschöpft, sind das bis zu {((m.cents * AI_TEXTS_PER_DAY) / 100).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} US-Dollar am Tag. Für normale Texte reicht {base.label}.
+                </span>
+              )}
               <span className="hint">
                 {cents(m.cents)}, geschätzt.{!keys[p] && " Der Schlüssel dafür ist noch nicht hinterlegt."}
               </span>
