@@ -46,7 +46,12 @@ function fieldsOf(lead: ParsedLead): ContactFields {
  * - Bestehender Kontakt (E-Mail, sonst Telefon): nur verknüpfen. Fehlende Angaben werden nur bei Kontakten
  *   ohne Photovate-ID ergänzt (Photovate-Stammdaten bleiben führend).
  */
-export async function ingestLead(db: D1Database, lead: ParsedLead, now: string): Promise<IngestResult> {
+export async function ingestLead(
+  db: D1Database,
+  lead: ParsedLead,
+  now: string,
+  opts: { contactId?: string | null } = {},
+): Promise<IngestResult> {
   if (!lead.externalLeadId) return { status: "rejected", reason: "lead_id fehlt" };
 
   const existing = await db
@@ -61,7 +66,11 @@ export async function ingestLead(db: D1Database, lead: ParsedLead, now: string):
   let contactCreated = false;
   const stmts: D1PreparedStatement[] = [];
 
-  if (!lead.isTest && (f.email || f.phone)) {
+  // Fester Kontakt (z. B. WhatsApp-Gespräch, schon zugeordnet): nur verknüpfen, nichts ändern.
+  const fixed = opts.contactId && !lead.isTest ? await db.prepare(`SELECT id FROM contacts WHERE id = ?`).bind(opts.contactId).first<{ id: string }>() : null;
+  if (fixed) {
+    contactId = fixed.id;
+  } else if (!lead.isTest && (f.email || f.phone)) {
     const found = f.email
       ? await db
           .prepare(`SELECT id, photovate_id FROM contacts WHERE email = ? ORDER BY (photovate_id IS NOT NULL) DESC, created_at, id LIMIT 1`)

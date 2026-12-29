@@ -24,6 +24,7 @@ export * from "./roles.js";
 export * from "./preferences.js";
 export * from "./survey.js";
 export * from "./whatsapp.js";
+export * from "./wa-icebreakers.js";
 export * from "./automation-templates.js";
 export * from "./blog.js";
 export * from "./ai-text.js";

@@ -586,6 +586,24 @@ export interface WaThread {
   photovate_id: string | null;
   windowOpen: boolean;
   windowEndsAt: string | null;
+  topic?: string | null;
+}
+export interface WaIceBreakerItem {
+  id?: string;
+  text: string;
+  reply: string;
+  createLead: boolean;
+  interest: string | null;
+  notify: boolean;
+  notifyTo: string;
+}
+export interface WaIceBreakerData {
+  settings: { items: WaIceBreakerItem[]; afterHoursNote: string };
+  live: string[] | null;
+  liveError: string | null;
+  interests: string[];
+  suggestions: WaIceBreakerItem[];
+  defaultNotify: string[];
 }
 export interface WaMessage {
   id: string;
@@ -627,6 +645,9 @@ export const whatsappApi = {
   update: (id: string, body: { contactId?: string | null; status?: "open" | "done" }) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contact: (id: string) => request<{ threads: WaThread[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
+  iceBreakers: () => request<WaIceBreakerData>("/api/admin/whatsapp/icebreakers"),
+  saveIceBreakers: (body: { items: WaIceBreakerItem[]; afterHoursNote: string }) =>
+    request<{ ok: true; settings: WaIceBreakerData["settings"] }>("/api/admin/whatsapp/icebreakers", { method: "PUT", body: JSON.stringify(body) }),
 };
 
 // ---------- Arbeitsplatz: Heute zu tun, Einrichtung, Schnellsuche ----------

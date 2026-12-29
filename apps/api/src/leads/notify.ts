@@ -3,7 +3,7 @@ import type { Env } from "../env.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
 
-const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", landingpage: "Website", meta_ads: "Meta" };
+const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", landingpage: "Website", meta_ads: "Meta", whatsapp: "WhatsApp" };
 
 /** Empfänger für Lead-Benachrichtigungen (LEAD_NOTIFY_EMAIL, kommagetrennt). Leer = aus. */
 export function notifyRecipients(env: Env): string[] {

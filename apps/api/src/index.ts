@@ -11,6 +11,7 @@ import { runScoringTick } from "./scoring/engine.js";
 import { runEnrichmentTick } from "./enrichment/engine.js";
 import { runWebVisitCleanupTick } from "./web/visits.js";
 import { runBackupTick } from "./backup/auto.js";
+import { runWhatsAppAutoTick } from "./whatsapp/icebreakers.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -23,6 +24,10 @@ export default {
         // Zuerst der (leichte) Newsletter-Takt: geplante Newsletter starten, hängende Päckchen neu einreihen.
         await runCampaignTick(env).catch((e: unknown) => {
           console.error("Newsletter-Takt fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // WhatsApp-Eisbrecher früh im Takt: automatische Antwort möglichst schnell (Anfrage danach für Scoring/Automationen).
+        await runWhatsAppAutoTick(env).catch((e: unknown) => {
+          console.error("WhatsApp-Eisbrecher fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         // Lead-Scoring vor den Automationen: „heiß“-Ereignisse werden so im selben Takt aufgenommen.
         await runScoringTick(env).catch((e: unknown) => {

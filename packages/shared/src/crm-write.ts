@@ -17,7 +17,7 @@ export interface CrmWriteSettings {
   leads: {
     /** Neue Anfragen automatisch als Photovate-Lead anlegen. */
     enabled: boolean;
-    /** Photovate-Quelle (sources.id) je Herkunft: landingpage, google_ads, meta_ads. */
+    /** Photovate-Quelle (sources.id) je Herkunft: landingpage, google_ads, meta_ads, whatsapp. */
     sources: Record<string, string>;
     /** Anfrage eines Kontakts, den es in Photovate schon gibt: Notiz am Kontakt statt neuem Lead. */
     noteForExisting: boolean;
@@ -35,7 +35,7 @@ export const DEFAULT_CRM_WRITE_SETTINGS: CrmWriteSettings = {
 };
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const LEAD_SOURCE_KEYS = ["landingpage", "google_ads", "meta_ads"];
+const LEAD_SOURCE_KEYS = ["landingpage", "google_ads", "meta_ads", "whatsapp"];
 
 export function normalizeCrmWriteSettings(raw: unknown): CrmWriteSettings {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, Record<string, unknown> | undefined>;

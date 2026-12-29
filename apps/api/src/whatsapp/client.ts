@@ -10,6 +10,9 @@
  *  GET  /<PHONE_NUMBER_ID>?fields=display_phone_number,verified_name,quality_rating
  *  GET  /<WABA_ID>/subscribed_apps  → {data:[{whatsapp_business_api_data:{id,name,link}}]}
  *  POST /<WABA_ID>/subscribed_apps  → {success:true} (App bekommt die Webhooks dieses Kontos)
+ *  GET  /<PHONE_NUMBER_ID>?fields=conversational_automation → {conversational_automation:{prompts[], commands[]}}
+ *  POST /<PHONE_NUMBER_ID>/conversational_automation {prompts[], commands[]} → {success:true}
+ *       (Eisbrecher: max. 4 × 80 Zeichen, Befehle: max. 30; geprüft 2026-12-29)
  * Die Antwort bestätigt nur die Annahme; Zustellung kommt per Status-Webhook.
  */
 import type { Env } from "../env.js";
@@ -129,6 +132,34 @@ export class WhatsAppClient {
     const id = r.messages?.[0]?.id;
     if (!id) throw new WhatsAppError("Antwort ohne Nachrichtenkennung", null, 502);
     return id;
+  }
+
+  /** Aktuelle Eisbrecher und Befehle der Nummer. */
+  async getConversationalAutomation(): Promise<{ prompts: string[]; commands: { command_name: string; command_description: string }[] }> {
+    const r = await this.call<{ conversational_automation?: { prompts?: unknown; commands?: unknown } }>(
+      `${this.cfg.phoneNumberId}?fields=conversational_automation`,
+      { method: "GET" },
+    );
+    const ca = r.conversational_automation ?? {};
+    const prompts = Array.isArray(ca.prompts) ? ca.prompts.filter((x): x is string => typeof x === "string") : [];
+    const commands = Array.isArray(ca.commands)
+      ? (ca.commands as { command_name?: unknown; command_description?: unknown }[])
+          .filter((x) => typeof x?.command_name === "string")
+          .map((x) => ({ command_name: String(x.command_name), command_description: String(x.command_description ?? "") }))
+      : [];
+    return { prompts, commands };
+  }
+
+  /**
+   * Eisbrecher setzen. Befehle werden unverändert mitgeschickt (Verhalten bei fehlendem Feld ist bei Meta nicht dokumentiert).
+   */
+  async setIceBreakers(prompts: string[]): Promise<void> {
+    const current = await this.getConversationalAutomation();
+    const r = await this.call<{ success?: boolean }>(`${this.cfg.phoneNumberId}/conversational_automation`, {
+      method: "POST",
+      body: JSON.stringify({ prompts, commands: current.commands }),
+    });
+    if (r.success !== true) throw new WhatsAppError("Meta hat die Eisbrecher nicht bestätigt", null, 502);
   }
 
   async markRead(wamid: string): Promise<void> {

@@ -3,6 +3,8 @@
  *  GET  /status                 Einrichtung (welche Angaben fehlen), Zähler
  *  POST /status/test            Verbindung prüfen (Vorlagenliste lesen) – ändert nichts
  *  PUT  /settings               {messagingAccountId} Messaging-Konto für den Versand (Recht settings)
+ *  GET  /icebreakers           Eisbrecher (Einstellungen + Stand bei Meta)
+ *  PUT  /icebreakers           {items, afterHoursNote} → an Meta übertragen und speichern (Recht settings)
  *  POST /status/subscribe       {confirm:true} App beim WhatsApp-Konto für Webhooks anmelden (Recht settings)
  *  GET  /threads?filter=open|done|unread|all&q=
  *  GET  /threads/:id            Verlauf (setzt „ungelesen“ zurück, meldet „gelesen“ an WhatsApp)
@@ -15,10 +17,15 @@ import { WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/sh
 import { newId } from "../lib/ids.js";
 import { insertEventStmt } from "../lib/events.js";
 import type { AppDeps, AppEnv } from "../types.js";
+import { sendThreadText } from "../whatsapp/send.js";
+import { loadIceBreakers, saveIceBreakers } from "../whatsapp/icebreakers.js";
+import { loadInterests } from "../tracking/interests.js";
+import { SUGGESTED_WA_ICEBREAKERS, normalizeWaIceBreakers } from "@pv/shared";
+import { notifyRecipients } from "../leads/notify.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
-  t.unread, t.status, t.created_at,
+  t.unread, t.status, t.created_at, t.topic,
   c.first_name, c.last_name, c.company, c.email, c.status AS contact_status, c.photovate_id`;
 
 type ThreadRow = Record<string, unknown> & { last_inbound_at: string | null };
@@ -148,50 +155,15 @@ export function whatsappRoutes(deps: AppDeps) {
     const text = typeof body.text === "string" ? body.text.replace(/\r\n/g, "\n").trim() : "";
     if (!text) return c.json({ error: "text_required" }, 400);
     if (text.length > WA_TEXT_MAX) return c.json({ error: "text_too_long", max: WA_TEXT_MAX }, 400);
-    const thread = await db.prepare(`SELECT id, wa_phone, contact_id, last_inbound_at FROM wa_threads WHERE id = ?`).bind(id).first<{
-      id: string;
-      wa_phone: string | null;
-      contact_id: string | null;
-      last_inbound_at: string | null;
-    }>();
-    if (!thread) return c.json({ error: "not_found" }, 404);
-    if (!waWindowOpen(thread.last_inbound_at)) return c.json({ error: "window_closed" }, 409);
-    if (!thread.wa_phone) return c.json({ error: "no_phone" }, 409);
-    const blocked = await db.prepare(`SELECT reason FROM suppressions WHERE channel = 'whatsapp' AND address = ?`).bind(thread.wa_phone).first();
-    if (blocked) return c.json({ error: "suppressed" }, 409);
-    const wa = (await client(c.env));
-    if (!wa) return c.json({ error: "not_configured" }, 503);
-
-    const by = c.get("user").email;
-    const now = new Date().toISOString();
-    const msgId = newId();
-    let wamid: string;
-    try {
-      wamid = await wa.sendText(thread.wa_phone, text);
-    } catch (e) {
-      const err = e instanceof WhatsAppError ? e : null;
-      await db
-        .prepare(
-          `INSERT INTO wa_messages (id, thread_id, direction, type, body, status, error_code, error_title, sent_by, created_at, status_at)
-           VALUES (?, ?, 'out', 'text', ?, 'failed', ?, ?, ?, ?, ?)`,
-        )
-        .bind(msgId, id, text, err?.code ?? null, (e instanceof Error ? e.message : "Fehler").slice(0, 300), by, now, now)
-        .run();
-      return c.json({ error: "whatsapp_error", message: e instanceof Error ? e.message : String(e), hint: err?.code ? WA_ERROR_HINT[err.code] ?? null : null }, 502);
+    const wa = await client(c.env);
+    if (!wa) {
+      const exists = await db.prepare(`SELECT 1 AS x FROM wa_threads WHERE id = ?`).bind(id).first();
+      return exists ? c.json({ error: "not_configured" }, 503) : c.json({ error: "not_found" }, 404);
     }
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO wa_messages (id, thread_id, direction, wamid, type, body, status, sent_by, created_at, status_at)
-           VALUES (?, ?, 'out', ?, 'text', ?, 'accepted', ?, ?, ?)`,
-        )
-        .bind(msgId, id, wamid, text, by, now, now),
-      db
-        .prepare(`UPDATE wa_threads SET last_message_at = ?, last_preview = ?, unread = 0, updated_at = ? WHERE id = ?`)
-        .bind(now, `Sie: ${text.replace(/\s+/g, " ").slice(0, 130)}`, now, id),
-      insertEventStmt(db, { type: "whatsapp.sent", channel: "whatsapp", contactId: thread.contact_id, data: { threadId: id, by, kind: "reply" }, occurredAt: now }),
-    ]);
-    return c.json({ ok: true, id: msgId });
+    const r = await sendThreadText(db, wa, id, text, c.get("user").email, "reply");
+    if (r.ok) return c.json({ ok: true, id: r.id });
+    if (r.error === "whatsapp_error") return c.json({ error: r.error, message: r.message, hint: r.hint }, 502);
+    return c.json({ error: r.error }, r.error === "not_found" ? 404 : 409);
   });
 
   app.put("/threads/:id", async (c) => {
@@ -216,6 +188,42 @@ export function whatsappRoutes(deps: AppDeps) {
       }
     }
     return c.json({ ok: true });
+  });
+
+  app.get("/icebreakers", async (c) => {
+    const db = c.env.DB;
+    const [settings, interests] = await Promise.all([loadIceBreakers(db), loadInterests(db)]);
+    let live: string[] | null = null;
+    let liveError: string | null = null;
+    const wa = await client(c.env);
+    if (wa) {
+      try {
+        live = (await wa.getConversationalAutomation()).prompts;
+      } catch (e) {
+        liveError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    return c.json({ settings, live, liveError, interests, suggestions: SUGGESTED_WA_ICEBREAKERS, defaultNotify: notifyRecipients(c.env) });
+  });
+
+  app.put("/icebreakers", async (c) => {
+    const db = c.env.DB;
+    const body = await c.req.json().catch(() => ({}));
+    const { settings, errors } = normalizeWaIceBreakers(body);
+    if (errors.length)
+      return c.json({ error: "invalid", errors, message: errors.map((x) => `Eisbrecher ${x.index + 1}: ${x.message}`).join(" ") }, 400);
+    const wa = await client(c.env);
+    if (!wa) return c.json({ error: "not_configured" }, 503);
+    try {
+      await wa.setIceBreakers(settings.items.map((i) => i.text));
+    } catch (e) {
+      return c.json({ error: "whatsapp_error", message: e instanceof Error ? e.message : String(e) }, 502);
+    }
+    const by = c.get("user").email;
+    const now = new Date().toISOString();
+    await saveIceBreakers(db, settings, by, now);
+    await insertEventStmt(db, { type: "whatsapp.icebreakers_updated", channel: "whatsapp", contactId: null, data: { by, count: settings.items.length }, occurredAt: now }).run();
+    return c.json({ ok: true, settings });
   });
 
   app.get("/contacts/:id", async (c) => {

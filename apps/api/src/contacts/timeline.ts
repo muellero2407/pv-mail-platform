@@ -39,6 +39,7 @@ const LEAD_SOURCE: Record<string, string> = {
   website: "Website",
   google_ads: "Google Ads",
   meta_ads: "Meta Lead Ads",
+  whatsapp: "WhatsApp",
   manual: "von Hand",
 };
 const CONTACT_SOURCE: Record<string, string> = {
@@ -49,6 +50,7 @@ const CONTACT_SOURCE: Record<string, string> = {
   newsletter_form: "über das Newsletter-Formular",
   google_ads: "über Google Ads",
   meta_ads: "über Meta Lead Ads",
+  whatsapp: "über WhatsApp",
   manual: "von Hand",
 };
 const MAIL_KIND: Record<string, string> = { campaign: "Newsletter", automation: "Automations-Mail", transactional: "System-Mail" };

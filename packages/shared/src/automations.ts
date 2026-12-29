@@ -87,7 +87,7 @@ export const DEAL_TRIGGERS: readonly AutomationTrigger[] = ["crm.deal.status_cha
 export const isDealTrigger = (t: string): boolean => (DEAL_TRIGGERS as readonly string[]).includes(t);
 
 export const LEAD_SOURCES = ["landingpage", "google_ads", "meta_ads"] as const;
-export const LEAD_SOURCE_LABEL: Record<string, string> = { landingpage: "Website", google_ads: "Google Ads", meta_ads: "Meta (Facebook/Instagram)" };
+export const LEAD_SOURCE_LABEL: Record<string, string> = { landingpage: "Website", google_ads: "Google Ads", meta_ads: "Meta (Facebook/Instagram)", whatsapp: "WhatsApp" };
 
 export interface TriggerConfig {
   /** Nur bei lead.received: diese Quellen (leer = alle). */

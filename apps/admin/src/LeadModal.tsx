@@ -5,7 +5,7 @@ import { CONTACT_STATUS } from "./PhotovatePage";
 
 const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Berlin" });
 const fmt = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
-const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website" };
+const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website", whatsapp: "WhatsApp" };
 
 const FIELDS: { key: LeadFieldKey; label: string; type?: string }[] = [
   { key: "first_name", label: "Vorname" },

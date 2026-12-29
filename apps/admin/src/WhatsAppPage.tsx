@@ -3,8 +3,9 @@
  * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaMessage, type WaStatus, type WaThread } from "./api";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaMessage, type WaStatus, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
+import { normalizeWaIceBreakers } from "@pv/shared";
 
 const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const DATE = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Berlin" });
@@ -106,6 +107,7 @@ export function WhatsAppPage({ id }: { id: string | null }) {
                   <span className="wa-preview">{t.last_preview ?? ""}</span>
                   {t.unread > 0 && <span className="nav-badge">{t.unread}</span>}
                 </span>
+                {t.topic && <span className="small muted">💬 {t.topic}</span>}
                 {!t.contact_id && <span className="small muted">kein Kontakt zugeordnet</span>}
               </a>
             </li>
@@ -439,6 +441,7 @@ export function WhatsAppSettings() {
           <p>Lade …</p>
         )}
       </div>
+      {status?.configured && <IceBreakersCard />}
       {status?.configured && <MessagingAccountCard initial={status.settings?.messagingAccountId ?? ""} />}
       <div className="card">
         <h2>Einrichtung (einmalig) – bestehende Nummer aus Superchat übernehmen</h2>
@@ -546,6 +549,160 @@ function MessagingAccountCard({ initial }: { initial: string }) {
         </button>
       </div>
       {msg && <p className="small">{msg}</p>}
+    </div>
+  );
+}
+
+const EMPTY_ICEBREAKER: WaIceBreakerItem = { text: "", reply: "", createLead: false, interest: null, notify: true, notifyTo: "" };
+const ICEBREAKER_MAX = 4;
+const ICEBREAKER_TEXT_MAX = 80;
+
+/** Eisbrecher: bis zu 4 antippbare Texte beim ersten Chat; je Eisbrecher Antwort, Anfrage, Benachrichtigung. */
+function IceBreakersCard() {
+  const [data, setData] = useState<WaIceBreakerData | null>(null);
+  const [items, setItems] = useState<WaIceBreakerItem[]>([]);
+  const [note, setNote] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [errors, setErrors] = useState<{ index: number; field: string; message: string }[]>([]);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await whatsappApi.iceBreakers();
+      setData(d);
+      setItems(d.settings.items);
+      setNote(d.settings.afterHoursNote);
+      setDirty(false);
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  const change = (i: number, patch: Partial<WaIceBreakerItem>) => {
+    setItems((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+    setDirty(true);
+    setMsg(null);
+  };
+  const save = async () => {
+    const check = normalizeWaIceBreakers({ items, afterHoursNote: note });
+    setErrors(check.errors);
+    if (check.errors.length) {
+      setMsg({ ok: false, text: "Bitte die markierten Felder prüfen." });
+      return;
+    }
+    if (!window.confirm("Eisbrecher jetzt speichern und an WhatsApp übertragen? Neue Kunden sehen sie beim ersten Chat.")) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await whatsappApi.saveIceBreakers({ items, afterHoursNote: note });
+      setItems(r.settings.items);
+      setNote(r.settings.afterHoursNote);
+      setDirty(false);
+      setMsg({ ok: true, text: "✓ Gespeichert und an WhatsApp übertragen." });
+      void load();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof ApiError && e.detail ? e.detail : e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const err = (i: number, field: string) => errors.find((x) => x.index === i && x.field === field)?.message;
+
+  if (!data) return <div className="card"><h2>Eisbrecher</h2><p className="small muted">{msg?.text ?? "Lädt …"}</p></div>;
+  const savedTexts = data.settings.items.map((i) => i.text);
+  const liveDiffers = data.live && JSON.stringify(data.live) !== JSON.stringify(savedTexts);
+  const defaultTo = data.defaultNotify.join(", ") || "LEAD_NOTIFY_EMAIL (nicht gesetzt)";
+
+  return (
+    <div className="card">
+      <h2>Eisbrecher</h2>
+      <p className="small muted">
+        Bis zu vier Knöpfe, die Kunden sehen, wenn sie zum ersten Mal mit Ihrer Nummer chatten. Tippt jemand einen an, antwortet das Cockpit
+        innerhalb etwa einer Minute automatisch und legt – wenn eingestellt – eine Anfrage an und informiert das Team. Kunden mit einem älteren
+        Chat und Kunden, die über einen Link mit vorausgefülltem Text kommen, sehen die Knöpfe nicht.
+      </p>
+      {data.liveError && <p className="msg error small">Stand bei WhatsApp nicht lesbar: {data.liveError}</p>}
+      {liveDiffers && (
+        <p className="msg small">
+          Bei WhatsApp stehen derzeit andere Eisbrecher: {data.live!.length ? data.live!.map((t) => `„${t}“`).join(", ") : "keine"}. Beim Speichern werden
+          sie durch die Liste unten ersetzt.
+        </p>
+      )}
+      {items.length === 0 && (
+        <p>
+          <button type="button" className="secondary" onClick={() => (setItems(data.suggestions.map((s) => ({ ...s }))), setDirty(true))}>
+            Vorschlag übernehmen (4 Eisbrecher)
+          </button>
+        </p>
+      )}
+      {items.map((it, i) => (
+        <fieldset key={it.id ?? `new-${i}`} className="card" style={{ marginBottom: 12 }}>
+          <legend>Eisbrecher {i + 1}</legend>
+          <label style={{ display: "grid", gap: 4, marginBottom: 10 }}>
+            Text auf dem Knopf ({it.text.length}/{ICEBREAKER_TEXT_MAX}, keine Emojis)
+            <input type="text" value={it.text} maxLength={ICEBREAKER_TEXT_MAX} onChange={(e) => change(i, { text: e.target.value })} />
+          </label>
+          {err(i, "text") && <p className="msg error small">{err(i, "text")}</p>}
+          <label style={{ display: "grid", gap: 4, marginBottom: 10 }}>
+            Automatische Antwort (leer = keine)
+            <textarea rows={3} value={it.reply} maxLength={1000} onChange={(e) => change(i, { reply: e.target.value })} />
+          </label>
+          {err(i, "reply") && <p className="msg error small">{err(i, "reply")}</p>}
+          <label style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+            <input type="checkbox" checked={it.createLead} onChange={(e) => change(i, { createLead: e.target.checked })} /> Anfrage anlegen (Kontakte → Anfragen,
+            Herkunft WhatsApp; Übertragung nach Photovate wie andere Anfragen)
+          </label>
+          {it.createLead && (
+            <label style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+              Interesse
+              <select value={it.interest ?? ""} onChange={(e) => change(i, { interest: e.target.value || null })}>
+                <option value="">– keines –</option>
+                {[...new Set([...data.interests, ...(it.interest ? [it.interest] : [])])].map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+            <input type="checkbox" checked={it.notify} onChange={(e) => change(i, { notify: e.target.checked })} /> Team per E-Mail benachrichtigen
+          </label>
+          {it.notify && (
+            <label style={{ display: "grid", gap: 4, marginBottom: 10 }}>
+              Empfänger (leer = {defaultTo})
+              <input type="text" value={it.notifyTo} placeholder={defaultTo} onChange={(e) => change(i, { notifyTo: e.target.value })} />
+            </label>
+          )}
+          <button type="button" className="secondary small-button" onClick={() => (setItems((l) => l.filter((_, j) => j !== i)), setDirty(true))}>
+            Entfernen
+          </button>
+        </fieldset>
+      ))}
+      {items.length > 0 && items.length < ICEBREAKER_MAX && (
+        <p>
+          <button type="button" className="secondary" onClick={() => (setItems((l) => [...l, { ...EMPTY_ICEBREAKER }]), setDirty(true))}>
+            + Eisbrecher hinzufügen
+          </button>
+        </p>
+      )}
+      <label style={{ display: "grid", gap: 4, marginBottom: 10 }}>
+        Zusatz außerhalb der Geschäftszeit (Mo–Fr 9–17 Uhr; leer = kein Zusatz)
+        <textarea rows={2} value={note} maxLength={300} onChange={(e) => (setNote(e.target.value), setDirty(true))} />
+      </label>
+      <p className="small muted">
+        Eine Person, die denselben Eisbrecher innerhalb von 7 Tagen erneut antippt, bekommt die Antwort noch einmal, aber es entsteht keine
+        zweite Anfrage und keine zweite Benachrichtigung. Antworten im 24-Stunden-Fenster kosten bei WhatsApp nichts.
+      </p>
+      <div className="row" style={{ gap: 8, alignItems: "center" }}>
+        <button type="button" disabled={busy || !dirty} onClick={() => void save()}>
+          Speichern und an WhatsApp übertragen
+        </button>
+        {dirty && <span className="small muted">ungespeicherte Änderungen</span>}
+      </div>
+      {msg && <p className={`small ${msg.ok ? "" : "msg error"}`}>{msg.text}</p>}
     </div>
   );
 }

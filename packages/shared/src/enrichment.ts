@@ -14,13 +14,14 @@ export const LIFECYCLE_LABEL: Record<LifecycleStage, string> = {
   contact: "Kontakt",
 };
 
-export const FIRST_CHANNELS = ["google_ads", "meta_ads", "website", "newsletter_form", "hubspot", "photovate", "other"] as const;
+export const FIRST_CHANNELS = ["google_ads", "meta_ads", "website", "newsletter_form", "whatsapp", "hubspot", "photovate", "other"] as const;
 export type FirstChannel = (typeof FIRST_CHANNELS)[number];
 export const FIRST_CHANNEL_LABEL: Record<FirstChannel, string> = {
   google_ads: "Google Ads",
   meta_ads: "Meta (Facebook/Instagram)",
   website: "Website-Anfrage",
   newsletter_form: "Newsletter-Anmeldung",
+  whatsapp: "WhatsApp",
   hubspot: "HubSpot-Import",
   photovate: "Photovate",
   other: "sonstige",
@@ -127,6 +128,7 @@ const PAID_MEDIUM = /^(cpc|ppc|paid|paid[_-]?social|paidsocial|display|cpm|ads?)
 export function leadChannel(source: string, clickIdType: string | null, utm: Record<string, unknown>): FirstChannel {
   if (source === "google_ads") return "google_ads";
   if (source === "meta_ads") return "meta_ads";
+  if (source === "whatsapp") return "whatsapp";
   if (clickIdType && ["gclid", "gbraid", "wbraid"].includes(clickIdType)) return "google_ads";
   if (clickIdType === "fbclid") return "meta_ads";
   const src = String(utm.utm_source ?? "").toLowerCase();
@@ -151,6 +153,8 @@ export function channelOfContactSource(source: string | null): FirstChannel {
       return "google_ads";
     case "meta_ads":
       return "meta_ads";
+    case "whatsapp":
+      return "whatsapp";
     case "landingpage":
     case "website":
       return "website";

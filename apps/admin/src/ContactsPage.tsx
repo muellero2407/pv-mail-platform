@@ -50,6 +50,7 @@ const SOURCE: Record<string, string> = {
   newsletter_form: "Newsletter-Formular",
   google_ads: "Google Ads",
   meta_ads: "Meta Lead Ads",
+  whatsapp: "WhatsApp",
   manual: "von Hand",
 };
 const SUGGESTION_FIELD: Record<string, string> = { phone: "Telefon", street: "Straße", postal_code: "PLZ", city: "Ort", company: "Firma" };

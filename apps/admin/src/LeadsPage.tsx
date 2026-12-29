@@ -7,7 +7,7 @@ const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyl
 const num = new Intl.NumberFormat("de-DE");
 const fmtDate = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
 
-const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website" };
+const SOURCE_LABEL: Record<string, string> = { google_ads: "Google Ads", meta_ads: "Meta", landingpage: "Website", whatsapp: "WhatsApp" };
 const CONTACT_STATUS: Record<string, string> = {
   none: "keine Einwilligung",
   pending: "Bestätigung ausstehend",

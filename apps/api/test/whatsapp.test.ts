@@ -5,7 +5,8 @@ import { waNextStatus, waPhoneCandidates, waWindowOpen } from "@pv/shared";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { hmacSha256Hex } from "../src/leads/meta-ads.js";
-import { insertContact } from "./helpers.js";
+import { RecordingMailProvider, insertContact } from "./helpers.js";
+import { runWhatsAppAutoTick } from "../src/whatsapp/icebreakers.js";
 
 const SECRET = "wa-app-secret-xyz";
 const PHONE_ID = "106540352242922";
@@ -57,8 +58,11 @@ const fakeGraph = async (url: string, init?: RequestInit) => {
         granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["55555"] }],
       },
     });
+  if (url.includes("/conversational_automation")) return Response.json({ success: true });
+  if (url.includes("fields=conversational_automation"))
+    return Response.json({ conversational_automation: { prompts: ["Alt"], commands: [{ command_name: "hilfe", command_description: "Hilfe" }] }, id: PHONE_ID });
   if (!init?.method || init.method === "GET") return Response.json({ display_phone_number: "+49 9761 000000", verified_name: "Test GmbH", quality_rating: "GREEN" });
-  return Response.json({ messaging_product: "whatsapp", contacts: [{ input: body?.to, wa_id: "x" }], messages: [{ id: `wamid.out-${sent.length}` }] });
+  return Response.json({ messaging_product: "whatsapp", contacts: [{ input: body?.to, wa_id: "x" }], messages: [{ id: `wamid.out-${crypto.randomUUID()}` }] });
 };
 const app = createApp({ accessKeys: () => keys, whatsappFetch: fakeGraph });
 const uid = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
@@ -207,5 +211,71 @@ describe("WhatsApp – Webhook und Postfach", () => {
     const res = await admin("/status/subscribe", "POST", { confirm: true });
     expect(await res.json()).toMatchObject({ ok: true });
     expect(sent.some((x) => x.url.endsWith("/subscribed_apps") && x.body === null)).toBe(true);
+  });
+});
+
+describe("WhatsApp – Eisbrecher", () => {
+  it("prüft, überträgt an Meta und reagiert auf angetippte Eisbrecher", async () => {
+    const bad = await admin("/icebreakers", "PUT", { items: [{ text: "PV-Anlage ☀️", reply: "x" }] });
+    expect(bad.status).toBe(400);
+
+    sent.length = 0;
+    const ok = await admin("/icebreakers", "PUT", {
+      afterHoursNote: "Wir melden uns am nächsten Werktag.",
+      items: [
+        { text: "Ich interessiere mich für eine PV-Anlage", reply: "Danke! Ein Berater meldet sich.", createLead: true, interest: "Photovoltaik", notify: true, notifyTo: "vertrieb@example.test" },
+        { text: "Frage zu meiner Anlage", reply: "", createLead: false, notify: false },
+      ],
+    });
+    expect(ok.status).toBe(200);
+    const push = sent.find((x) => x.url.endsWith("/conversational_automation"));
+    expect(push?.body).toEqual({ prompts: ["Ich interessiere mich für eine PV-Anlage", "Frage zu meiner Anlage"], commands: [{ command_name: "hilfe", command_description: "Hilfe" }] });
+    const got = (await (await admin("/icebreakers")).json()) as { settings: { items: unknown[] }; live: string[] };
+    expect(got.settings.items).toHaveLength(2);
+
+    const mail = new RecordingMailProvider();
+    const tick = (now: Date) => runWhatsAppAutoTick(waEnv, { fetch: fakeGraph, provider: mail, now });
+    await tick(new Date()); // erster Lauf: Lesemarke setzen, alte Nachrichten lösen nichts aus
+
+    const userId = `DE.${uid()}`;
+    const phone = `49160${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    await post(inbound({ userId, phone, wamid: `wamid.ib-${uid()}`, text: "  ich interessiere mich für eine PV-Anlage " }));
+    await post(inbound({ userId, phone, wamid: `wamid.ib-${uid()}`, text: "Und noch eine Frage" }));
+    sent.length = 0;
+    expect(await tick(new Date("2026-12-26T11:00:00Z"))).toBe(1); // Samstag → Zusatz
+
+    const thread = await env.DB.prepare(`SELECT id, contact_id, topic FROM wa_threads WHERE wa_user_id = ?`).bind(userId).first<{ id: string; contact_id: string; topic: string }>();
+    expect(thread!.topic).toBe("Ich interessiere mich für eine PV-Anlage");
+    expect(thread!.contact_id).toBeTruthy();
+    const leads = await env.DB.prepare(`SELECT source, contact_id, form_name FROM leads WHERE contact_id = ?`).bind(thread!.contact_id).all<{ source: string; form_name: string }>();
+    expect(leads.results).toHaveLength(1);
+    expect(leads.results[0]!.source).toBe("whatsapp");
+    const contact = await env.DB.prepare(`SELECT phone, first_name, last_name, status FROM contacts WHERE id = ?`).bind(thread!.contact_id).first<{ phone: string; first_name: string; last_name: string; status: string }>();
+    expect(contact).toMatchObject({ phone: `+${phone}`, first_name: "Erika", last_name: "M.", status: "none" });
+    const tag = await env.DB.prepare(`SELECT 1 AS x FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = ? AND t.name = 'Interesse: Photovoltaik'`).bind(thread!.contact_id).first();
+    expect(tag).toBeTruthy();
+    expect(mail.sent.map((m) => m.to)).toEqual(["vertrieb@example.test"]);
+    const reply = sent.find((x) => (x.body as { type?: string })?.type === "text");
+    expect((reply!.body as { text: { body: string } }).text.body).toBe("Danke! Ein Berater meldet sich.\n\nWir melden uns am nächsten Werktag.");
+    const out = await env.DB.prepare(`SELECT sent_by, status FROM wa_messages WHERE thread_id = ? AND direction = 'out'`).bind(thread!.id).first<{ sent_by: string; status: string }>();
+    expect(out).toMatchObject({ sent_by: "automatisch", status: "accepted" });
+
+    // Nochmal angetippt: keine zweite Anfrage/Benachrichtigung, Antwort ohne Zusatz (Dienstag 11 Uhr)
+    await post(inbound({ userId, phone, wamid: `wamid.ib-${uid()}`, text: "Ich interessiere mich für eine PV-Anlage" }));
+    sent.length = 0;
+    expect(await tick(new Date("2026-12-22T10:00:00Z"))).toBe(1);
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM leads WHERE contact_id = ?`).bind(thread!.contact_id).first<{ n: number }>();
+    expect(n!.n).toBe(1);
+    expect(mail.sent).toHaveLength(1);
+    const reply2 = sent.find((x) => (x.body as { type?: string })?.type === "text");
+    expect((reply2!.body as { text: { body: string } }).text.body).toBe("Danke! Ein Berater meldet sich.");
+
+    // Eisbrecher ohne Antwort und ohne Anfrage: nur Thema
+    await post(inbound({ userId, phone, wamid: `wamid.ib-${uid()}`, text: "Frage zu meiner Anlage" }));
+    sent.length = 0;
+    expect(await tick(new Date("2026-12-22T10:05:00Z"))).toBe(1);
+    expect(sent.filter((x) => (x.body as { type?: string })?.type === "text")).toHaveLength(0);
+
+    await env.DB.prepare(`DELETE FROM settings WHERE key IN ('wa_icebreakers', 'wa_auto_cursor')`).run();
   });
 });

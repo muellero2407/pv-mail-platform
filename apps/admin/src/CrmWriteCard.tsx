@@ -111,7 +111,7 @@ export function CrmWriteCard() {
             Photovate, gibt es stattdessen eine Notiz am Kontakt; hat er einen offenen Lead aus einer früheren Anfrage, eine Notiz an diesem Lead.
             Beim Einschalten werden nur neue Anfragen übertragen, ältere einzeln über die Liste unten.
           </p>
-          {(["landingpage", "google_ads", "meta_ads"] as const).map((k) => (
+          {(["landingpage", "google_ads", "meta_ads", "whatsapp"] as const).map((k) => (
             <label key={k} className="inline-label">
               Quelle für „{data.leadSourceLabels[k] ?? k}“
               <select value={draft.leads.sources[k] ?? ""} onChange={(e) =>
