@@ -227,6 +227,54 @@ describe("WhatsApp – Webhook und Postfach", () => {
   });
 });
 
+describe("WhatsApp – Zuständigkeit", () => {
+  it("weist Gespräche zu, filtert „Meine“ und benachrichtigt die zuständige Person", async () => {
+    const mails = new RecordingMailProvider();
+    const app2 = createApp({ accessKeys: () => keys, whatsappFetch: fakeGraph, mailProvider: () => mails });
+    const call = async (path: string, method = "GET", body?: unknown) =>
+      app2.request(`/api/admin/whatsapp${path}`, { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, waEnv);
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO admin_users (email, name, role, active, created_at, updated_at) VALUES ('team@example.test', 'Team', 'admin', 1, ?, ?)`).bind(now, now),
+      env.DB.prepare(`INSERT INTO admin_users (email, name, role, active, created_at, updated_at) VALUES ('service@example.test', 'Sabine Service', 'sales', 1, ?, ?)`).bind(now, now),
+      env.DB.prepare(`INSERT INTO admin_users (email, name, role, active, created_at, updated_at) VALUES ('weg@example.test', 'Weg', 'sales', 0, ?, ?)`).bind(now, now),
+    ]);
+    try {
+      const userId = `DE.zu${uid()}`;
+      await post(inbound({ userId, phone: `49170${Math.floor(Math.random() * 1e7)}`, wamid: `wamid.zu-${uid()}`, text: "Mein Wechselrichter zeigt einen Fehler" }));
+      const t = await env.DB.prepare(`SELECT id FROM wa_threads WHERE wa_user_id = ?`).bind(userId).first<{ id: string }>();
+
+      const list = (await (await call("/threads?filter=unassigned")).json()) as { threads: { id: string }[]; team: { email: string }[] };
+      expect(list.threads.some((x) => x.id === t!.id)).toBe(true);
+      expect(list.team.map((m) => m.email).sort()).toEqual(["service@example.test", "team@example.test"]);
+
+      expect((await call(`/threads/${t!.id}`, "PUT", { assignedTo: "weg@example.test" })).status).toBe(400);
+      expect((await call(`/threads/${t!.id}`, "PUT", { assignedTo: "Service@Example.test" })).status).toBe(200);
+      expect(mails.sent).toHaveLength(1);
+      expect(mails.sent[0]!.to).toBe("service@example.test");
+      expect(mails.sent[0]!.subject).toContain("wurde Ihnen zugewiesen");
+      expect(mails.sent[0]!.text).toContain(`/#/whatsapp/${t!.id}`);
+      expect(mails.sent[0]!.text).toContain("Zugewiesen von: Team");
+
+      // gleiche Zuweisung noch einmal → keine zweite Mail; sich selbst zuweisen → keine Mail
+      await call(`/threads/${t!.id}`, "PUT", { assignedTo: "service@example.test" });
+      await call(`/threads/${t!.id}`, "PUT", { assignedTo: "team@example.test" });
+      expect(mails.sent).toHaveLength(1);
+      const mine = (await (await call("/threads?filter=mine")).json()) as { threads: { id: string; assigned_to: string }[]; mineOpen: number };
+      expect(mine.threads.find((x) => x.id === t!.id)?.assigned_to).toBe("team@example.test");
+      expect(mine.mineOpen).toBeGreaterThanOrEqual(1);
+
+      await call(`/threads/${t!.id}`, "PUT", { assignedTo: null });
+      const row = await env.DB.prepare(`SELECT assigned_to, assigned_by FROM wa_threads WHERE id = ?`).bind(t!.id).first<{ assigned_to: string | null; assigned_by: string | null }>();
+      expect(row).toEqual({ assigned_to: null, assigned_by: null });
+      const ev = await env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE type = 'whatsapp.assigned' AND json_extract(data, '$.threadId') = ?`).bind(t!.id).first<{ n: number }>();
+      expect(ev!.n).toBe(3);
+    } finally {
+      await env.DB.prepare(`DELETE FROM admin_users`).run();
+    }
+  });
+});
+
 describe("WhatsApp – Sendeerlaubnis", () => {
   it("Verbindungsprüfung zeigt Sendestatus, Eigentum und Zahlungsmethode", async () => {
     const r = (await (await admin("/status/test", "POST")).json()) as { ok: boolean; checks: { key: string; ok: boolean | null; detail: string }[] };

@@ -6,10 +6,10 @@
  *  GET  /icebreakers           Eisbrecher (Einstellungen + Stand bei Meta)
  *  PUT  /icebreakers           {items, afterHoursNote} → an Meta übertragen und speichern (Recht settings)
  *  POST /status/subscribe       {confirm:true} App beim WhatsApp-Konto für Webhooks anmelden (Recht settings)
- *  GET  /threads?filter=open|done|unread|all&q=
+ *  GET  /threads?filter=open|done|unread|mine|unassigned|all&q=   (liefert auch team = zuweisbare Personen)
  *  GET  /threads/:id            Verlauf (setzt „ungelesen“ zurück, meldet „gelesen“ an WhatsApp)
  *  POST /threads/:id/reply      {text} – nur im 24-Stunden-Fenster
- *  PUT  /threads/:id            {contactId?|null, status?}
+ *  PUT  /threads/:id            {contactId?|null, status?, assignedTo?|null} (Zuweisung → E-Mail an die Person, außer an sich selbst)
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
  */
 import { Hono } from "hono";
@@ -22,10 +22,12 @@ import { loadIceBreakers, saveIceBreakers } from "../whatsapp/icebreakers.js";
 import { loadInterests } from "../tracking/interests.js";
 import { SUGGESTED_WA_ICEBREAKERS, normalizeWaIceBreakers } from "@pv/shared";
 import { notifyRecipients } from "../leads/notify.js";
+import { loadTeam, notifyAssigned } from "../whatsapp/assign.js";
+import { createMailProvider } from "../mail/factory.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
-  t.unread, t.status, t.created_at, t.topic,
+  t.unread, t.status, t.created_at, t.topic, t.assigned_to, t.assigned_at, t.assigned_by,
   c.first_name, c.last_name, c.company, c.email, c.status AS contact_status, c.photovate_id`;
 
 type ThreadRow = Record<string, unknown> & { last_inbound_at: string | null };
@@ -99,6 +101,10 @@ export function whatsappRoutes(deps: AppDeps) {
     if (filter === "open") where.push(`t.status = 'open'`);
     else if (filter === "done") where.push(`t.status = 'done'`);
     else if (filter === "unread") where.push(`t.unread > 0`);
+    else if (filter === "mine") {
+      where.push(`t.assigned_to = ? AND t.status = 'open'`);
+      binds.push(c.get("user").email.toLowerCase());
+    } else if (filter === "unassigned") where.push(`t.assigned_to IS NULL AND t.status = 'open'`);
     if (q) {
       where.push(
         `(instr(lower(coalesce(t.profile_name,'')), ?) > 0 OR instr(coalesce(t.wa_phone,''), ?) > 0
@@ -112,7 +118,12 @@ export function whatsappRoutes(deps: AppDeps) {
     )
       .bind(...binds)
       .all<ThreadRow>();
-    return c.json({ threads: rows.results.map(withWindow), configured: !!whatsAppConfig(c.env) });
+    const me = c.get("user").email.toLowerCase();
+    const [team, mine] = await Promise.all([
+      loadTeam(c.env.DB, me),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM wa_threads WHERE assigned_to = ? AND status = 'open'`).bind(me).first<{ n: number }>(),
+    ]);
+    return c.json({ threads: rows.results.map(withWindow), configured: !!whatsAppConfig(c.env), team, me, mineOpen: mine?.n ?? 0 });
   });
 
   app.get("/threads/:id", async (c) => {
@@ -169,10 +180,36 @@ export function whatsappRoutes(deps: AppDeps) {
   app.put("/threads/:id", async (c) => {
     const id = c.req.param("id");
     const db = c.env.DB;
-    const body = (await c.req.json().catch(() => ({}))) as { contactId?: unknown; status?: unknown };
-    const thread = await db.prepare(`SELECT id FROM wa_threads WHERE id = ?`).bind(id).first();
+    const body = (await c.req.json().catch(() => ({}))) as { contactId?: unknown; status?: unknown; assignedTo?: unknown };
+    const thread = await db
+      .prepare(
+        `SELECT t.id, t.assigned_to, t.wa_phone, t.profile_name, t.last_preview, c.first_name, c.last_name, c.company
+         FROM wa_threads t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?`,
+      )
+      .bind(id)
+      .first<{ id: string; assigned_to: string | null; wa_phone: string | null; profile_name: string | null; last_preview: string | null; first_name: string | null; last_name: string | null; company: string | null }>();
     if (!thread) return c.json({ error: "not_found" }, 404);
     const now = new Date().toISOString();
+    if (body.assignedTo !== undefined) {
+      const me = c.get("user").email.toLowerCase();
+      const to = body.assignedTo === null || body.assignedTo === "" ? null : typeof body.assignedTo === "string" ? body.assignedTo.trim().toLowerCase() : undefined;
+      if (to === undefined) return c.json({ error: "invalid_assignee" }, 400);
+      const team = await loadTeam(db, me);
+      if (to && !team.some((m) => m.email.toLowerCase() === to)) return c.json({ error: "invalid_assignee" }, 400);
+      if (to !== thread.assigned_to) {
+        await db
+          .prepare(`UPDATE wa_threads SET assigned_to = ?, assigned_at = ?, assigned_by = ?, updated_at = ? WHERE id = ?`)
+          .bind(to, to ? now : null, to ? me : null, now, id)
+          .run();
+        await insertEventStmt(db, { type: "whatsapp.assigned", data: { threadId: id, to, by: me } }).run();
+        if (to && to !== me) {
+          const by = team.find((m) => m.email.toLowerCase() === me) ?? { email: me, name: null };
+          const name = [thread.first_name, thread.last_name].filter(Boolean).join(" ") || thread.company || thread.profile_name || thread.wa_phone || "Unbekannt";
+          const link = `${new URL(c.req.url).origin}/#/whatsapp/${id}`;
+          await notifyAssigned(c.env, (deps.mailProvider ?? createMailProvider)(c.env), { to, by, name, phone: thread.wa_phone, preview: thread.last_preview, link });
+        }
+      }
+    }
     if (body.status !== undefined) {
       if (body.status !== "open" && body.status !== "done") return c.json({ error: "invalid_status" }, 400);
       await db.prepare(`UPDATE wa_threads SET status = ?, updated_at = ? WHERE id = ?`).bind(body.status, now, id).run();

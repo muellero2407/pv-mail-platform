@@ -587,6 +587,13 @@ export interface WaThread {
   windowOpen: boolean;
   windowEndsAt: string | null;
   topic?: string | null;
+  assigned_to?: string | null;
+  assigned_at?: string | null;
+  assigned_by?: string | null;
+}
+export interface WaTeamMember {
+  email: string;
+  name: string | null;
 }
 export interface WaIceBreakerItem {
   id?: string;
@@ -638,11 +645,11 @@ export const whatsappApi = {
     ),
   subscribe: () => request<{ ok: boolean }>("/api/admin/whatsapp/status/subscribe", { method: "POST", body: JSON.stringify({ confirm: true }) }),
   threads: (filter: string, q: string) =>
-    request<{ threads: WaThread[]; configured: boolean }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
+    request<{ threads: WaThread[]; configured: boolean; team: WaTeamMember[]; me: string; mineOpen: number }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
   thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
   reply: (id: string, text: string) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: "POST", body: JSON.stringify({ text }) }),
-  update: (id: string, body: { contactId?: string | null; status?: "open" | "done" }) =>
+  update: (id: string, body: { contactId?: string | null; status?: "open" | "done"; assignedTo?: string | null }) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   contact: (id: string) => request<{ threads: WaThread[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
   iceBreakers: () => request<WaIceBreakerData>("/api/admin/whatsapp/icebreakers"),

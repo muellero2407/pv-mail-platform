@@ -3,7 +3,7 @@
  * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaMessage, type WaStatus, type WaThread } from "./api";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
 import { normalizeWaIceBreakers } from "@pv/shared";
 
@@ -95,8 +95,20 @@ function windowLabel(t: WaThread): string {
   return `Antworten möglich noch ${h > 0 ? `${h} Std. ` : ""}${m} Min.`;
 }
 
+/** Kurzname für Kennzeichen: Vorname bzw. Teil vor dem @. */
+function memberLabel(email: string | null | undefined, team: WaTeamMember[]): string {
+  if (!email) return "";
+  const m = team.find((x) => x.email.toLowerCase() === email.toLowerCase());
+  return m?.name?.split(/\s+/)[0] || email.split("@")[0]!;
+}
+
+type WaFilter = "open" | "mine" | "unassigned" | "unread" | "done" | "all";
+
 export function WhatsAppPage({ id }: { id: string | null }) {
-  const [filter, setFilter] = useState<"open" | "unread" | "done" | "all">(() => (sessionStorage.getItem("pv.waFilter") as "open") ?? "open");
+  const [filter, setFilter] = useState<WaFilter>(() => (sessionStorage.getItem("pv.waFilter") as WaFilter) ?? "open");
+  const [team, setTeam] = useState<WaTeamMember[]>([]);
+  const [me, setMe] = useState("");
+  const [mineOpen, setMineOpen] = useState(0);
   const [q, setQ] = useState("");
   const [threads, setThreads] = useState<WaThread[] | null>(null);
   const [configured, setConfigured] = useState(true);
@@ -108,6 +120,9 @@ export function WhatsAppPage({ id }: { id: string | null }) {
       .then((r) => {
         setThreads(r.threads);
         setConfigured(r.configured);
+        setTeam(r.team ?? []);
+        setMe(r.me ?? "");
+        setMineOpen(r.mineOpen ?? 0);
         setError(null);
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -138,6 +153,8 @@ export function WhatsAppPage({ id }: { id: string | null }) {
           {(
             [
               ["open", "Offen"],
+              ["mine", mineOpen ? `Meine (${mineOpen})` : "Meine"],
+              ["unassigned", "Ohne Zuständige"],
               ["unread", "Ungelesen"],
               ["done", "Erledigt"],
               ["all", "Alle"],
@@ -165,8 +182,13 @@ export function WhatsAppPage({ id }: { id: string | null }) {
                     <span className="wa-preview">{t.last_preview ?? ""}</span>
                     {t.unread > 0 && <span className="wa-unread">{t.unread}</span>}
                   </span>
-                  {(t.topic || !t.contact_id || t.status === "done") && (
+                  {(t.topic || !t.contact_id || t.status === "done" || t.assigned_to) && (
                     <span className="wa-thread-tags">
+                      {t.assigned_to && (
+                        <span className={`wa-tag assignee${t.assigned_to === me ? " me" : ""}`} title={`Zuständig: ${t.assigned_to}`}>
+                          👤 {t.assigned_to === me ? "Ich" : memberLabel(t.assigned_to, team)}
+                        </span>
+                      )}
                       {t.topic && <span className="wa-tag">💬 {t.topic}</span>}
                       {!t.contact_id && <span className="wa-tag muted">kein Kontakt</span>}
                       {t.status === "done" && <span className="wa-tag done">✓ erledigt</span>}
@@ -180,7 +202,7 @@ export function WhatsAppPage({ id }: { id: string | null }) {
       </aside>
       <section className="wa-chat card">
         {id ? (
-          <ChatView id={id} onChanged={load} key={id} />
+          <ChatView id={id} onChanged={load} key={id} team={team} me={me} />
         ) : (
           <div className="wa-empty">
             <svg viewBox="0 0 64 64" width="72" height="72" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round">
@@ -196,7 +218,7 @@ export function WhatsAppPage({ id }: { id: string | null }) {
   );
 }
 
-function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
+function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => void; team: WaTeamMember[]; me: string }) {
   const [thread, setThread] = useState<WaThread | null>(null);
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [text, setText] = useState("");
@@ -259,6 +281,17 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
     }
   };
 
+  const assignTo = async (to: string | null) => {
+    setError(null);
+    try {
+      await whatsappApi.update(id, { assignedTo: to });
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const setStatus = async (status: "open" | "done") => {
     await whatsappApi.update(id, { status });
     await load();
@@ -303,6 +336,7 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
             )}
           </div>
         </div>
+        <AssignPicker current={thread.assigned_to ?? null} team={team} me={me} onPick={(to) => void assignTo(to)} />
         {thread.status === "open" ? (
           <button type="button" className="secondary" onClick={() => void setStatus("done")}>
             ✓ Erledigt
@@ -389,6 +423,32 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
         <div className="wa-hint">Strg+Enter sendet · höchstens 4.096 Zeichen</div>
       </div>
       {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
+    </div>
+  );
+}
+
+function AssignPicker({ current, team, me, onPick }: { current: string | null; team: WaTeamMember[]; me: string; onPick: (to: string | null) => void }) {
+  const known = !current || team.some((m) => m.email.toLowerCase() === current.toLowerCase());
+  return (
+    <div className="wa-assignee">
+      <label>
+        <span>Zuständig</span>
+        <select value={current ?? ""} onChange={(e) => onPick(e.target.value || null)} title="Wer kümmert sich um dieses Gespräch? Die Person bekommt eine E-Mail.">
+          <option value="">– niemand –</option>
+          {team.map((m) => (
+            <option key={m.email} value={m.email}>
+              {m.name || m.email}
+              {m.email.toLowerCase() === me ? " (ich)" : ""}
+            </option>
+          ))}
+          {!known && current && <option value={current}>{current} (nicht mehr im Team)</option>}
+        </select>
+      </label>
+      {current !== me && team.some((m) => m.email.toLowerCase() === me) && (
+        <button type="button" className="linklike small" onClick={() => onPick(me)}>
+          Mir zuweisen
+        </button>
+      )}
     </div>
   );
 }
