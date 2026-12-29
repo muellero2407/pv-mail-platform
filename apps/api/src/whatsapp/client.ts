@@ -64,8 +64,15 @@ export class WhatsAppClient {
       /* keine JSON-Antwort */
     }
     if (!res.ok) {
-      const err = (data.error ?? {}) as { message?: string; code?: number; error_data?: { details?: string } };
-      throw new WhatsAppError(err.error_data?.details || err.message || `HTTP ${res.status}`, typeof err.code === "number" ? err.code : null, res.status);
+      const err = (data.error ?? {}) as { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string; error_data?: { details?: string } };
+      // Code, Subcode und fbtrace_id mitschreiben: nötig für die Fehlersuche und den Meta-Support (keine Personendaten).
+      const extra = [
+        typeof err.code === "number" ? `Code ${err.code}` : "",
+        typeof err.error_subcode === "number" ? `Subcode ${err.error_subcode}` : "",
+        err.fbtrace_id ? `fbtrace_id ${String(err.fbtrace_id).slice(0, 60)}` : "",
+      ].filter(Boolean);
+      const text = err.error_data?.details || err.message || `HTTP ${res.status}`;
+      throw new WhatsAppError(extra.length ? `${text} (${extra.join(", ")})` : text, typeof err.code === "number" ? err.code : null, res.status);
     }
     return data as T;
   }
