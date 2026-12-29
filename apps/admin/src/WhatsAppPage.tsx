@@ -10,6 +10,13 @@ import { normalizeWaIceBreakers } from "@pv/shared";
 const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const DATE = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Berlin" });
 const DAY = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
+const dayLabel = (iso: string): string => {
+  const k = dayKey(iso);
+  const now = Date.now();
+  if (k === dayKey(new Date(now).toISOString())) return "Heute";
+  if (k === dayKey(new Date(now - 86_400_000).toISOString())) return "Gestern";
+  return DAY.format(new Date(iso));
+};
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
 
 const ERROR_TEXT: Record<string, string> = {
@@ -28,6 +35,55 @@ function shortTime(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
   return dayKey(iso) === dayKey(new Date().toISOString()) ? TIME.format(d) : DATE.format(d);
+}
+
+const AVATAR_COLORS = ["#25a35a", "#2f80c2", "#c2532f", "#8e44ad", "#d4a017", "#16a085", "#c0392b", "#5b6475"];
+
+function initials(name: string): string {
+  const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return ((parts[0]![0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]![0] ?? "") : "")).toUpperCase();
+}
+
+function Avatar({ seed, name, size = 44 }: { seed: string; name: string; size?: number }) {
+  let h = 0;
+  for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const label = /^\+?\d[\d ]*$/.test(name) ? "" : initials(name);
+  return (
+    <span className="wa-avatar" style={{ width: size, height: size, background: AVATAR_COLORS[h % AVATAR_COLORS.length], fontSize: size * 0.38 }} aria-hidden="true">
+      {label || (
+        <svg viewBox="0 0 24 24" width={size * 0.55} height={size * 0.55} fill="currentColor">
+          <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/** Häkchen wie im Messenger: grau = gesendet/zugestellt, blau = gelesen. */
+function Ticks({ status }: { status: string }) {
+  const title = { accepted: "wird gesendet", sent: "gesendet", delivered: "zugestellt", read: "gelesen", failed: "nicht zugestellt" }[status] ?? status;
+  if (status === "failed")
+    return (
+      <span className="wa-ticks failed" title={title}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm-.8 3.5h1.6v5H7.2v-5Zm0 6.2h1.6v1.6H7.2v-1.6Z" /></svg>
+      </span>
+    );
+  if (status === "accepted")
+    return (
+      <span className="wa-ticks" title={title}>
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="8" cy="8" r="6" /><path d="M8 4.5V8l2.2 1.4" /></svg>
+      </span>
+    );
+  const double = status === "delivered" || status === "read";
+  return (
+    <span className={`wa-ticks${status === "read" ? " read" : ""}`} title={title}>
+      <svg viewBox="0 0 18 12" width="17" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M1.5 6.5 4.8 9.8 11 2.5" />
+        {double && <path d="M7.2 9.4l.5.4L14 2.5" />}
+      </svg>
+    </span>
+  );
 }
 
 function windowLabel(t: WaThread): string {
@@ -68,7 +124,7 @@ export function WhatsAppPage({ id }: { id: string | null }) {
   }, [load, filter, q]);
 
   return (
-    <div className="wa-page">
+    <div className={`wa-page${id ? " has-chat" : ""}`}>
       <aside className="wa-list card">
         <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
           <h1 style={{ margin: 0, flex: 1, fontSize: "1.4rem" }}>WhatsApp</h1>
@@ -98,24 +154,43 @@ export function WhatsAppPage({ id }: { id: string | null }) {
         <ul className="wa-threads">
           {threads?.map((t) => (
             <li key={t.id}>
-              <a href={`#/whatsapp/${t.id}`} className={`wa-thread${t.id === id ? " active" : ""}${t.unread ? " unread" : ""}`}>
-                <span className="wa-thread-top">
-                  <strong>{threadName(t)}</strong>
-                  <span className="small muted">{shortTime(t.last_message_at)}</span>
+              <a href={`#/whatsapp/${t.id}`} className={`wa-thread${t.id === id ? " active" : ""}${t.unread ? " unread" : ""}${t.status === "done" ? " done" : ""}`}>
+                <Avatar seed={t.id} name={threadName(t)} />
+                <span className="wa-thread-text">
+                  <span className="wa-thread-top">
+                    <strong>{threadName(t)}</strong>
+                    <span className="wa-thread-time">{shortTime(t.last_message_at)}</span>
+                  </span>
+                  <span className="wa-thread-bottom">
+                    <span className="wa-preview">{t.last_preview ?? ""}</span>
+                    {t.unread > 0 && <span className="wa-unread">{t.unread}</span>}
+                  </span>
+                  {(t.topic || !t.contact_id || t.status === "done") && (
+                    <span className="wa-thread-tags">
+                      {t.topic && <span className="wa-tag">💬 {t.topic}</span>}
+                      {!t.contact_id && <span className="wa-tag muted">kein Kontakt</span>}
+                      {t.status === "done" && <span className="wa-tag done">✓ erledigt</span>}
+                    </span>
+                  )}
                 </span>
-                <span className="wa-thread-bottom">
-                  <span className="wa-preview">{t.last_preview ?? ""}</span>
-                  {t.unread > 0 && <span className="nav-badge">{t.unread}</span>}
-                </span>
-                {t.topic && <span className="small muted">💬 {t.topic}</span>}
-                {!t.contact_id && <span className="small muted">kein Kontakt zugeordnet</span>}
               </a>
             </li>
           ))}
         </ul>
       </aside>
       <section className="wa-chat card">
-        {id ? <ChatView id={id} onChanged={load} key={id} /> : <p className="muted">Gespräch links auswählen.</p>}
+        {id ? (
+          <ChatView id={id} onChanged={load} key={id} />
+        ) : (
+          <div className="wa-empty">
+            <svg viewBox="0 0 64 64" width="72" height="72" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round">
+              <path d="M32 8C18.7 8 8 17.6 8 29.5c0 6.3 3 12 7.9 15.9L13 56l11.3-6.1c2.4.7 5 1.1 7.7 1.1 13.3 0 24-9.6 24-21.5S45.3 8 32 8Z" />
+              <path d="M22 27h20M22 35h12" strokeLinecap="round" />
+            </svg>
+            <strong>Gespräch auswählen</strong>
+            <span className="small muted">Links ein Gespräch antippen, um den Verlauf zu sehen und zu antworten.</span>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -130,7 +205,15 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [contactOpen, setContactOpen] = useState(false);
   const [assign, setAssign] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const count = useRef(0);
+
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [text]);
 
   const load = useCallback(
     (first = false) =>
@@ -152,7 +235,9 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
   }, [load]);
 
   useEffect(() => {
-    if (messages.length !== count.current) bottom.current?.scrollIntoView({ block: "end" });
+    // Nur den Verlauf nach unten rollen, nicht die ganze Seite (sonst springt sie am Handy).
+    const box = bottom.current?.parentElement;
+    if (box && messages.length !== count.current) box.scrollTop = box.scrollHeight;
     count.current = messages.length;
   }, [messages]);
 
@@ -186,8 +271,12 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
   return (
     <div className="wa-chat-inner">
       <div className="wa-chat-head">
+        <a href="#/whatsapp" className="wa-back" aria-label="Zurück zur Liste">
+          ‹
+        </a>
+        <Avatar seed={thread.id} name={threadName(thread)} size={42} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0 }}>{threadName(thread)}</h2>
+          <h2>{threadName(thread)}</h2>
           <div className="small muted">
             {thread.wa_phone ?? "ohne Telefonnummer"}
             {thread.profile_name && thread.profile_name !== threadName(thread) ? ` · WhatsApp-Name: ${thread.profile_name}` : ""}
@@ -237,21 +326,32 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
         />
       )}
       <div className="wa-messages">
-        {messages.map((m) => {
+        {messages.length === 0 && <div className="wa-notice">Noch keine Nachrichten.</div>}
+        {messages.map((m, i) => {
           const k = dayKey(m.created_at);
           const showDay = k !== lastDay;
           lastDay = k;
+          const prev = messages[i - 1];
+          // Wie im Messenger: aufeinanderfolgende Nachrichten derselben Seite rücken zusammen, nur die erste hat den „Schnabel“.
+          const first = showDay || !prev || prev.direction !== m.direction || Date.parse(m.created_at) - Date.parse(prev.created_at) > 5 * 60_000;
+          const by = m.direction === "out" && m.sent_by ? m.sent_by.split("@")[0] : null;
           return (
-            <div key={m.id}>
-              {showDay && <div className="wa-day">{DAY.format(new Date(m.created_at))}</div>}
-              <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}`}>
-                <div className="wa-body">{m.body}</div>
-                <div className="wa-meta">
-                  {m.direction === "out" && m.sent_by ? `${m.sent_by.split("@")[0]} · ` : ""}
-                  {TIME.format(new Date(m.created_at))}
-                  {m.direction === "out" && <span title={m.status}> {m.status === "read" ? "✓✓ gelesen" : m.status === "delivered" ? "✓✓" : m.status === "sent" ? "✓" : m.status === "failed" ? "⚠ nicht zugestellt" : "…"}</span>}
+            <div key={m.id} className="wa-row-wrap">
+              {showDay && (
+                <div className="wa-day">
+                  <span>{dayLabel(m.created_at)}</span>
                 </div>
-                {m.status === "failed" && <div className="wa-error">{m.errorHint ?? m.error_title ?? "Nicht zugestellt"}</div>}
+              )}
+              <div className={`wa-row ${m.direction}${first ? " first" : ""}`}>
+                <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}${first ? " tail" : ""}`}>
+                  {first && by && <div className="wa-by">{by === "automatisch" ? "🤖 automatisch" : by}</div>}
+                  <span className="wa-body">{m.body}</span>
+                  <span className="wa-meta">
+                    {TIME.format(new Date(m.created_at))}
+                    {m.direction === "out" && <Ticks status={m.status} />}
+                  </span>
+                  {m.status === "failed" && <div className="wa-error">⚠ {m.errorHint ?? m.error_title ?? "Nicht zugestellt"}</div>}
+                </div>
               </div>
             </div>
           );
@@ -259,25 +359,34 @@ function ChatView({ id, onChanged }: { id: string; onChanged: () => void }) {
         <div ref={bottom} />
       </div>
       <div className="wa-compose">
-        <div className={`small ${thread.windowOpen ? "muted" : "warn-text"}`}>{windowLabel(thread)}</div>
-        {error && <p className="msg error small">{error}</p>}
-        <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+        <div className={`wa-window${thread.windowOpen ? "" : " closed"}`}>
+          {thread.windowOpen ? "🕒 " : "🔒 "}
+          {windowLabel(thread)}
+        </div>
+        {error && <p className="msg error small" style={{ margin: "0 0 8px" }}>{error}</p>}
+        <div className="wa-compose-row">
           <textarea
-            rows={3}
+            ref={input}
+            rows={1}
             value={text}
             disabled={!thread.windowOpen || busy}
-            placeholder={thread.windowOpen ? "Antwort schreiben … (Strg+Enter sendet)" : "Freie Antworten nur innerhalb von 24 Stunden nach der letzten Nachricht der Person."}
+            placeholder={thread.windowOpen ? "Nachricht schreiben" : "Freie Antworten nur innerhalb von 24 Stunden nach der letzten Nachricht der Person."}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void send();
             }}
-            style={{ flex: 1, resize: "vertical" }}
             maxLength={4096}
+            aria-label="Nachricht"
           />
-          <button type="button" onClick={() => void send()} disabled={!thread.windowOpen || busy || !text.trim()}>
-            {busy ? "Sende …" : "Senden"}
+          <button type="button" className="wa-send" onClick={() => void send()} disabled={!thread.windowOpen || busy || !text.trim()} aria-label="Senden" title="Senden (Strg+Enter)">
+            {busy ? (
+              <span className="wa-spinner" />
+            ) : (
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" /></svg>
+            )}
           </button>
         </div>
+        <div className="wa-hint">Strg+Enter sendet · höchstens 4.096 Zeichen</div>
       </div>
       {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
     </div>
