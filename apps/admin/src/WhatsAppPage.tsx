@@ -378,6 +378,24 @@ export function WhatsAppSettings() {
       setBusy(false);
     }
   };
+  const subscribe = async () => {
+    if (
+      !window.confirm(
+        "Unsere App beim WhatsApp-Konto anmelden? Danach schickt Meta eingehende Nachrichten zusätzlich an das Cockpit. Superchat bleibt angemeldet. Es wird nichts versendet und es entstehen keine Kosten.",
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      await whatsappApi.subscribe();
+    } catch (e) {
+      setTest(`✗ ${e instanceof ApiError && e.detail ? e.detail : e instanceof Error ? e.message : String(e)}`);
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    await runTest();
+  };
   return (
     <>
       <h1>WhatsApp</h1>
@@ -404,6 +422,14 @@ export function WhatsAppSettings() {
                 {checks.map((x) => (
                   <li key={x.key} style={{ marginBottom: 4 }}>
                     {x.ok === true ? "✓" : x.ok === false ? "✗" : "?"} <strong>{x.label}</strong>: {x.detail}
+                    {x.key === "webhook" && x.ok === false && (
+                      <>
+                        {" "}
+                        <button type="button" className="secondary small" disabled={busy} onClick={() => void subscribe()}>
+                          App jetzt anmelden
+                        </button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -452,7 +478,8 @@ export function WhatsAppSettings() {
           </li>
           <li>
             <strong>Webhook verbinden</strong>: WhatsApp → Konfiguration → Rückruf-URL <code>{status?.webhookUrl ?? "…/webhooks/whatsapp"}</code>, Prüftoken = das Prüfwort
-            aus Schritt 4 → <em>Bestätigen</em>, danach das Feld <code>messages</code> abonnieren.
+            aus Schritt 4 → <em>Bestätigen</em>, danach das Feld <code>messages</code> abonnieren. Zum Schluss oben „Verbindung prüfen“: Steht beim
+            Webhook-Abo ein ✗, mit „App jetzt anmelden“ die App beim WhatsApp-Konto anmelden.
           </li>
           <li>
             <strong>Umstellung (gemeinsam, zum Termin)</strong>: Superchat unter <em>Unternehmenseinstellungen → WhatsApp-Konten → Partner</em> entfernen und in Superchat den

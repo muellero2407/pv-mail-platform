@@ -6,6 +6,8 @@
  *  GET  /<WABA_ID>/message_templates?fields=name,language,status,category
  *  GET  /debug_token?input_token=… (Rechte und freigegebene Konten des Tokens, für die Verbindungsprüfung)
  *  GET  /<PHONE_NUMBER_ID>?fields=display_phone_number,verified_name,quality_rating
+ *  GET  /<WABA_ID>/subscribed_apps  → {data:[{whatsapp_business_api_data:{id,name,link}}]}
+ *  POST /<WABA_ID>/subscribed_apps  → {success:true} (App bekommt die Webhooks dieses Kontos)
  * Die Antwort bestätigt nur die Annahme; Zustellung kommt per Status-Webhook.
  */
 import type { Env } from "../env.js";
@@ -100,16 +102,34 @@ export class WhatsAppClient {
    * Verbindungsprüfung in Einzelschritten (liest nur, sendet nichts). Gibt nie das Token zurück.
    * wabaIds = WhatsApp-Konten, für die das Token laut Meta freigegeben ist (aus granular_scopes).
    */
-  async diagnose(): Promise<{ checks: DiagnoseCheck[]; wabaIds: string[]; templates?: number; approved?: number }> {
+  /** Apps, die die Webhooks des WhatsApp-Kontos bekommen. */
+  async subscribedApps(): Promise<{ id: string; name: string }[]> {
+    if (!this.cfg.businessAccountId) throw new WhatsAppError("WHATSAPP_BUSINESS_ACCOUNT_ID fehlt", null, 400);
+    const r = await this.call<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[] }>(`${this.cfg.businessAccountId}/subscribed_apps`, {
+      method: "GET",
+    });
+    return (r.data ?? []).map((x) => ({ id: String(x.whatsapp_business_api_data?.id ?? ""), name: String(x.whatsapp_business_api_data?.name ?? "") }));
+  }
+
+  /** Meldet die App des Tokens beim WhatsApp-Konto für Webhooks an (ändert nichts an anderen Apps). */
+  async subscribeApp(): Promise<boolean> {
+    if (!this.cfg.businessAccountId) throw new WhatsAppError("WHATSAPP_BUSINESS_ACCOUNT_ID fehlt", null, 400);
+    const r = await this.call<{ success?: boolean }>(`${this.cfg.businessAccountId}/subscribed_apps`, { method: "POST" });
+    return r.success === true;
+  }
+
+  async diagnose(): Promise<{ checks: DiagnoseCheck[]; wabaIds: string[]; templates?: number; approved?: number; subscribed?: boolean }> {
     const checks: DiagnoseCheck[] = [];
     let wabaIds: string[] = [];
+    let appId: string | null = null;
     const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
     try {
-      const r = await this.call<{ data?: { is_valid?: boolean; type?: string; scopes?: string[]; granular_scopes?: { scope?: string; target_ids?: string[] }[] } }>(
+      const r = await this.call<{ data?: { app_id?: string; is_valid?: boolean; type?: string; scopes?: string[]; granular_scopes?: { scope?: string; target_ids?: string[] }[] } }>(
         `debug_token?input_token=${encodeURIComponent(this.cfg.token)}`,
         { method: "GET" },
       );
       const d = r.data ?? {};
+      appId = d.app_id ? String(d.app_id) : null;
       const scopes = (d.scopes ?? []).filter((x) => /whatsapp|business_management/.test(x));
       const ids = new Set<string>();
       for (const g of d.granular_scopes ?? []) if (/^whatsapp_business_/.test(g.scope ?? "")) for (const t of g.target_ids ?? []) ids.add(String(t));
@@ -154,12 +174,33 @@ export class WhatsAppClient {
       const hint = waba && wabaIds.length && !wabaIds.includes(waba) ? ` Das Token ist für ${wabaIds.join(", ")} freigegeben, nicht für ${waba}.` : "";
       checks.push({ key: "waba", label: "WhatsApp-Konto", ok: false, detail: `ID ${waba ?? "fehlt"}: ${msg(e)}${hint}` });
     }
-    return { checks, wabaIds, templates, approved };
+    let subscribed: boolean | undefined;
+    if (waba) {
+      try {
+        const apps = await this.subscribedApps();
+        subscribed = appId ? apps.some((a) => a.id === appId) : undefined;
+        const names = apps.map((a) => a.name || a.id).join(", ") || "keine";
+        checks.push({
+          key: "webhook",
+          label: "Webhook-Abo",
+          ok: subscribed ?? null,
+          detail:
+            subscribed === true
+              ? `Unsere App bekommt die Nachrichten dieses Kontos (angemeldete Apps: ${names}).`
+              : subscribed === false
+                ? `Unsere App ist beim WhatsApp-Konto noch nicht angemeldet (angemeldete Apps: ${names}).`
+                : `Angemeldete Apps: ${names}.`,
+        });
+      } catch (e) {
+        checks.push({ key: "webhook", label: "Webhook-Abo", ok: null, detail: `nicht prüfbar (${msg(e)})` });
+      }
+    }
+    return { checks, wabaIds, templates, approved, subscribed };
   }
 }
 
 export interface DiagnoseCheck {
-  key: "token" | "phone" | "waba";
+  key: "token" | "phone" | "waba" | "webhook";
   label: string;
   /** null = nicht prüfbar */
   ok: boolean | null;

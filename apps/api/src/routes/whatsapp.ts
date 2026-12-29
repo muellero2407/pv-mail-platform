@@ -2,6 +2,7 @@
  * WhatsApp-Postfach (Phase 7, Etappe 1). Lesen: alle mit „Ansehen“; antworten/zuordnen: contacts.edit.
  *  GET  /status                 Einrichtung (welche Angaben fehlen), Zähler
  *  POST /status/test            Verbindung prüfen (Vorlagenliste lesen) – ändert nichts
+ *  POST /status/subscribe       {confirm:true} App beim WhatsApp-Konto für Webhooks anmelden (Recht settings)
  *  GET  /threads?filter=open|done|unread|all&q=
  *  GET  /threads/:id            Verlauf (setzt „ungelesen“ zurück, meldet „gelesen“ an WhatsApp)
  *  POST /threads/:id/reply      {text} – nur im 24-Stunden-Fenster
@@ -51,7 +52,21 @@ export function whatsappRoutes(deps: AppDeps) {
     if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
     // Einzelschritte (Token, Nummer, Konto), damit ein Fehler zeigt, woran es liegt.
     const r = await wa.diagnose();
-    return c.json({ ok: r.checks.every((x) => x.ok !== false), ...r });
+    return c.json({ ok: r.checks.every((x) => x.key === "webhook" || x.ok !== false), ...r });
+  });
+
+  app.post("/status/subscribe", async (c) => {
+    const wa = client(c.env);
+    if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as { confirm?: boolean };
+    if (body.confirm !== true) return c.json({ error: "confirm_required" }, 400);
+    try {
+      const ok = await wa.subscribeApp();
+      await insertEventStmt(c.env.DB, { type: "whatsapp.subscribed", data: { by: c.get("user")?.email ?? null, ok } }).run();
+      return c.json({ ok });
+    } catch (e) {
+      return c.json({ ok: false, error: "whatsapp_error", message: e instanceof Error ? e.message : String(e) }, 502);
+    }
   });
 
   app.get("/threads", async (c) => {

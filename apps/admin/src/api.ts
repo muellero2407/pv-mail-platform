@@ -612,6 +612,7 @@ export const whatsappApi = {
       "/api/admin/whatsapp/status/test",
       { method: "POST" },
     ),
+  subscribe: () => request<{ ok: boolean }>("/api/admin/whatsapp/status/subscribe", { method: "POST", body: JSON.stringify({ confirm: true }) }),
   threads: (filter: string, q: string) =>
     request<{ threads: WaThread[]; configured: boolean }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
   thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),

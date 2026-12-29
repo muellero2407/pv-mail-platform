@@ -46,9 +46,12 @@ const fakeGraph = async (url: string, init?: RequestInit) => {
     if (url.includes("/99999/")) return Response.json({ error: { message: "Unsupported get request.", code: 100 } }, { status: 400 });
     return Response.json({ data: [{ name: "hallo", language: "de", status: "APPROVED", category: "UTILITY" }] });
   }
+  if (url.includes("/subscribed_apps"))
+    return init?.method === "POST" ? Response.json({ success: true }) : Response.json({ data: [{ whatsapp_business_api_data: { id: "777", name: "Superchat" } }] });
   if (url.includes("/debug_token"))
     return Response.json({
       data: {
+        app_id: "12345",
         is_valid: true,
         scopes: ["business_management", "whatsapp_business_management", "whatsapp_business_messaging"],
         granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["55555"] }],
@@ -185,8 +188,15 @@ describe("WhatsApp – Webhook und Postfach", () => {
     const body = (await res.json()) as { ok: boolean; wabaIds: string[]; checks: { key: string; ok: boolean | null; detail: string }[] };
     expect(body.ok).toBe(false);
     expect(body.wabaIds).toEqual(["55555"]);
-    expect(body.checks.map((x) => [x.key, x.ok])).toEqual([["token", true], ["phone", true], ["waba", false]]);
+    expect(body.checks.map((x) => [x.key, x.ok])).toEqual([["token", true], ["phone", true], ["waba", false], ["webhook", false]]);
     expect(body.checks[2]!.detail).toContain("nicht für 99999");
     expect(JSON.stringify(body)).not.toContain(String(waEnv.WHATSAPP_ACCESS_TOKEN));
+  });
+
+  it("App beim WhatsApp-Konto anmelden nur mit Bestätigung", async () => {
+    expect((await admin("/status/subscribe", "POST", {})).status).toBe(400);
+    const res = await admin("/status/subscribe", "POST", { confirm: true });
+    expect(await res.json()).toMatchObject({ ok: true });
+    expect(sent.some((x) => x.url.endsWith("/subscribed_apps") && x.body === null)).toBe(true);
   });
 });
