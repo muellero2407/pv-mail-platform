@@ -439,6 +439,7 @@ export function WhatsAppSettings() {
           <p>Lade …</p>
         )}
       </div>
+      {status?.configured && <MessagingAccountCard initial={status.settings?.messagingAccountId ?? ""} />}
       <div className="card">
         <h2>Einrichtung (einmalig) – bestehende Nummer aus Superchat übernehmen</h2>
         <p className="small muted">
@@ -501,5 +502,50 @@ export function WhatsAppSettings() {
         </p>
       </div>
     </>
+  );
+}
+
+/** Messaging-Konto für den Versand (neues Meta-Kontomodell): leer = Meta wählt es aus dem Token. */
+function MessagingAccountCard({ initial }: { initial: string }) {
+  const [value, setValue] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await whatsappApi.saveSettings(value.trim());
+      setSaved(r.settings.messagingAccountId ?? "");
+      setValue(r.settings.messagingAccountId ?? "");
+      setMsg("✓ Gespeichert. Gilt ab der nächsten Antwort.");
+    } catch (e) {
+      setMsg(`✗ ${e instanceof ApiError && e.detail ? e.detail : "Bitte nur die Zahl eintragen (5–30 Ziffern) oder leer lassen."}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card">
+      <h2>Messaging-Konto für den Versand</h2>
+      <p className="small muted">
+        Bei Meta hängt das Senden an einem Messaging-Konto, über das auch abgerechnet wird. Hat das Cockpit ein eigenes Messaging-Konto auf der Nummer, tragen Sie
+        hier dessen ID ein (Business-Einstellungen → Konten → Messaging-Konten → Konto anklicken → „ID“). Leer = Meta wählt das Konto selbst.
+      </p>
+      <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <input
+          type="text"
+          inputMode="numeric"
+          placeholder="z. B. 123456789012345"
+          value={value}
+          onChange={(e) => setValue(e.target.value.replace(/\s/g, ""))}
+          style={{ maxWidth: 260 }}
+        />
+        <button type="button" disabled={busy || value.trim() === saved} onClick={() => void save()}>
+          Speichern
+        </button>
+      </div>
+      {msg && <p className="small">{msg}</p>}
+    </div>
   );
 }

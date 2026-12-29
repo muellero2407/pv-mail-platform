@@ -1,7 +1,9 @@
 /**
  * WhatsApp Cloud API – Senden (nur Admin-Worker, Token WHATSAPP_ACCESS_TOKEN).
  * Geprüft 2026-12-25 (developers.facebook.com, Send messages / Mark as read / Template management):
- *  POST /<PHONE_NUMBER_ID>/messages {messaging_product:"whatsapp", recipient_type:"individual", to, type:"text", text:{body}}
+ *  POST /<PHONE_NUMBER_ID>/messages {messaging_product:"whatsapp", recipient_type:"individual", to, type:"text", text:{body}, messaging_account_id?}
+ *       messaging_account_id (Body): Messaging-Konto, über das gesendet/abgerechnet wird – nötig, wenn das Token
+ *       mehrere Messaging-Konten auf der Nummer erreicht (Meta „account model evolution“, Phase 1 optional).
  *  POST /<PHONE_NUMBER_ID>/messages {messaging_product:"whatsapp", status:"read", message_id}
  *  GET  /<WABA_ID>/message_templates?fields=name,language,status,category
  *  GET  /debug_token?input_token=… (Rechte und freigegebene Konten des Tokens, für die Verbindungsprüfung)
@@ -28,7 +30,41 @@ export interface WhatsAppConfig {
   token: string;
   phoneNumberId: string;
   businessAccountId: string | null;
+  /** Messaging-Konto, über das gesendet und abgerechnet wird (neues Meta-Kontomodell); null = Meta wählt aus dem Token. */
+  messagingAccountId?: string | null;
   version: string;
+}
+
+const SETTINGS_KEY = "whatsapp";
+
+export interface WhatsAppSettings {
+  messagingAccountId: string | null;
+}
+
+export function normalizeMessagingAccountId(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  return /^\d{5,30}$/.test(s) ? s : null;
+}
+
+export async function loadWhatsAppSettings(db: D1Database): Promise<WhatsAppSettings> {
+  const row = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(SETTINGS_KEY).first<{ value: string }>();
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = row ? (JSON.parse(row.value) as Record<string, unknown>) : {};
+  } catch {
+    raw = {};
+  }
+  return { messagingAccountId: normalizeMessagingAccountId(raw.messagingAccountId) };
+}
+
+export async function saveWhatsAppSettings(db: D1Database, s: WhatsAppSettings, by: string, now: string): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    )
+    .bind(SETTINGS_KEY, JSON.stringify(s), now, by)
+    .run();
 }
 
 export function whatsAppConfig(env: Env): WhatsAppConfig | null {
@@ -81,7 +117,14 @@ export class WhatsAppClient {
   async sendText(toE164: string, body: string): Promise<string> {
     const r = await this.call<{ messages?: { id?: string }[] }>(`${this.cfg.phoneNumberId}/messages`, {
       method: "POST",
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: toE164, type: "text", text: { preview_url: true, body } }),
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toE164,
+        type: "text",
+        text: { preview_url: true, body },
+        ...(this.cfg.messagingAccountId ? { messaging_account_id: this.cfg.messagingAccountId } : {}),
+      }),
     });
     const id = r.messages?.[0]?.id;
     if (!id) throw new WhatsAppError("Antwort ohne Nachrichtenkennung", null, 502);

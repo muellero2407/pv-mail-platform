@@ -2,6 +2,7 @@
  * WhatsApp-Postfach (Phase 7, Etappe 1). Lesen: alle mit „Ansehen“; antworten/zuordnen: contacts.edit.
  *  GET  /status                 Einrichtung (welche Angaben fehlen), Zähler
  *  POST /status/test            Verbindung prüfen (Vorlagenliste lesen) – ändert nichts
+ *  PUT  /settings               {messagingAccountId} Messaging-Konto für den Versand (Recht settings)
  *  POST /status/subscribe       {confirm:true} App beim WhatsApp-Konto für Webhooks anmelden (Recht settings)
  *  GET  /threads?filter=open|done|unread|all&q=
  *  GET  /threads/:id            Verlauf (setzt „ungelesen“ zurück, meldet „gelesen“ an WhatsApp)
@@ -14,7 +15,7 @@ import { WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/sh
 import { newId } from "../lib/ids.js";
 import { insertEventStmt } from "../lib/events.js";
 import type { AppDeps, AppEnv } from "../types.js";
-import { WhatsAppClient, WhatsAppError, whatsAppConfig } from "../whatsapp/client.js";
+import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
   t.unread, t.status, t.created_at,
@@ -25,9 +26,11 @@ const withWindow = (t: ThreadRow) => ({ ...t, windowOpen: waWindowOpen(t.last_in
 
 export function whatsappRoutes(deps: AppDeps) {
   const app = new Hono<AppEnv>();
-  const client = (env: AppEnv["Bindings"]) => {
+  const client = async (env: AppEnv["Bindings"]) => {
     const cfg = whatsAppConfig(env);
-    return cfg ? new WhatsAppClient(cfg, deps.whatsappFetch) : null;
+    if (!cfg) return null;
+    const settings = await loadWhatsAppSettings(env.DB);
+    return new WhatsAppClient({ ...cfg, messagingAccountId: settings.messagingAccountId }, deps.whatsappFetch);
   };
 
   app.get("/status", async (c) => {
@@ -43,20 +46,32 @@ export function whatsappRoutes(deps: AppDeps) {
         !/^\d{5,30}$/.test((env.WHATSAPP_BUSINESS_ACCOUNT_ID ?? "").trim()) && "WHATSAPP_BUSINESS_ACCOUNT_ID",
       ].filter(Boolean),
       webhookUrl: `${(env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "")}/webhooks/whatsapp`,
+      settings: await loadWhatsAppSettings(env.DB),
       counts: counts ?? { threads: 0, open: 0, unread: 0 },
     });
   });
 
   app.post("/status/test", async (c) => {
-    const wa = client(c.env);
+    const wa = (await client(c.env));
     if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
     // Einzelschritte (Token, Nummer, Konto), damit ein Fehler zeigt, woran es liegt.
     const r = await wa.diagnose();
     return c.json({ ok: r.checks.every((x) => x.key === "webhook" || x.ok !== false), ...r });
   });
 
+  app.put("/settings", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { messagingAccountId?: unknown };
+    const raw = String(body.messagingAccountId ?? "").trim();
+    const id = normalizeMessagingAccountId(raw);
+    if (raw && !id) return c.json({ error: "invalid_messaging_account_id" }, 400);
+    const by = c.get("user").email;
+    await saveWhatsAppSettings(c.env.DB, { messagingAccountId: id }, by, new Date().toISOString());
+    await insertEventStmt(c.env.DB, { type: "whatsapp.settings_updated", data: { by, messagingAccount: !!id } }).run();
+    return c.json({ ok: true, settings: { messagingAccountId: id } });
+  });
+
   app.post("/status/subscribe", async (c) => {
-    const wa = client(c.env);
+    const wa = (await client(c.env));
     if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
     const body = (await c.req.json().catch(() => ({}))) as { confirm?: boolean };
     if (body.confirm !== true) return c.json({ error: "confirm_required" }, 400);
@@ -109,7 +124,7 @@ export function whatsappRoutes(deps: AppDeps) {
       await db.prepare(`UPDATE wa_threads SET unread = 0 WHERE id = ?`).bind(id).run();
       // „Gelesen“ an WhatsApp melden (markiert auch ältere Nachrichten des Gesprächs); Fehler sind hier unwichtig.
       const lastIn = msgs.results.find((m) => m.direction === "in" && m.wamid && m.status === "received");
-      const wa = client(c.env);
+      const wa = (await client(c.env));
       if (lastIn && wa) {
         try {
           await wa.markRead(lastIn.wamid!);
@@ -144,7 +159,7 @@ export function whatsappRoutes(deps: AppDeps) {
     if (!thread.wa_phone) return c.json({ error: "no_phone" }, 409);
     const blocked = await db.prepare(`SELECT reason FROM suppressions WHERE channel = 'whatsapp' AND address = ?`).bind(thread.wa_phone).first();
     if (blocked) return c.json({ error: "suppressed" }, 409);
-    const wa = client(c.env);
+    const wa = (await client(c.env));
     if (!wa) return c.json({ error: "not_configured" }, 503);
 
     const by = c.get("user").email;

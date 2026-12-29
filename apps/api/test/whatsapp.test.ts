@@ -147,6 +147,15 @@ describe("WhatsApp – Webhook und Postfach", () => {
     const out = sent.find((s) => (s.body as { type?: string }).type === "text")!;
     expect(out.url).toBe(`https://graph.facebook.com/v27.0/${PHONE_ID}/messages`);
     expect(out.body).toMatchObject({ messaging_product: "whatsapp", to: `+${digits}`, text: { body: "Gern! Wann passt ein Rückruf?" } });
+    expect(out.body).not.toHaveProperty("messaging_account_id");
+
+    // Mit eingetragenem Messaging-Konto geht die ID im Body mit.
+    expect((await admin("/settings", "PUT", { messagingAccountId: "abc" })).status).toBe(400);
+    expect((await admin("/settings", "PUT", { messagingAccountId: "123456789012" })).status).toBe(200);
+    sent.length = 0;
+    expect((await admin(`/threads/${t.id}/reply`, "POST", { text: "Zweite Antwort" })).status).toBe(200);
+    expect(sent.find((s) => (s.body as { type?: string }).type === "text")!.body).toMatchObject({ messaging_account_id: "123456789012" });
+    await admin("/settings", "PUT", { messagingAccountId: "" });
 
     const outRow = await env.DB.prepare(`SELECT wamid, status FROM wa_messages WHERE thread_id = ? AND direction = 'out'`).bind(t.id).first<{ wamid: string; status: string }>();
     const status = (s: string, extra: object = {}) => ({

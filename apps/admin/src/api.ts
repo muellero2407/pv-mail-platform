@@ -604,8 +604,14 @@ export interface WaStatus {
   missing: string[];
   webhookUrl: string;
   counts: { threads: number; open: number; unread: number };
+  settings?: { messagingAccountId: string | null };
 }
 export const whatsappApi = {
+  saveSettings: (messagingAccountId: string) =>
+    request<{ ok: boolean; settings: { messagingAccountId: string | null } }>("/api/admin/whatsapp/settings", {
+      method: "PUT",
+      body: JSON.stringify({ messagingAccountId }),
+    }),
   status: () => request<WaStatus>("/api/admin/whatsapp/status"),
   test: () =>
     request<{ ok: boolean; templates?: number; approved?: number; wabaIds?: string[]; checks?: { key: string; label: string; ok: boolean | null; detail: string }[] }>(
