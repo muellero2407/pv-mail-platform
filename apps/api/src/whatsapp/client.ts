@@ -4,6 +4,8 @@
  *  POST /<PHONE_NUMBER_ID>/messages {messaging_product:"whatsapp", recipient_type:"individual", to, type:"text", text:{body}}
  *  POST /<PHONE_NUMBER_ID>/messages {messaging_product:"whatsapp", status:"read", message_id}
  *  GET  /<WABA_ID>/message_templates?fields=name,language,status,category
+ *  GET  /debug_token?input_token=… (Rechte und freigegebene Konten des Tokens, für die Verbindungsprüfung)
+ *  GET  /<PHONE_NUMBER_ID>?fields=display_phone_number,verified_name,quality_rating
  * Die Antwort bestätigt nur die Annahme; Zustellung kommt per Status-Webhook.
  */
 import type { Env } from "../env.js";
@@ -93,4 +95,73 @@ export class WhatsAppClient {
     );
     return (r.data ?? []).map((t) => ({ name: String(t.name ?? ""), language: String(t.language ?? ""), status: String(t.status ?? ""), category: String(t.category ?? "") }));
   }
+
+  /**
+   * Verbindungsprüfung in Einzelschritten (liest nur, sendet nichts). Gibt nie das Token zurück.
+   * wabaIds = WhatsApp-Konten, für die das Token laut Meta freigegeben ist (aus granular_scopes).
+   */
+  async diagnose(): Promise<{ checks: DiagnoseCheck[]; wabaIds: string[]; templates?: number; approved?: number }> {
+    const checks: DiagnoseCheck[] = [];
+    let wabaIds: string[] = [];
+    const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    try {
+      const r = await this.call<{ data?: { is_valid?: boolean; type?: string; scopes?: string[]; granular_scopes?: { scope?: string; target_ids?: string[] }[] } }>(
+        `debug_token?input_token=${encodeURIComponent(this.cfg.token)}`,
+        { method: "GET" },
+      );
+      const d = r.data ?? {};
+      const scopes = (d.scopes ?? []).filter((x) => /whatsapp|business_management/.test(x));
+      const ids = new Set<string>();
+      for (const g of d.granular_scopes ?? []) if (/^whatsapp_business_/.test(g.scope ?? "")) for (const t of g.target_ids ?? []) ids.add(String(t));
+      wabaIds = [...ids];
+      const missing = ["whatsapp_business_management", "whatsapp_business_messaging"].filter((x) => !scopes.includes(x));
+      checks.push({
+        key: "token",
+        label: "Token",
+        ok: d.is_valid !== false && missing.length === 0,
+        detail:
+          (d.is_valid === false ? "ungültig. " : "gültig. ") +
+          (scopes.length ? `Rechte: ${scopes.join(", ")}.` : "Keine WhatsApp-Rechte.") +
+          (missing.length ? ` Es fehlt: ${missing.join(", ")}.` : "") +
+          (wabaIds.length ? ` Freigegebene WhatsApp-Konten: ${wabaIds.join(", ")}.` : ""),
+      });
+    } catch (e) {
+      checks.push({ key: "token", label: "Token", ok: null, detail: `nicht prüfbar (${msg(e)})` });
+    }
+    try {
+      const p = await this.call<{ display_phone_number?: string; verified_name?: string; quality_rating?: string }>(
+        `${this.cfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
+        { method: "GET" },
+      );
+      checks.push({
+        key: "phone",
+        label: "Telefonnummer",
+        ok: true,
+        detail: `${p.display_phone_number ?? "?"} · ${p.verified_name ?? "?"} · Qualität ${p.quality_rating ?? "?"} (ID ${this.cfg.phoneNumberId})`,
+      });
+    } catch (e) {
+      checks.push({ key: "phone", label: "Telefonnummer", ok: false, detail: `ID ${this.cfg.phoneNumberId}: ${msg(e)}` });
+    }
+    const waba = this.cfg.businessAccountId;
+    let templates: number | undefined;
+    let approved: number | undefined;
+    try {
+      const t = await this.listTemplates();
+      templates = t.length;
+      approved = t.filter((x) => x.status === "APPROVED").length;
+      checks.push({ key: "waba", label: "WhatsApp-Konto", ok: true, detail: `ID ${waba}: ${templates} Vorlage(n), davon ${approved} freigegeben.` });
+    } catch (e) {
+      const hint = waba && wabaIds.length && !wabaIds.includes(waba) ? ` Das Token ist für ${wabaIds.join(", ")} freigegeben, nicht für ${waba}.` : "";
+      checks.push({ key: "waba", label: "WhatsApp-Konto", ok: false, detail: `ID ${waba ?? "fehlt"}: ${msg(e)}${hint}` });
+    }
+    return { checks, wabaIds, templates, approved };
+  }
+}
+
+export interface DiagnoseCheck {
+  key: "token" | "phone" | "waba";
+  label: string;
+  /** null = nicht prüfbar */
+  ok: boolean | null;
+  detail: string;
 }

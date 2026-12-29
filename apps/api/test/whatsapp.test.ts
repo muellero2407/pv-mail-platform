@@ -42,7 +42,19 @@ const fakeGraph = async (url: string, init?: RequestInit) => {
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   sent.push({ url, body });
   if (body?.status === "read") return Response.json({ success: true });
-  if (url.includes("/message_templates")) return Response.json({ data: [{ name: "hallo", language: "de", status: "APPROVED", category: "UTILITY" }] });
+  if (url.includes("/message_templates")) {
+    if (url.includes("/99999/")) return Response.json({ error: { message: "Unsupported get request.", code: 100 } }, { status: 400 });
+    return Response.json({ data: [{ name: "hallo", language: "de", status: "APPROVED", category: "UTILITY" }] });
+  }
+  if (url.includes("/debug_token"))
+    return Response.json({
+      data: {
+        is_valid: true,
+        scopes: ["business_management", "whatsapp_business_management", "whatsapp_business_messaging"],
+        granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["55555"] }],
+      },
+    });
+  if (!init?.method || init.method === "GET") return Response.json({ display_phone_number: "+49 9761 000000", verified_name: "Test GmbH", quality_rating: "GREEN" });
   return Response.json({ messaging_product: "whatsapp", contacts: [{ input: body?.to, wa_id: "x" }], messages: [{ id: `wamid.out-${sent.length}` }] });
 };
 const app = createApp({ accessKeys: () => keys, whatsappFetch: fakeGraph });
@@ -166,5 +178,15 @@ describe("WhatsApp – Webhook und Postfach", () => {
   it("Verbindungsprüfung liest die Vorlagen", async () => {
     const res = (await (await admin("/status/test", "POST")).json()) as { ok: boolean; approved: number };
     expect(res).toMatchObject({ ok: true, approved: 1 });
+  });
+
+  it("Verbindungsprüfung nennt die freigegebenen Konten, wenn die Konto-ID nicht passt", async () => {
+    const res = await app.request("/api/admin/whatsapp/status/test", { method: "POST", headers: await auth() }, { ...waEnv, WHATSAPP_BUSINESS_ACCOUNT_ID: "99999" });
+    const body = (await res.json()) as { ok: boolean; wabaIds: string[]; checks: { key: string; ok: boolean | null; detail: string }[] };
+    expect(body.ok).toBe(false);
+    expect(body.wabaIds).toEqual(["55555"]);
+    expect(body.checks.map((x) => [x.key, x.ok])).toEqual([["token", true], ["phone", true], ["waba", false]]);
+    expect(body.checks[2]!.detail).toContain("nicht für 99999");
+    expect(JSON.stringify(body)).not.toContain(String(waEnv.WHATSAPP_ACCESS_TOKEN));
   });
 });

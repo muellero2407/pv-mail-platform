@@ -359,6 +359,7 @@ export function WhatsAppBox({ contactId }: { contactId: string }) {
 export function WhatsAppSettings() {
   const [status, setStatus] = useState<WaStatus | null>(null);
   const [test, setTest] = useState<string | null>(null);
+  const [checks, setChecks] = useState<{ key: string; label: string; ok: boolean | null; detail: string }[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     whatsappApi.status().then(setStatus).catch(() => setStatus(null));
@@ -366,9 +367,11 @@ export function WhatsAppSettings() {
   const runTest = async () => {
     setBusy(true);
     setTest(null);
+    setChecks([]);
     try {
       const r = await whatsappApi.test();
-      setTest(`✓ Verbindung in Ordnung – ${r.templates ?? 0} Vorlage(n), davon ${r.approved ?? 0} freigegeben.`);
+      setChecks(r.checks ?? []);
+      setTest(r.ok ? `✓ Verbindung in Ordnung – ${r.templates ?? 0} Vorlage(n), davon ${r.approved ?? 0} freigegeben.` : "✗ Noch nicht alles in Ordnung:");
     } catch (e) {
       setTest(`✗ ${e instanceof ApiError && e.detail ? e.detail : e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -396,6 +399,15 @@ export function WhatsAppSettings() {
               Verbindung prüfen
             </button>
             {test && <p className="small">{test}</p>}
+            {checks.length > 0 && (
+              <ul className="small" style={{ listStyle: "none", paddingLeft: 0 }}>
+                {checks.map((x) => (
+                  <li key={x.key} style={{ marginBottom: 4 }}>
+                    {x.ok === true ? "✓" : x.ok === false ? "✗" : "?"} <strong>{x.label}</strong>: {x.detail}
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         ) : (
           <p>Lade …</p>

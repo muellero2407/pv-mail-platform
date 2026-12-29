@@ -49,12 +49,9 @@ export function whatsappRoutes(deps: AppDeps) {
   app.post("/status/test", async (c) => {
     const wa = client(c.env);
     if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
-    try {
-      const templates = await wa.listTemplates();
-      return c.json({ ok: true, templates: templates.length, approved: templates.filter((t) => t.status === "APPROVED").length });
-    } catch (e) {
-      return c.json({ ok: false, error: "whatsapp_error", message: e instanceof Error ? e.message : String(e) }, 502);
-    }
+    // Einzelschritte (Token, Nummer, Konto), damit ein Fehler zeigt, woran es liegt.
+    const r = await wa.diagnose();
+    return c.json({ ok: r.checks.every((x) => x.ok !== false), ...r });
   });
 
   app.get("/threads", async (c) => {

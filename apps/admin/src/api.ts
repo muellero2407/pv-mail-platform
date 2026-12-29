@@ -607,7 +607,11 @@ export interface WaStatus {
 }
 export const whatsappApi = {
   status: () => request<WaStatus>("/api/admin/whatsapp/status"),
-  test: () => request<{ ok: boolean; templates?: number; approved?: number; message?: string }>("/api/admin/whatsapp/status/test", { method: "POST" }),
+  test: () =>
+    request<{ ok: boolean; templates?: number; approved?: number; wabaIds?: string[]; checks?: { key: string; label: string; ok: boolean | null; detail: string }[] }>(
+      "/api/admin/whatsapp/status/test",
+      { method: "POST" },
+    ),
   threads: (filter: string, q: string) =>
     request<{ threads: WaThread[]; configured: boolean }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
   thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
