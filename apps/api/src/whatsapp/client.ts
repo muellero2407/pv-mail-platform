@@ -8,6 +8,10 @@
  *  GET  /<WABA_ID>/message_templates?fields=name,language,status,category
  *  GET  /debug_token?input_token=… (Rechte und freigegebene Konten des Tokens, für die Verbindungsprüfung)
  *  GET  /<PHONE_NUMBER_ID>?fields=display_phone_number,verified_name,quality_rating
+ *  GET  /<PHONE_NUMBER_ID>?fields=health_status → {health_status:{can_send_message, entities[{entity_type, id, can_send_message,
+ *       additional_info?, errors?[{error_code, error_description, possible_solution}]}]}} (AVAILABLE|LIMITED|BLOCKED; Doku „Health status“)
+ *  GET  /<WABA_ID>?fields=name,ownership_type,account_review_status,business_verification_status (ownership_type CLIENT_OWNED|ON_BEHALF_OF|SELF)
+ *  GET  /<MESSAGING_ACCOUNT_ID>?fields=primary_funding_id (fehlt = keine Zahlungsmethode; Messaging-Konto-ID = WABA-ID)
  *  GET  /<WABA_ID>/subscribed_apps  → {data:[{whatsapp_business_api_data:{id,name,link}}]}
  *  POST /<WABA_ID>/subscribed_apps  → {success:true} (App bekommt die Webhooks dieses Kontos)
  *  GET  /<PHONE_NUMBER_ID>?fields=conversational_automation → {conversational_automation:{prompts[], commands[]}}
@@ -276,12 +280,82 @@ export class WhatsAppClient {
         checks.push({ key: "webhook", label: "Webhook-Abo", ok: null, detail: `nicht prüfbar (${msg(e)})` });
       }
     }
+    // Darf gesendet werden? Metas „Health status“ nennt je Ebene (Nummer, Konto, Portfolio, App) den Grund.
+    try {
+      type Ent = { entity_type?: string; id?: string; can_send_message?: string; additional_info?: string[]; errors?: { error_code?: number; error_description?: string; possible_solution?: string }[] };
+      const r = await this.call<{ health_status?: { can_send_message?: string; entities?: Ent[] } }>(`${this.cfg.phoneNumberId}?fields=health_status`, { method: "GET" });
+      const h = r.health_status;
+      if (!h?.can_send_message) {
+        checks.push({ key: "health", label: "Senden erlaubt", ok: null, detail: "Meta hat keinen Status geliefert." });
+      } else {
+        const label: Record<string, string> = { PHONE_NUMBER: "Nummer", WABA: "Messaging-Konto", BUSINESS: "Portfolio", APP: "App" };
+        const state: Record<string, string> = { AVAILABLE: "frei", LIMITED: "eingeschränkt", BLOCKED: "gesperrt" };
+        const parts = (h.entities ?? []).map((e) => {
+          const head = `${label[e.entity_type ?? ""] ?? e.entity_type ?? "?"}${e.id ? ` ${e.id}` : ""}: ${state[e.can_send_message ?? ""] ?? e.can_send_message ?? "?"}`;
+          const errs = (e.errors ?? []).map((x) => `Fehler ${x.error_code ?? "?"}: ${x.error_description ?? ""}${x.possible_solution ? ` – Lösung laut Meta: ${x.possible_solution}` : ""}`);
+          const info = (e.additional_info ?? []).map((x) => `Hinweis: ${x}`);
+          return [head, ...errs, ...info].join(" · ");
+        });
+        checks.push({
+          key: "health",
+          label: "Senden erlaubt",
+          ok: h.can_send_message === "AVAILABLE" ? true : h.can_send_message === "BLOCKED" ? false : null,
+          detail: `Gesamt: ${state[h.can_send_message] ?? h.can_send_message}. ${parts.join(" | ")}`.slice(0, 1500),
+        });
+      }
+    } catch (e) {
+      checks.push({ key: "health", label: "Senden erlaubt", ok: null, detail: `nicht prüfbar (${msg(e)})` });
+    }
+    if (waba) {
+      try {
+        const r = await this.call<{ name?: string; ownership_type?: string; account_review_status?: string; business_verification_status?: string }>(
+          `${waba}?fields=name,ownership_type,account_review_status,business_verification_status`,
+          { method: "GET" },
+        );
+        const own: Record<string, string> = {
+          SELF: "eigenes Konto",
+          CLIENT_OWNED: "gehört Ihnen, von einem Partner mitbetreut",
+          ON_BEHALF_OF: "von einem Partner IM AUFTRAG geführt (dann darf oft nur dessen App senden)",
+        };
+        checks.push({
+          key: "owner",
+          label: "Eigentum & Prüfung",
+          ok: r.ownership_type === "ON_BEHALF_OF" || r.account_review_status === "REJECTED" ? false : r.ownership_type ? true : null,
+          detail: [
+            r.name ? `„${r.name}“` : null,
+            `Eigentum: ${r.ownership_type ? (own[r.ownership_type] ?? r.ownership_type) : "nicht angegeben"}`,
+            `Kontoprüfung: ${r.account_review_status ?? "?"}`,
+            `Unternehmensverifizierung: ${r.business_verification_status ?? "?"}`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      } catch (e) {
+        checks.push({ key: "owner", label: "Eigentum & Prüfung", ok: null, detail: `nicht prüfbar (${msg(e)})` });
+      }
+    }
+    const accountId = this.cfg.messagingAccountId || waba;
+    if (accountId) {
+      try {
+        const r = await this.call<{ primary_funding_id?: string }>(`${accountId}?fields=primary_funding_id`, { method: "GET" });
+        checks.push({
+          key: "funding",
+          label: "Zahlungsmethode",
+          ok: !!r.primary_funding_id,
+          detail: r.primary_funding_id
+            ? `Messaging-Konto ${accountId}: Zahlungsmethode hinterlegt.`
+            : `Messaging-Konto ${accountId}: keine Zahlungsmethode bei Meta aktiv.`,
+        });
+      } catch (e) {
+        checks.push({ key: "funding", label: "Zahlungsmethode", ok: null, detail: `nicht prüfbar (${msg(e)})` });
+      }
+    }
     return { checks, wabaIds, templates, approved, subscribed };
   }
 }
 
 export interface DiagnoseCheck {
-  key: "token" | "phone" | "waba" | "webhook";
+  key: "token" | "phone" | "waba" | "webhook" | "health" | "owner" | "funding";
   label: string;
   /** null = nicht prüfbar */
   ok: boolean | null;

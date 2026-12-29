@@ -63,7 +63,7 @@ export function whatsappRoutes(deps: AppDeps) {
     if (!wa) return c.json({ ok: false, error: "not_configured" }, 400);
     // Einzelschritte (Token, Nummer, Konto), damit ein Fehler zeigt, woran es liegt.
     const r = await wa.diagnose();
-    return c.json({ ok: r.checks.every((x) => x.key === "webhook" || x.ok !== false), ...r });
+    return c.json({ ok: r.checks.every((x) => ["webhook", "health", "owner", "funding"].includes(x.key) || x.ok !== false), ...r });
   });
 
   app.put("/settings", async (c) => {

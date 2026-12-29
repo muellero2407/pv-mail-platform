@@ -58,6 +58,19 @@ const fakeGraph = async (url: string, init?: RequestInit) => {
         granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["55555"] }],
       },
     });
+  if (url.includes("fields=health_status"))
+    return Response.json({
+      health_status: {
+        can_send_message: "BLOCKED",
+        entities: [
+          { entity_type: "PHONE_NUMBER", id: PHONE_ID, can_send_message: "AVAILABLE" },
+          { entity_type: "WABA", id: "102290129340398", can_send_message: "BLOCKED", errors: [{ error_code: 141010, error_description: "Kein Zahlungsmittel", possible_solution: "Zahlungsmethode hinzufügen" }] },
+        ],
+      },
+      id: PHONE_ID,
+    });
+  if (url.includes("fields=name,ownership_type")) return Response.json({ id: "102290129340398", name: "Test", ownership_type: "ON_BEHALF_OF", account_review_status: "APPROVED", business_verification_status: "VERIFIED" });
+  if (url.includes("fields=primary_funding_id")) return Response.json({ id: "102290129340398" });
   if (url.includes("/conversational_automation")) return Response.json({ success: true });
   if (url.includes("fields=conversational_automation"))
     return Response.json({ conversational_automation: { prompts: ["Alt"], commands: [{ command_name: "hilfe", command_description: "Hilfe" }] }, id: PHONE_ID });
@@ -201,7 +214,7 @@ describe("WhatsApp – Webhook und Postfach", () => {
     const body = (await res.json()) as { ok: boolean; wabaIds: string[]; checks: { key: string; ok: boolean | null; detail: string }[] };
     expect(body.ok).toBe(false);
     expect(body.wabaIds).toEqual(["55555"]);
-    expect(body.checks.map((x) => [x.key, x.ok])).toEqual([["token", true], ["phone", true], ["waba", false], ["webhook", false]]);
+    expect(body.checks.map((x) => [x.key, x.ok]).slice(0, 4)).toEqual([["token", true], ["phone", true], ["waba", false], ["webhook", false]]);
     expect(body.checks[2]!.detail).toContain("nicht für 99999");
     expect(JSON.stringify(body)).not.toContain(String(waEnv.WHATSAPP_ACCESS_TOKEN));
   });
@@ -211,6 +224,19 @@ describe("WhatsApp – Webhook und Postfach", () => {
     const res = await admin("/status/subscribe", "POST", { confirm: true });
     expect(await res.json()).toMatchObject({ ok: true });
     expect(sent.some((x) => x.url.endsWith("/subscribed_apps") && x.body === null)).toBe(true);
+  });
+});
+
+describe("WhatsApp – Sendeerlaubnis", () => {
+  it("Verbindungsprüfung zeigt Sendestatus, Eigentum und Zahlungsmethode", async () => {
+    const r = (await (await admin("/status/test", "POST")).json()) as { ok: boolean; checks: { key: string; ok: boolean | null; detail: string }[] };
+    const by = (k: string) => r.checks.find((x) => x.key === k)!;
+    expect(by("health").ok).toBe(false);
+    expect(by("health").detail).toContain("Fehler 141010: Kein Zahlungsmittel – Lösung laut Meta: Zahlungsmethode hinzufügen");
+    expect(by("owner").ok).toBe(false);
+    expect(by("owner").detail).toContain("IM AUFTRAG");
+    expect(by("funding").ok).toBe(false);
+    expect(r.ok).toBe(true); // Verbindung selbst steht
   });
 });
 
