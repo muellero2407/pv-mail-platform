@@ -39,12 +39,12 @@ function buildTodos(t: Todos, perms: Permission[]): Todo[] {
       detail: t.newLeads.oldest ? `Älteste ${relTime(t.newLeads.oldest)}` : undefined,
       action: "Ansehen",
       href: "#/leads",
-      perm: "view",
+      perm: "leads:view",
     });
   if (t.whatsappUnread)
-    out.push({ key: "wa", tone: "blue", icon: "💬", title: s(t.whatsappUnread, "WhatsApp-Gespräch ungelesen", "WhatsApp-Gespräche ungelesen"), action: "Antworten", href: "#/whatsapp", perm: "view" });
+    out.push({ key: "wa", tone: "blue", icon: "💬", title: s(t.whatsappUnread, "WhatsApp-Gespräch ungelesen", "WhatsApp-Gespräche ungelesen"), action: "Antworten", href: "#/whatsapp", perm: "whatsapp:view" });
   if (t.syncProblem)
-    out.push({ key: "sync", tone: "red", icon: "⚠️", title: "Photovate-Abgleich mit Fehlern", detail: `Zuletzt ${fmt(t.syncProblem.finished_at ?? t.syncProblem.started_at)}`, action: "Prüfen", href: "#/einstellungen/photovate", perm: "settings" });
+    out.push({ key: "sync", tone: "red", icon: "⚠️", title: "Photovate-Abgleich mit Fehlern", detail: `Zuletzt ${fmt(t.syncProblem.finished_at ?? t.syncProblem.started_at)}`, action: "Prüfen", href: "#/einstellungen/photovate", perm: "settings:view" });
   if (t.crmWritesFailed.count)
     out.push({
       key: "crm",
@@ -54,18 +54,18 @@ function buildTodos(t: Todos, perms: Permission[]): Todo[] {
       detail: t.crmWritesFailed.lastError ? `„${t.crmWritesFailed.lastError.slice(0, 120)}“` : "letzte 14 Tage",
       action: "Beheben",
       href: "#/einstellungen/photovate",
-      perm: "settings",
+      perm: "settings:view",
     });
   if (t.backupProblem)
-    out.push({ key: "backup", tone: "red", icon: "💾", title: "Datensicherung fehlgeschlagen", detail: t.backupProblem.message.slice(0, 120), action: "Prüfen", href: "#/einstellungen/system", perm: "settings" });
+    out.push({ key: "backup", tone: "red", icon: "💾", title: "Datensicherung fehlgeschlagen", detail: t.backupProblem.message.slice(0, 120), action: "Prüfen", href: "#/einstellungen/system", perm: "settings:view" });
   for (const a of t.adAccountErrors)
-    out.push({ key: `ads-${a.platform}-${a.name}`, tone: "red", icon: "📉", title: `Werbekonto ${a.name ?? a.platform}: Abruf fehlgeschlagen`, detail: a.last_error.slice(0, 120), action: "Prüfen", href: "#/einstellungen/werbekonten", perm: "settings" });
+    out.push({ key: `ads-${a.platform}-${a.name}`, tone: "red", icon: "📉", title: `Werbekonto ${a.name ?? a.platform}: Abruf fehlgeschlagen`, detail: a.last_error.slice(0, 120), action: "Prüfen", href: "#/einstellungen/werbekonten", perm: "settings:view" });
   if (t.conversionsFailed)
-    out.push({ key: "conv", tone: "yellow", icon: "↩️", title: s(t.conversionsFailed, "Conversion nicht zurückgemeldet", "Conversions nicht zurückgemeldet"), detail: "letzte 14 Tage", action: "Ansehen", href: "#/einstellungen/werbekonten", perm: "settings" });
+    out.push({ key: "conv", tone: "yellow", icon: "↩️", title: s(t.conversionsFailed, "Conversion nicht zurückgemeldet", "Conversions nicht zurückgemeldet"), detail: "letzte 14 Tage", action: "Ansehen", href: "#/einstellungen/werbekonten", perm: "settings:view" });
   if (t.hotContacts)
-    out.push({ key: "hot", tone: "green", icon: "🔥", title: s(t.hotContacts, "Kontakt ist heiß geworden", "Kontakte sind heiß geworden"), detail: "Viel Interesse in den letzten 7 Tagen – jetzt anrufen?", action: "Liste öffnen", href: "#/kontakte?score=hot", perm: "view" });
+    out.push({ key: "hot", tone: "green", icon: "🔥", title: s(t.hotContacts, "Kontakt ist heiß geworden", "Kontakte sind heiß geworden"), detail: "Viel Interesse in den letzten 7 Tagen – jetzt anrufen?", action: "Liste öffnen", href: "#/kontakte?score=hot", perm: "contacts:view" });
   if (t.detractors)
-    out.push({ key: "nps", tone: "yellow", icon: "☹️", title: s(t.detractors, "kritische Bewertung", "kritische Bewertungen"), detail: "Zufriedenheitsumfrage, letzte 14 Tage – nachfassen?", action: "Ansehen", href: "#/einstellungen/zufriedenheit", perm: "content.edit" });
+    out.push({ key: "nps", tone: "yellow", icon: "☹️", title: s(t.detractors, "kritische Bewertung", "kritische Bewertungen"), detail: "Zufriedenheitsumfrage, letzte 14 Tage – nachfassen?", action: "Ansehen", href: "#/einstellungen/zufriedenheit", perm: "design:view" });
   for (const r of t.running)
     out.push({
       key: `run-${r.id}`,
@@ -75,7 +75,7 @@ function buildTodos(t: Todos, perms: Permission[]): Todo[] {
       detail: r.abTesting && r.decideAt ? `Entscheidung ${fmtBerlin(r.decideAt)}` : undefined,
       action: "Ansehen",
       href: `#/newsletter/${r.id}`,
-      perm: "content.edit",
+      perm: "newsletter:view",
     });
   for (const c of t.scheduled)
     out.push({
@@ -86,12 +86,12 @@ function buildTodos(t: Todos, perms: Permission[]): Todo[] {
       detail: c.recipients_total ? `${num.format(c.recipients_total)} Empfänger` : undefined,
       action: "Ansehen",
       href: `#/newsletter/${c.id}`,
-      perm: "content.edit",
+      perm: "newsletter:view",
     });
   if (t.registrationsReview)
-    out.push({ key: "regs", tone: "yellow", icon: "📄", title: s(t.registrationsReview, "Registrierungsbestätigung prüfen", "Registrierungsbestätigungen prüfen"), detail: "Kontakt nicht eindeutig zugeordnet", action: "Prüfen", href: "#/markt/anlagen", perm: "contacts.edit" });
+    out.push({ key: "regs", tone: "yellow", icon: "📄", title: s(t.registrationsReview, "Registrierungsbestätigung prüfen", "Registrierungsbestätigungen prüfen"), detail: "Kontakt nicht eindeutig zugeordnet", action: "Prüfen", href: "#/markt/anlagen", perm: "market:edit" });
   if (t.plantSuggestions)
-    out.push({ key: "plants", tone: "gray", icon: "☀️", title: s(t.plantSuggestions, "Kontakt mit vorgeschlagener PV-Anlage", "Kontakte mit vorgeschlagener PV-Anlage"), detail: "Bei Gelegenheit bestätigen oder ablehnen", action: "Ansehen", href: "#/markt/anlagen", perm: "contacts.edit" });
+    out.push({ key: "plants", tone: "gray", icon: "☀️", title: s(t.plantSuggestions, "Kontakt mit vorgeschlagener PV-Anlage", "Kontakte mit vorgeschlagener PV-Anlage"), detail: "Bei Gelegenheit bestätigen oder ablehnen", action: "Ansehen", href: "#/markt/anlagen", perm: "market:edit" });
   return out.filter((x) => perms.includes(x.perm));
 }
 
@@ -108,7 +108,7 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
   const [tiles, setTiles] = useState<StartTiles | null>(null);
   const [error, setError] = useState<string | null>(null);
   const perms = account.permissions;
-  const isAdmin = perms.includes("settings");
+  const isAdmin = perms.includes("settings:view");
   useEffect(() => {
     overviewApi
       .get()
@@ -157,14 +157,16 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
           </h1>
           <p>{summary}</p>
           <div className="start-hero-actions">
-            {perms.includes("content.edit") && (
+            {perms.includes("newsletter:edit") && (
               <a className="start-hero-btn primary" href="#/newsletter?neu=1">
                 + Neuer Newsletter
               </a>
             )}
-            <a className="start-hero-btn" href="#/leads">
-              Anfragen ansehen
-            </a>
+            {perms.includes("leads:view") && (
+              <a className="start-hero-btn" href="#/leads">
+                Anfragen ansehen
+              </a>
+            )}
           </div>
         </div>
         <svg className="start-hero-art" viewBox="0 0 220 160" aria-hidden="true">
@@ -192,7 +194,7 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
       </section>
       {error && <p className="msg error">Fehler: {error}</p>}
       <StartTilesView tiles={tiles} data={data} perms={perms} />
-      <div className={`start-grid${(isAdmin && setupOpen.length > 0) || (data && data.campaigns.recent.length > 0 && perms.includes("content.edit")) ? "" : " one"}`} style={{ marginTop: 12 }}>
+      <div className={`start-grid${(isAdmin && setupOpen.length > 0) || (data && data.campaigns.recent.length > 0 && perms.includes("newsletter:view")) ? "" : " one"}`} style={{ marginTop: 12 }}>
         <div>
           <section className="card">
             <h2>
@@ -245,7 +247,7 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
               </a>
             </section>
           )}
-          {data && data.campaigns.recent.length > 0 && perms.includes("content.edit") && (
+          {data && data.campaigns.recent.length > 0 && perms.includes("newsletter:view") && (
             <section className="card">
               <h2>Zuletzt versendet</h2>
               <ul className="plain">
@@ -361,21 +363,21 @@ function initials(name: string): string {
 
 /** Schnellzugriff oben auf der Startseite: WhatsApp, neueste Anfragen und die wichtigsten Bereiche. */
 function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data: Overview | null; perms: Permission[] }) {
-  const marketing = perms.includes("content.edit");
+  const can = (p: Permission) => perms.includes(p);
   const wa = tiles?.whatsapp;
   const showWa = !!wa && (wa.configured || wa.open > 0 || wa.threads.length > 0);
   const shortcuts: { href: string; icon: string; label: string; sub: string; show: boolean }[] = [
-    { href: "#/kontakte", icon: "people", label: "Kontakte", sub: data ? `${num.format(data.contacts.subscribed)} Abonnenten` : "", show: true },
+    { href: "#/kontakte", icon: "people", label: "Kontakte", sub: data ? `${num.format(data.contacts.subscribed)} Abonnenten` : "", show: can("contacts:view") },
     {
       href: "#/newsletter",
       icon: "mail",
       label: "Newsletter",
       sub: data ? `${num.format(data.campaigns.drafts)} Entwürfe${data.campaigns.scheduled.length ? ` · ${data.campaigns.scheduled.length} geplant` : ""}` : "",
-      show: marketing,
+      show: can("newsletter:view"),
     },
-    { href: "#/automationen", icon: "flow", label: "Automationen", sub: tiles ? `${tiles.automationsActive} aktiv` : "", show: marketing },
-    { href: "#/werbung", icon: "chart", label: "Werbung", sub: "Google & Meta", show: marketing },
-    { href: "#/karte", icon: "map", label: "Karte", sub: "PV-Anlagen", show: true },
+    { href: "#/automationen", icon: "flow", label: "Automationen", sub: tiles ? `${tiles.automationsActive} aktiv` : "", show: can("automations:view") },
+    { href: "#/werbung", icon: "chart", label: "Werbung", sub: "Google & Meta", show: can("ads:view") },
+    { href: "#/karte", icon: "map", label: "Karte", sub: "PV-Anlagen", show: can("market:view") },
   ];
   return (
     <>
@@ -429,6 +431,7 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
             )}
           </section>
         )}
+        {perms.includes("leads:view") && (
         <section className="start-tile lead-tile">
           <a className="start-tile-head" href="#/leads">
             <span className="start-tile-icon lead">
@@ -471,6 +474,7 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
             </ul>
           )}
         </section>
+        )}
       </div>
       <div className="start-shortcuts">
         {shortcuts

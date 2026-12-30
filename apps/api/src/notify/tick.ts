@@ -38,7 +38,7 @@ async function setSetting(db: D1Database, key: string, value: unknown, iso: stri
     .run();
 }
 
-const can = (m: TeamMember, perm: "view" | "settings") => m.permissions.includes(perm);
+const can = (m: TeamMember, perm: "view" | "settings") => m.permissions.includes(perm === "settings" ? "settings:view" : "view");
 const short = (s: string | null | undefined, n = 300) => (s ? (s.length > n ? `${s.slice(0, n - 1)}…` : s) : null);
 const personName = (r: { first_name?: string | null; last_name?: string | null; company?: string | null }) =>
   [r.first_name, r.last_name].filter(Boolean).join(" ") || r.company || "(ohne Namen)";
@@ -280,7 +280,7 @@ async function checkAlerts(ctx: NotifyContext, iso: string): Promise<number> {
 export function digestLines(t: Todos, m: TeamMember, mineUnread: number): string[] {
   const lines: string[] = [];
   const view = m.permissions.includes("view");
-  const set = m.permissions.includes("settings");
+  const set = m.permissions.includes("settings:view");
   if (view && t.newLeads.count) lines.push(`${t.newLeads.count} neue Anfrage(n) seit gestern`);
   if (mineUnread) lines.push(`${mineUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten, die Ihnen zugewiesen sind`);
   else if (view && t.whatsappUnread) lines.push(`${t.whatsappUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten`);

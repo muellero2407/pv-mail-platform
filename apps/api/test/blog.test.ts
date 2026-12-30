@@ -165,9 +165,9 @@ describe("Blog", () => {
   });
 
   it("Rechte: bearbeiten und veröffentlichen getrennt", () => {
-    expect(requiredPermission("GET", "/blog")).toBe("view");
-    expect(requiredPermission("PUT", "/blog/x")).toBe("content.edit");
-    expect(requiredPermission("POST", "/blog/ai/image")).toBe("content.edit");
+    expect(requiredPermission("GET", "/blog")).toEqual(["blog:view", "newsletter:view"]);
+    expect(requiredPermission("PUT", "/blog/x")).toBe("blog:edit");
+    expect(requiredPermission("POST", "/blog/ai/image")).toBe("blog:edit");
     expect(requiredPermission("POST", "/blog/x/publish")).toBe("newsletter.send");
     expect(requiredPermission("POST", "/blog/rebuild")).toBe("newsletter.send");
   });

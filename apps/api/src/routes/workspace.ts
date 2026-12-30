@@ -62,8 +62,12 @@ export function workspaceRoutes() {
       }
     };
     const wa = (waCounts?.results[0] ?? {}) as { open?: number; unread?: number; mine?: number };
+    // Unsichtbare Bereiche liefern auch auf der Startseite keine Daten.
+    const perms = c.get("account").permissions;
+    const seeLeads = perms.includes("leads:view");
+    const seeWa = perms.includes("whatsapp:view");
     return c.json({
-      leads: ((leads?.results ?? []) as Record<string, unknown>[]).map((r) => {
+      leads: ((seeLeads ? leads?.results ?? [] : []) as Record<string, unknown>[]).map((r) => {
         const cd = parse(r.contact_data);
         return {
           id: r.id,
@@ -76,13 +80,13 @@ export function workspaceRoutes() {
           isNew: String(r.received_at) > since,
         };
       }),
-      leadsNew: Number((leadsNew?.results[0] as { n?: number } | undefined)?.n ?? 0),
+      leadsNew: seeLeads ? Number((leadsNew?.results[0] as { n?: number } | undefined)?.n ?? 0) : 0,
       whatsapp: {
-        configured: !!whatsAppConfig(c.env),
-        open: Number(wa.open ?? 0),
-        unread: Number(wa.unread ?? 0),
-        mine: Number(wa.mine ?? 0),
-        threads: ((threads?.results ?? []) as Record<string, unknown>[]).map((t) => ({
+        configured: seeWa && !!whatsAppConfig(c.env),
+        open: seeWa ? Number(wa.open ?? 0) : 0,
+        unread: seeWa ? Number(wa.unread ?? 0) : 0,
+        mine: seeWa ? Number(wa.mine ?? 0) : 0,
+        threads: ((seeWa ? threads?.results ?? [] : []) as Record<string, unknown>[]).map((t) => ({
           id: t.id,
           name: name(t, {}) || t.profile_name || t.wa_phone || "Unbekannt",
           preview: t.last_preview,
@@ -158,11 +162,12 @@ export function workspaceRoutes() {
         .bind(q),
       db.prepare(`SELECT id, name FROM segments WHERE instr(lower(name), ?1) > 0 ORDER BY name LIMIT 5`).bind(q),
     ]);
+    const perms = c.get("account").permissions;
     return c.json({
-      contacts: contacts?.results ?? [],
-      campaigns: campaigns?.results ?? [],
-      automations: automations?.results ?? [],
-      segments: segments?.results ?? [],
+      contacts: perms.includes("contacts:view") ? (contacts?.results ?? []) : [],
+      campaigns: perms.includes("newsletter:view") ? (campaigns?.results ?? []) : [],
+      automations: perms.includes("automations:view") ? (automations?.results ?? []) : [],
+      segments: perms.includes("segments:view") ? (segments?.results ?? []) : [],
     });
   });
 

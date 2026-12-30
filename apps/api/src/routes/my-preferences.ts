@@ -7,7 +7,7 @@
  * Jede Person ändert nur ihre eigenen Einstellungen (Recht „view“ genügt).
  */
 import { Hono } from "hono";
-import { LEAD_SOURCES_FOR_PREFS, LEAD_SOURCE_LABEL, ROLE_PERMISSIONS, normalizeUserPrefs, type Role } from "@pv/shared";
+import { LEAD_SOURCES_FOR_PREFS, LEAD_SOURCE_LABEL, normalizeUserPrefs } from "@pv/shared";
 import { loadTeam } from "../whatsapp/assign.js";
 import { loadInterests } from "../tracking/interests.js";
 import type { AppEnv } from "../types.js";
@@ -19,9 +19,7 @@ export function myPreferenceRoutes() {
     const email = c.get("user").email;
     const me = email.toLowerCase();
     const [prefs, team, interests] = await Promise.all([loadUserPrefs(c.env.DB, email), loadTeam(c.env.DB, me), loadInterests(c.env.DB)]);
-    const account = await c.env.DB.prepare(`SELECT role FROM admin_users WHERE email = ? AND active = 1`).bind(me).first<{ role: Role }>();
-    const anyUsers = account ? true : ((await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM admin_users`).first<{ n: number }>())?.n ?? 0) > 0;
-    const canAlerts = account ? (ROLE_PERMISSIONS[account.role] ?? []).includes("settings") : !anyUsers;
+    const canAlerts = c.get("account").permissions.includes("settings:view");
     return c.json({
       email: me,
       prefs,

@@ -33,17 +33,17 @@ export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "A
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
   { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
   { group: "Start", perm: "view", id: "benachrichtigungen", label: "Meine Benachrichtigungen", hint: "Mails, Urlaub, Ruhezeit, WhatsApp", keywords: "mail e-mail whatsapp zugewiesen nachricht persönlich urlaub abwesend vertretung ruhezeit tageszusammenfassung unterschrift schnellantwort startseite anfrage heiß störung" },
-  { group: "Gestaltung", perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
-  { group: "Gestaltung", perm: "content.edit", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
-  { group: "Gestaltung", perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
-  { group: "Gestaltung", perm: "content.edit", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter", keywords: "bewertung rezension zitat" },
-  { group: "Gestaltung", perm: "content.edit", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung" },
-  { group: "Empfänger & Inhalte", perm: "content.edit", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung", keywords: "abmeldung häufigkeit pause" },
-  { group: "Empfänger & Inhalte", perm: "content.edit", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen", keywords: "klick wärmepumpe speicher" },
-  { group: "Empfänger & Inhalte", perm: "content.edit", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen", keywords: "tag" },
+  { group: "Gestaltung", perm: "design:view", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
+  { group: "Gestaltung", perm: "design:view", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
+  { group: "Gestaltung", perm: "design:view", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
+  { group: "Gestaltung", perm: "design:view", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter", keywords: "bewertung rezension zitat" },
+  { group: "Gestaltung", perm: "design:view", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung" },
+  { group: "Empfänger & Inhalte", perm: "design:view", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung", keywords: "abmeldung häufigkeit pause" },
+  { group: "Empfänger & Inhalte", perm: "design:view", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen", keywords: "klick wärmepumpe speicher" },
+  { group: "Empfänger & Inhalte", perm: "design:view", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen", keywords: "tag" },
   { group: "Empfänger & Inhalte", id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
   { group: "Empfänger & Inhalte", id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)", keywords: "uwg kunden einwilligung" },
-  { group: "Empfänger & Inhalte", perm: "content.edit", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung", keywords: "nps umfrage bewertung" },
+  { group: "Empfänger & Inhalte", perm: "design:view", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung", keywords: "nps umfrage bewertung" },
   { group: "Anfragen & Bewertung", id: "formulare", label: "Formulare & Anfrage-Quellen", hint: "Website, Google Ads, Meta", keywords: "einbau code borlabs werbe-klick turnstile lead" },
   { group: "Anfragen & Bewertung", id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm", keywords: "punkte heiß warm" },
   { group: "Anfragen & Bewertung", id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website", keywords: "borlabs tracking" },
@@ -52,12 +52,12 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: stri
   { group: "Verbindungen", id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)", keywords: "google meta facebook conversions" },
   { group: "Verbindungen", id: "whatsapp", label: "WhatsApp", hint: "Cloud API, Einrichtung", keywords: "meta chat" },
   { group: "Verbindungen", id: "import", label: "Importe", hint: "HubSpot-Kontakte", keywords: "hubspot csv" },
-  { group: "Verwaltung", perm: "users", id: "benutzer", label: "Benutzer", hint: "Wer darf was im Cockpit", keywords: "rolle rechte zugang" },
+  { group: "Verwaltung", perm: "users", id: "benutzer", label: "Benutzer & Rollen", hint: "Wer darf was im Cockpit", keywords: "rolle rollen rechte zugang berechtigung sichtbar" },
   { group: "Verwaltung", id: "system", label: "System", hint: "Status, Testmail, Datensicherung", keywords: "sicherung backup testmail" },
 ];
 
 /** Einstellungsbereiche, die jemand mit diesen Rechten bearbeiten darf (ohne Angabe: Systemeinstellungen). */
-export const visibleSettings = (account: Account) => SETTINGS_SECTIONS.filter((s) => account.permissions.includes(s.perm ?? "settings"));
+export const visibleSettings = (account: Account) => SETTINGS_SECTIONS.filter((s) => account.permissions.includes(s.perm ?? "settings:view"));
 
 export function SettingsPage({ section, account }: { section: SettingsSection; account: Account }) {
   const sections = visibleSettings(account);

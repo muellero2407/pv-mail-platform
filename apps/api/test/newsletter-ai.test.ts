@@ -115,7 +115,7 @@ describe("Newsletter mit KI", () => {
     const gone = await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, { geminiFetch: async () => Response.json({ error: { message: "not found" } }, { status: 404 }) });
     expect(((await gone.json()) as { error: string }).error).toBe("ai_model");
     await call("PUT", "/ai-settings", {});
-    expect(requiredPermission("PUT", "/ai-settings")).toBe("content.edit");
+    expect(requiredPermission("PUT", "/ai-settings")).toBe("design:edit");
   });
 
   it("Bildideen mit den genannten Produkten", async () => {
@@ -129,13 +129,13 @@ describe("Newsletter mit KI", () => {
     expect(out.products.filter((p) => p.includes("ELWA"))).toHaveLength(1);
     expect((await call("POST", "/newsletter-ai/image-ideas", { text: "kurz" }, g)).status).toBe(400);
     expect((await call("POST", "/newsletter-ai/image-ideas", { text }, gemini({ ideas: [] }))).status).toBe(502);
-    expect(requiredPermission("POST", "/newsletter-ai/image-ideas")).toBe("content.edit");
+    expect(requiredPermission("POST", "/newsletter-ai/image-ideas")).toContain("newsletter:edit");
   });
 
   it("leere Antworten und Rechte", async () => {
     expect((await call("POST", "/newsletter-ai/draft", { notes: "Speicher nachrüsten für Bestandskunden" }, gemini({}))).status).toBe(502);
     expect((await call("POST", "/newsletter-ai/subjects", { text: "x".repeat(80) }, gemini(null))).status).toBe(502);
-    expect(requiredPermission("POST", "/newsletter-ai/draft")).toBe("content.edit");
+    expect(requiredPermission("POST", "/newsletter-ai/draft")).toContain("blog:edit");
     expect(requiredPermission("GET", "/newsletter-ai")).toBe("view");
   });
 });

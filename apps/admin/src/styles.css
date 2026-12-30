@@ -1137,3 +1137,22 @@ button.danger:not(.secondary) { background: #b91c1c; }
 .offer-modal label:not(.check) { display: block; margin-top: 10px; font-size: .9rem; font-weight: 600; }
 .offer-modal label:not(.check) input, .offer-modal label:not(.check) textarea, .offer-modal label:not(.check) select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
 .offer-modal label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
+/* Benutzer & Rollen */
+.role-matrix td.lvl { text-align: center; font-size: .95rem; }
+.role-matrix td.lvl-none { color: #b0b6bf; }
+.role-matrix td.lvl-view { color: #2563eb; }
+.role-matrix td.lvl-edit { color: #3f8f12; font-weight: 600; }
+.role-matrix tr.extra-row td:first-child { font-style: italic; }
+.role-head { background: none; border: 1px solid transparent; border-radius: 8px; padding: 4px 8px; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; font-weight: 600; color: inherit; }
+.role-head:hover, .role-head.active { border-color: #6FC724; background: #f3fbe9; }
+.role-editor { margin-top: 14px; border: 1px solid #e2e6ea; border-radius: 10px; padding: 14px; background: #fafbfc; }
+.role-areas { display: grid; gap: 6px; }
+.role-area { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #eef0f2; }
+.seg { display: inline-flex; border: 1px solid #d4d9df; border-radius: 8px; overflow: hidden; flex: none; }
+.seg button { background: #fff; border: 0; border-right: 1px solid #d4d9df; border-radius: 0; padding: 5px 10px; font-size: .85rem; color: #374151; cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button.on.lvl-none { background: #e5e7eb; color: #111827; font-weight: 600; }
+.seg button.on.lvl-view { background: #dbeafe; color: #1e40af; font-weight: 600; }
+.seg button.on.lvl-edit { background: #dcf3c6; color: #2e6b0c; font-weight: 600; }
+.seg button:disabled { cursor: default; }
+@media (max-width: 640px) { .role-area { flex-direction: column; align-items: flex-start; } }

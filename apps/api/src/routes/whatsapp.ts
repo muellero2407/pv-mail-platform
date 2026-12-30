@@ -13,7 +13,7 @@
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
  */
 import { Hono } from "hono";
-import { roleCan, WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/shared";
+import { WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/shared";
 import { newId } from "../lib/ids.js";
 import { insertEventStmt } from "../lib/events.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -280,7 +280,7 @@ export function whatsappRoutes(deps: AppDeps) {
       })),
       mediaBucket: !!c.env.WA_MEDIA,
       configured: !!whatsAppConfig(c.env),
-      canDelete: roleCan(c.get("account").role, "settings"),
+      canDelete: c.get("account").permissions.includes("delete"),
     });
   });
 

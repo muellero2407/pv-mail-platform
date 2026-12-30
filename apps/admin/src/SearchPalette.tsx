@@ -20,29 +20,29 @@ const AUTOMATION_STATUS: Record<string, string> = { draft: "Entwurf", active: "l
 /** Seiten und Aktionen, die immer gefunden werden (je nach Rolle). */
 function staticHits(account: Account): Hit[] {
   const p = account.permissions;
-  const salesView = !account.setup && account.role === "sales";
   const pages: (Hit & { show?: boolean })[] = [
     { key: "p-start", group: "Seiten", icon: "🏠", label: "Start", sub: "Heute zu tun", href: "#/" },
-    { key: "p-kontakte", group: "Seiten", icon: "👥", label: "Kontakte", href: "#/kontakte" },
-    { key: "p-anfragen", group: "Seiten", icon: "📨", label: "Anfragen", sub: "Leads", href: "#/leads" },
-    { key: "p-whatsapp", group: "Seiten", icon: "💬", label: "WhatsApp", href: "#/whatsapp" },
-    { key: "p-sperrliste", group: "Seiten", icon: "⛔", label: "Sperrliste", href: "#/kontakte/sperrliste" },
-    { key: "p-hot", group: "Seiten", icon: "🔥", label: "Heiße Kontakte", sub: "Lead-Score", href: "#/kontakte?score=hot" },
-    { key: "p-newsletter", group: "Seiten", icon: "📰", label: "Newsletter", href: "#/newsletter", show: !salesView },
-    { key: "p-blog", group: "Seiten", icon: "✍️", label: "Blog", sub: "Beiträge für die Website", href: "#/blog", show: !salesView },
-    { key: "p-auswertung", group: "Seiten", icon: "📊", label: "Newsletter-Auswertung", sub: "Vergleich, beste Versandzeit", href: "#/newsletter", show: !salesView },
-    { key: "p-automationen", group: "Seiten", icon: "⚙️", label: "Automationen", href: "#/automationen", show: !salesView },
-    { key: "p-zielgruppen", group: "Seiten", icon: "🎯", label: "Zielgruppen", href: "#/zielgruppen", show: !salesView },
-    { key: "p-werbung", group: "Seiten", icon: "📈", label: "Werbung", sub: "Google Ads, Meta", href: "#/werbung", show: !salesView },
-    { key: "p-karte", group: "Seiten", icon: "🗺️", label: "Karte", sub: "PV-Anlagen", href: "#/karte" },
-    { key: "p-anlagen", group: "Seiten", icon: "☀️", label: "PV-Anlagen", sub: "Register, Registrierungsbestätigungen", href: "#/markt/anlagen" },
-    { key: "p-netz", group: "Seiten", icon: "🔌", label: "Netzbetreiber", href: "#/markt/netzbetreiber" },
-    { key: "p-regionen", group: "Seiten", icon: "📍", label: "Regionen", sub: "Umkreis, Landkreise, Fahrzeit", href: "#/markt/regionen" },
+    { key: "p-kontakte", group: "Seiten", icon: "👥", label: "Kontakte", href: "#/kontakte", show: p.includes("contacts:view") },
+    { key: "p-anfragen", group: "Seiten", icon: "📨", label: "Anfragen", sub: "Leads", href: "#/leads", show: p.includes("leads:view") },
+    { key: "p-whatsapp", group: "Seiten", icon: "💬", label: "WhatsApp", href: "#/whatsapp", show: p.includes("whatsapp:view") },
+    { key: "p-angebote", group: "Seiten", icon: "📄", label: "Offene Angebote", sub: "Angebote ohne Auftrag nachfassen", href: "#/kontakte/angebote", show: p.includes("offers:view") },
+    { key: "p-sperrliste", group: "Seiten", icon: "⛔", label: "Sperrliste", href: "#/kontakte/sperrliste", show: p.includes("contacts:view") },
+    { key: "p-hot", group: "Seiten", icon: "🔥", label: "Heiße Kontakte", sub: "Lead-Score", href: "#/kontakte?score=hot", show: p.includes("contacts:view") },
+    { key: "p-newsletter", group: "Seiten", icon: "📰", label: "Newsletter", href: "#/newsletter", show: p.includes("newsletter:view") },
+    { key: "p-blog", group: "Seiten", icon: "✍️", label: "Blog", sub: "Beiträge für die Website", href: "#/blog", show: p.includes("blog:view") },
+    { key: "p-auswertung", group: "Seiten", icon: "📊", label: "Newsletter-Auswertung", sub: "Vergleich, beste Versandzeit", href: "#/newsletter", show: p.includes("newsletter:view") },
+    { key: "p-automationen", group: "Seiten", icon: "⚙️", label: "Automationen", href: "#/automationen", show: p.includes("automations:view") },
+    { key: "p-zielgruppen", group: "Seiten", icon: "🎯", label: "Zielgruppen", href: "#/zielgruppen", show: p.includes("segments:view") },
+    { key: "p-werbung", group: "Seiten", icon: "📈", label: "Werbung", sub: "Google Ads, Meta", href: "#/werbung", show: p.includes("ads:view") },
+    { key: "p-karte", group: "Seiten", icon: "🗺️", label: "Karte", sub: "PV-Anlagen", href: "#/karte", show: p.includes("market:view") },
+    { key: "p-anlagen", group: "Seiten", icon: "☀️", label: "PV-Anlagen", sub: "Register, Registrierungsbestätigungen", href: "#/markt/anlagen", show: p.includes("market:view") },
+    { key: "p-netz", group: "Seiten", icon: "🔌", label: "Netzbetreiber", href: "#/markt/netzbetreiber", show: p.includes("market:view") },
+    { key: "p-regionen", group: "Seiten", icon: "📍", label: "Regionen", sub: "Umkreis, Landkreise, Fahrzeit", href: "#/markt/regionen", show: p.includes("market:view") },
   ];
   const actions: (Hit & { show?: boolean })[] = [
-    { key: "a-newsletter", group: "Aktionen", icon: "➕", label: "Neuer Newsletter", href: "#/newsletter?neu=1", show: p.includes("content.edit") },
-    { key: "a-automation", group: "Aktionen", icon: "➕", label: "Neue Automation (aus Vorlage)", href: "#/automationen?vorlagen=1", show: p.includes("automations.edit") },
-    { key: "a-segment", group: "Aktionen", icon: "➕", label: "Neue Zielgruppe", href: "#/zielgruppen/neu", show: p.includes("content.edit") },
+    { key: "a-newsletter", group: "Aktionen", icon: "➕", label: "Neuer Newsletter", href: "#/newsletter?neu=1", show: p.includes("newsletter:edit") },
+    { key: "a-automation", group: "Aktionen", icon: "➕", label: "Neue Automation (aus Vorlage)", href: "#/automationen?vorlagen=1", show: p.includes("automations:edit") },
+    { key: "a-segment", group: "Aktionen", icon: "➕", label: "Neue Zielgruppe", href: "#/zielgruppen/neu", show: p.includes("segments:edit") },
   ];
   const settings: Hit[] = visibleSettings(account).map((s) => ({
     key: `s-${s.id}`,

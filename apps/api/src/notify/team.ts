@@ -6,7 +6,8 @@
  * Empfänger = aktive Benutzer aus „Einstellungen → Benutzer“; im Einrichtungsmodus (keine Benutzer angelegt)
  * alle, die schon persönliche Einstellungen gespeichert haben (mit allen Rechten).
  */
-import { ROLE_PERMISSIONS, isAway, isQuiet, normalizeUserPrefs, type Permission, type Role, type UserPrefs } from "@pv/shared";
+import { ALL_PERMISSIONS, isAway, isQuiet, normalizeUserPrefs, resolveRole, roleGrants, type Permission, type UserPrefs } from "@pv/shared";
+import { loadRoles } from "../auth/users.js";
 import type { Env } from "../env.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { SendService } from "../mail/send-service.js";
@@ -44,15 +45,19 @@ export interface NotifyContext {
   now: Date;
 }
 
-const ALL_PERMISSIONS = ROLE_PERMISSIONS.admin;
 const FOOTER = "Einstellen oder abbestellen: Einstellungen → Meine Benachrichtigungen.";
 
 export async function loadTeamMembers(db: D1Database, prefs: Map<string, UserPrefs>): Promise<TeamMember[]> {
-  const rows = await db.prepare(`SELECT email, name, role, active FROM admin_users`).all<{ email: string; name: string | null; role: Role; active: number }>();
+  const rows = await db.prepare(`SELECT email, name, role, active FROM admin_users`).all<{ email: string; name: string | null; role: string; active: number }>();
   if (rows.results.length) {
+    const roles = await loadRoles(db);
     return rows.results
       .filter((r) => r.active)
-      .map((r) => ({ email: r.email.toLowerCase(), name: r.name, permissions: ROLE_PERMISSIONS[r.role] ?? [], prefs: prefs.get(r.email.toLowerCase()) ?? normalizeUserPrefs({}) }));
+      .map((r) => {
+        const role = resolveRole(r.role, roles);
+        return { email: r.email.toLowerCase(), name: r.name, permissions: role ? roleGrants(role) : [], prefs: prefs.get(r.email.toLowerCase()) ?? normalizeUserPrefs({}) };
+      })
+      .filter((m) => m.permissions.length > 0);
   }
   return [...prefs.entries()].map(([email, p]) => ({ email, name: null, permissions: ALL_PERMISSIONS, prefs: p }));
 }

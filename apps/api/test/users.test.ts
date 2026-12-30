@@ -16,6 +16,7 @@ beforeAll(async () => {
 // Andere Testdateien erwarten den Einrichtungsmodus (keine Benutzer).
 afterAll(async () => {
   await env.DB.prepare(`DELETE FROM admin_users`).run();
+  await env.DB.prepare(`DELETE FROM settings WHERE key = 'roles'`).run();
 });
 
 const app = () => createApp({ accessKeys: () => keys });
@@ -40,26 +41,33 @@ const call = async (email: string, path: string, init: RequestInit & { json?: un
 
 describe("Berechtigungs-Regeln", () => {
   it("ordnet Anfragen den richtigen Rechten zu", () => {
-    expect(requiredPermission("GET", "/campaigns")).toBe("view");
-    expect(requiredPermission("PUT", "/campaigns/abc")).toBe("content.edit");
+    expect(requiredPermission("GET", "/campaigns")).toBe("newsletter:view");
+    expect(requiredPermission("GET", "/campaigns/abc")).toEqual(["newsletter:view", "automations:view"]);
+    expect(requiredPermission("PUT", "/campaigns/abc")).toEqual(["newsletter:edit", "automations:edit"]);
     expect(requiredPermission("POST", "/campaigns/abc/send")).toBe("newsletter.send");
-    expect(requiredPermission("PUT", "/campaigns/attribution")).toBe("settings");
-    expect(requiredPermission("POST", "/segments/analyze")).toBe("view");
-    expect(requiredPermission("PUT", "/automations/x")).toBe("automations.edit");
-    expect(requiredPermission("PUT", "/leads/x")).toBe("contacts.edit");
-    expect(requiredPermission("POST", "/crm-write/contacts/x/note")).toBe("contacts.edit");
-    expect(requiredPermission("PUT", "/crm-write/settings")).toBe("settings");
-    expect(requiredPermission("PUT", "/mastr/registrations/photovate")).toBe("settings");
-    expect(requiredPermission("POST", "/mastr/registrations/SEE123/link")).toBe("contacts.edit");
-    expect(requiredPermission("DELETE", "/suppressions/x")).toBe("settings");
+    expect(requiredPermission("PUT", "/campaigns/attribution")).toBe("settings:edit");
+    expect(requiredPermission("POST", "/segments/analyze")).toContain("segments:view");
+    expect(requiredPermission("PUT", "/automations/x")).toBe("automations:edit");
+    expect(requiredPermission("GET", "/leads")).toBe("leads:view");
+    expect(requiredPermission("PUT", "/leads/x")).toBe("leads:edit");
+    expect(requiredPermission("GET", "/crm/contacts")).toEqual(["contacts:view"]);
+    expect(requiredPermission("GET", "/offers")).toBe("offers:view");
+    expect(requiredPermission("POST", "/offers/mail")).toBe("offers:edit");
+    expect(requiredPermission("GET", "/whatsapp/threads")).toBe("whatsapp:view");
+    expect(requiredPermission("POST", "/crm-write/contacts/x/note")).toBe("contacts:edit");
+    expect(requiredPermission("PUT", "/crm-write/settings")).toBe("settings:edit");
+    expect(requiredPermission("PUT", "/mastr/registrations/photovate")).toBe("settings:edit");
+    expect(requiredPermission("POST", "/mastr/registrations/SEE123/link")).toBe("market:edit");
+    expect(requiredPermission("DELETE", "/suppressions/x")).toBe("delete");
     expect(requiredPermission("POST", "/ads/changes/apply")).toBe("ads.control");
     expect(requiredPermission("GET", "/backup")).toBe("export");
     expect(requiredPermission("GET", "/users")).toBe("users");
-    expect(requiredPermission("PUT", "/newsletter-topics")).toBe("content.edit");
-    expect(requiredPermission("PUT", "/newsletter-topics/contacts/x")).toBe("contacts.edit");
-    expect(requiredPermission("POST", "/map/basemap/start")).toBe("settings");
-    expect(requiredPermission("PUT", "/survey/settings")).toBe("content.edit");
-    expect(requiredPermission("POST", "/irgendwas/neues")).toBe("settings");
+    expect(requiredPermission("PUT", "/newsletter-topics")).toBe("design:edit");
+    expect(requiredPermission("PUT", "/newsletter-topics/contacts/x")).toBe("contacts:edit");
+    expect(requiredPermission("POST", "/map/basemap/start")).toBe("settings:edit");
+    expect(requiredPermission("PUT", "/survey/settings")).toBe("design:edit");
+    expect(requiredPermission("GET", "/interests")).toBe("view");
+    expect(requiredPermission("POST", "/irgendwas/neues")).toBe("settings:edit");
   });
 });
 
@@ -100,7 +108,7 @@ describe("Benutzerverwaltung", () => {
     expect((await call(viewer, "/segments")).status).toBe(200);
     const denied = await call(viewer, "/segments", { method: "POST", json: { name: "X", definition: { match: "all", rules: [] } } });
     expect(denied.status).toBe(403);
-    expect(await denied.json()).toMatchObject({ error: "forbidden", permission: "content.edit" });
+    expect(await denied.json()).toMatchObject({ error: "forbidden", permission: "segments:edit" });
 
     // Marketing: keine Benutzerverwaltung, keine Systemeinstellungen.
     expect((await call(marketing, "/users")).status).toBe(403);
@@ -121,5 +129,39 @@ describe("Benutzerverwaltung", () => {
     expect((await call(marketing, "/users")).status).toBe(200);
     expect((await call(marketing, `/users/${self}`, { method: "DELETE" })).status).toBe(200);
     expect(await countRows("admin_users", "email = 'chef@firma.test'")).toBe(0);
+  });
+
+  it("eigene Rollen: anlegen, Bereiche einstellen, unsichtbar = gesperrt, löschen erst ohne Benutzer", async () => {
+    // marketing ist inzwischen Administrator (vorheriger Test).
+    const created = await call(marketing, "/users/roles", { method: "POST", json: { name: "Innendienst", from: "sales" } });
+    expect(created.status).toBe(201);
+    const { role } = (await created.json()) as { role: { id: string; areas: Record<string, string> } };
+    expect(role.id).toBe("innendienst");
+    expect(role.areas.contacts).toBe("edit");
+    expect((await call(marketing, "/users/roles", { method: "POST", json: { name: "innendienst" } })).status).toBe(409);
+    expect((await call(marketing, "/users/roles/admin", { method: "PUT", json: { name: "X" } })).status).toBe(409);
+
+    // Anfragen unsichtbar, Kontakte nur ansehen.
+    const put = await call(marketing, "/users/roles/innendienst", { method: "PUT", json: { areas: { ...role.areas, leads: "none", contacts: "view" } } });
+    expect(put.status).toBe(200);
+    const inner = "innen@firma.test";
+    expect((await call(marketing, "/users", { method: "POST", json: { email: inner, role: "innendienst" } })).status).toBe(201);
+    expect((await call(marketing, "/users", { method: "POST", json: { email: "x@firma.test", role: "gibtsnicht" } })).status).toBe(400);
+
+    const me = (await (await call(inner, "/me")).json()) as { account: { role: string; roleName: string; permissions: string[] } };
+    expect(me.account).toMatchObject({ role: "innendienst", roleName: "Innendienst" });
+    expect(me.account.permissions).toContain("contacts:view");
+    expect(me.account.permissions).not.toContain("contacts:edit");
+    expect((await call(inner, "/leads")).status).toBe(403);
+    expect((await call(inner, "/crm/contacts")).status).toBe(200);
+    expect((await call(inner, "/newsletter-topics/contacts/x", { method: "PUT", json: {} })).status).toBe(403);
+    expect((await call(inner, "/offers")).status).toBe(200);
+
+    // Löschen erst, wenn niemand die Rolle hat.
+    expect((await call(marketing, "/users/roles/innendienst", { method: "DELETE" })).status).toBe(409);
+    expect((await call(marketing, `/users/${encodeURIComponent(inner)}`, { method: "DELETE" })).status).toBe(200);
+    expect((await call(marketing, "/users/roles/innendienst", { method: "DELETE" })).status).toBe(200);
+    const list = (await (await call(marketing, "/users")).json()) as { roles: { id: string }[] };
+    expect(list.roles.map((r) => r.id)).toEqual(["admin", "marketing", "sales", "viewer"]);
   });
 });

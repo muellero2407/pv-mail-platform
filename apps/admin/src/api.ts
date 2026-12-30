@@ -1,9 +1,10 @@
-import type { CrmWriteKind, CrmWriteSettings, Permission, Role } from "@pv/shared";
+import type { CrmWriteKind, CrmWriteSettings, Permission } from "@pv/shared";
 
 export interface Account {
   email: string;
   name: string | null;
-  role: Role;
+  role: string;
+  roleName: string;
   permissions: Permission[];
   /** Noch keine Benutzer angelegt: alle haben vollen Zugriff. */
   setup: boolean;

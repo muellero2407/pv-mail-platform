@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { START_PAGES } from "@pv/shared";
 import { loadMyPrefs } from "./myPrefs";
-import { ROLE_LABELS } from "@pv/shared";
+import type { Permission } from "@pv/shared";
 import { api, ApiError, FORBIDDEN_EVENT, overviewApi, whatsappApi, type Me } from "./api";
 import { WhatsAppPage } from "./WhatsAppPage";
 import { BlogPage } from "./BlogPage";
@@ -228,44 +228,62 @@ export function App() {
   if (!me) return <main className="page"><p>Lade …</p></main>;
   const settingsHome = visibleSettings(me)[0]?.id;
   const area = AREA_OF[page];
-  // Vertrieb arbeitet mit Kontakten, Anfragen und Markt – Marketing und Werbung blendet das Menü aus.
-  const salesView = !me.setup && me.role === "sales";
+  // Menü je Rolle: Bereiche mit „Unsichtbar“ werden ausgeblendet.
+  const can = (p: Permission) => me.permissions.includes(p);
+  const SUBNAV: Partial<Record<Area, { page: Page; tab?: string; label: string; href: string; badge?: number; badgeTitle?: string; show?: boolean }[]>> = {
+    kontakte: [
+      { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte", show: can("contacts:view") },
+      { page: "kontakte", tab: "angebote", label: "Offene Angebote", href: "#/kontakte/angebote", show: can("offers:view") },
+      { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch`, show: can("leads:view") },
+      { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 && can("whatsapp:view") },
+      { page: "kontakte", tab: "sperrliste", label: "Sperrliste", href: "#/kontakte/sperrliste", show: can("contacts:view") },
+    ],
+    marketing: [
+      { page: "newsletter", label: "Newsletter", href: "#/newsletter", show: can("newsletter:view") },
+      { page: "blog", label: "Blog", href: "#/blog", show: can("blog:view") },
+      { page: "automationen", label: "Automationen", href: "#/automationen", show: can("automations:view") },
+      { page: "zielgruppen", label: "Zielgruppen", href: "#/zielgruppen", show: can("segments:view") },
+    ],
+    werbung: [{ page: "werbung", label: "Werbung", href: "#/werbung", show: can("ads:view") }],
+    markt: [
+      { page: "karte", label: "Karte", href: "#/karte", show: can("market:view") },
+      { page: "markt", tab: "anlagen", label: "PV-Anlagen", href: "#/markt/anlagen", show: can("market:view") },
+      { page: "markt", tab: "netzbetreiber", label: "Netzbetreiber", href: "#/markt/netzbetreiber", show: can("market:view") },
+      { page: "markt", tab: "regionen", label: "Regionen", href: "#/markt/regionen", show: can("market:view") },
+    ],
+  };
+  const firstHref = (a: Area) => SUBNAV[a]?.find((t) => t.show !== false)?.href;
+  const kontakteBadge = (can("leads:view") ? newLeads : 0) + (can("whatsapp:view") ? Math.max(0, waUnread) : 0);
   const AREAS: { id: Area; label: string; href: string; show: boolean; badge: number; badgeTitle?: string }[] = [
     { id: "start", label: "Start", href: "#/", show: true, badge: 0 },
     {
       id: "kontakte",
       label: "Kontakte",
-      href: "#/kontakte",
-      show: true,
-      badge: newLeads + Math.max(0, waUnread),
+      href: firstHref("kontakte") ?? "#/kontakte",
+      show: !!firstHref("kontakte"),
+      badge: kontakteBadge,
       badgeTitle: "Neue Anfragen und ungelesene WhatsApp-Gespräche",
     },
-    { id: "marketing", label: "Marketing", href: "#/newsletter", show: !salesView, badge: 0 },
-    { id: "werbung", label: "Werbung", href: "#/werbung", show: !salesView, badge: 0 },
-    { id: "markt", label: "Markt", href: "#/karte", show: true, badge: 0 },
+    { id: "marketing", label: "Marketing", href: firstHref("marketing") ?? "#/newsletter", show: !!firstHref("marketing"), badge: 0 },
+    { id: "werbung", label: "Werbung", href: "#/werbung", show: !!firstHref("werbung"), badge: 0 },
+    { id: "markt", label: "Markt", href: "#/karte", show: !!firstHref("markt"), badge: 0 },
   ];
-  const SUBNAV: Partial<Record<Area, { page: Page; tab?: string; label: string; href: string; badge?: number; badgeTitle?: string; show?: boolean }[]>> = {
-    kontakte: [
-      { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte" },
-      { page: "kontakte", tab: "angebote", label: "Offene Angebote", href: "#/kontakte/angebote" },
-      { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch` },
-      { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 },
-      { page: "kontakte", tab: "sperrliste", label: "Sperrliste", href: "#/kontakte/sperrliste" },
-    ],
-    marketing: [
-      { page: "newsletter", label: "Newsletter", href: "#/newsletter" },
-      { page: "blog", label: "Blog", href: "#/blog" },
-      { page: "automationen", label: "Automationen", href: "#/automationen" },
-      { page: "zielgruppen", label: "Zielgruppen", href: "#/zielgruppen" },
-    ],
-    markt: [
-      { page: "karte", label: "Karte", href: "#/karte" },
-      { page: "markt", tab: "anlagen", label: "PV-Anlagen", href: "#/markt/anlagen" },
-      { page: "markt", tab: "netzbetreiber", label: "Netzbetreiber", href: "#/markt/netzbetreiber" },
-      { page: "markt", tab: "regionen", label: "Regionen", href: "#/markt/regionen" },
-    ],
+  // Seite direkt aufgerufen (Lesezeichen, Link), aber für die Rolle unsichtbar → Hinweis statt Inhalt.
+  const PAGE_NEED: Partial<Record<Page, Permission>> = {
+    newsletter: "newsletter:view",
+    blog: "blog:view",
+    automationen: "automations:view",
+    zielgruppen: "segments:view",
+    kontakte: contactsTab === "angebote" ? "offers:view" : "contacts:view",
+    leads: "leads:view",
+    whatsapp: "whatsapp:view",
+    werbung: "ads:view",
+    karte: "market:view",
+    markt: "market:view",
   };
-  const subnav = SUBNAV[area]?.filter((t) => t.show !== false);
+  const pageNeed = PAGE_NEED[page];
+  const pageHidden = !!pageNeed && !can(pageNeed);
+  const subnav = area === "werbung" ? undefined : SUBNAV[area]?.filter((t) => t.show !== false);
   const subActive = (t: { page: Page; tab?: string }) =>
     t.page === page && (!t.tab || t.tab === (page === "kontakte" ? contactsTab : page === "markt" ? marketTab : t.tab));
 
@@ -295,9 +313,9 @@ export function App() {
             ⚙ Einstellungen
           </a>
         )}
-        <span className="muted" title={me.setup ? "Benutzerverwaltung noch nicht eingerichtet – alle haben vollen Zugriff" : `Rolle: ${ROLE_LABELS[me.role]}`}>
+        <span className="muted" title={me.setup ? "Benutzerverwaltung noch nicht eingerichtet – alle haben vollen Zugriff" : `Rolle: ${me.roleName}`}>
           {me.name ?? me.email}
-          {!me.setup && me.role !== "admin" && <span className="badge neutral" style={{ marginLeft: 6 }}>{ROLE_LABELS[me.role]}</span>}
+          {!me.setup && me.role !== "admin" && <span className="badge neutral" style={{ marginLeft: 6 }}>{me.roleName}</span>}
         </span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
@@ -316,7 +334,13 @@ export function App() {
         </nav>
       )}
       <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
-        {page === "einstellungen" ? (
+        {pageHidden ? (
+          <div className="card">
+            <h1>Kein Zugriff</h1>
+            <p>Dieser Bereich ist für Ihre Rolle ({me.roleName}) nicht freigegeben. Bitte wenden Sie sich an einen Administrator.</p>
+            <a className="button" href="#/">Zur Startseite</a>
+          </div>
+        ) : page === "einstellungen" ? (
           <SettingsPage section={section} account={me} />
         ) : page === "blog" ? (
           <BlogPage id={blogId} account={me} />
@@ -346,7 +370,7 @@ export function App() {
       </main>
       {forbidden && (
         <div className="msg error" role="alert" style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1000, maxWidth: 380, boxShadow: "0 4px 16px rgba(0,0,0,.15)" }}>
-          Dafür fehlt Ihrer Rolle ({ROLE_LABELS[me.role]}) die Berechtigung. Bitte wenden Sie sich an einen Administrator.
+          Dafür fehlt Ihrer Rolle ({me.roleName}) die Berechtigung. Bitte wenden Sie sich an einen Administrator.
         </div>
       )}
     </>

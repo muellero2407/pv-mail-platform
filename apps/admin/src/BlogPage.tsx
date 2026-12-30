@@ -71,7 +71,7 @@ export function BlogPage({ id, account }: { id: string | null; account: Account 
 function BlogOverview({ list, account }: { list: BlogList; account: Account }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "warn"; text: string } | null>(null);
-  const edit = can(account, "content.edit");
+  const edit = can(account, "blog:edit");
   async function create() {
     setBusy(true);
     try {
@@ -159,7 +159,7 @@ function BlogEditor({ id, env, account }: { id: string; env: BlogList; account: 
   const [mode, setMode] = useState<"own" | "notes">("own");
   const fileInput = useRef<HTMLInputElement>(null);
   const urls = useRef<string[]>([]);
-  const edit = can(account, "content.edit");
+  const edit = can(account, "blog:edit");
   const publishRight = can(account, "newsletter.send");
 
   useEffect(() => {

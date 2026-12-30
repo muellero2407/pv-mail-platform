@@ -54,10 +54,10 @@ async function thread(): Promise<{ id: string; msgs: string[]; key: string }> {
 }
 
 describe("WhatsApp löschen", () => {
-  it("nur Administratoren (Recht settings), Antworten weiter mit contacts.edit", () => {
-    expect(requiredPermission("DELETE", "/whatsapp/threads/abc")).toBe("settings");
-    expect(requiredPermission("DELETE", "/whatsapp/threads/abc/messages/m1")).toBe("settings");
-    expect(requiredPermission("POST", "/whatsapp/threads/abc/reply")).toBe("contacts.edit");
+  it("Löschen braucht das Sonderrecht, Antworten das Bearbeiten-Recht des Postfachs", () => {
+    expect(requiredPermission("DELETE", "/whatsapp/threads/abc")).toBe("delete");
+    expect(requiredPermission("DELETE", "/whatsapp/threads/abc/messages/m1")).toBe("delete");
+    expect(requiredPermission("POST", "/whatsapp/threads/abc/reply")).toBe("whatsapp:edit");
   });
 
   it("löscht eine Nachricht samt Datei und aktualisiert die Vorschau", async () => {
