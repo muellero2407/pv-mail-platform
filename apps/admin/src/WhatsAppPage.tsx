@@ -2,6 +2,7 @@
  * WhatsApp-Postfach (Phase 7, Etappe 1): Gespräche links, Verlauf rechts, Antworten im 24-Stunden-Fenster.
  * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
  */
+import { ConsentBar, ConsentSettingsCard, ContactConsent, TemplatesCard } from "./WhatsAppConsent";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
@@ -364,6 +365,13 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           </button>
         )}
       </div>
+      <ConsentBar
+        thread={thread}
+        onChanged={() => {
+          void load();
+          onChanged();
+        }}
+      />
       {assign && (
         <AssignContact
           current={thread.contact_id}
@@ -557,19 +565,25 @@ export function WhatsAppBox({ contactId }: { contactId: string }) {
   const [threads, setThreads] = useState<WaThread[]>([]);
   const [files, setFiles] = useState<WaFile[]>([]);
   const [zoom, setZoom] = useState<string | null>(null);
+  const [phone, setPhone] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ action: string; method: string | null; source: string | null; occurred_at: string }[]>([]);
+  const [rev, setRev] = useState(0);
   useEffect(() => {
     whatsappApi
       .contact(contactId)
       .then((r) => {
         setThreads(r.threads);
         setFiles(r.files ?? []);
+        setPhone(r.phone ?? null);
+        setHistory(r.consentHistory ?? []);
       })
       .catch(() => setThreads([]));
-  }, [contactId]);
-  if (!threads.length) return null;
+  }, [contactId, rev]);
+  if (!threads.length && !phone) return null;
   return (
     <>
       <h3 className="contact-section">WhatsApp</h3>
+      <ContactConsent contactId={contactId} phone={phone} threads={threads} history={history} onChanged={() => setRev((n) => n + 1)} />
       <ul className="timeline">
         {threads.map((t) => (
           <li key={t.id}>
@@ -748,8 +762,8 @@ export function WhatsAppSettings() {
       <h1>WhatsApp</h1>
       <p className="muted">
         Chat-Postfach über die offizielle WhatsApp Cloud API von Meta. Kunden schreiben an Ihre Firmennummer, das Team antwortet im Cockpit unter{" "}
-        <a href="#/whatsapp">WhatsApp</a>. Freie Antworten sind bis 24 Stunden nach der letzten Kundennachricht möglich und kosten nichts. Vorlagen,
-        Einwilligungs-Häkchen, Automationen und Rundschreiben folgen in den nächsten Ausbaustufen.
+        <a href="#/whatsapp">WhatsApp</a>. Freie Antworten sind bis 24 Stunden nach der letzten Kundennachricht möglich und kosten nichts. Personen mit
+        Einwilligung schreiben Sie danach mit freigegebenen Vorlagen an (kostenpflichtig je Nachricht) – siehe „Einwilligung“ und „Vorlagen“ unten.
       </p>
       <div className="card">
         <h2>Stand</h2>
@@ -788,6 +802,8 @@ export function WhatsAppSettings() {
       </div>
       {status?.media && <MediaCard media={status.media} />}
       {status?.configured && <IceBreakersCard />}
+      <ConsentSettingsCard />
+      <TemplatesCard />
       {status?.configured && <MessagingAccountCard initial={status.settings?.messagingAccountId ?? ""} />}
       <div className="card">
         <h2>Einrichtung (einmalig) – bestehende Nummer aus Superchat übernehmen</h2>

@@ -28,6 +28,10 @@ export interface WaInbound {
   body: string | null;
   /** Anhang (Bild, Video, Sprachnachricht, Dokument, Sticker): Medien-ID bei Meta, sonst null. */
   media: { id: string; mime: string | null; sha256: string | null; filename: string | null } | null;
+  /** Antwort auf eine Nachricht mit Knöpfen: wamid dieser Nachricht (context.id). */
+  replyTo?: string | null;
+  /** Kennung des gedrückten Knopfs (interaktiv: button_reply.id; Vorlage: button.payload). */
+  replyId?: string | null;
 }
 export interface WaStatus {
   phoneNumberId: string | null;
@@ -102,6 +106,13 @@ export function parseWhatsAppWebhook(raw: string): { inbound: WaInbound[]; statu
           type,
           body: bodyOf(m, type),
           media: mediaOf(m, type),
+          replyTo: str(obj(m.context)?.id, 200),
+          replyId:
+            type === "interactive"
+              ? str(obj(obj(m.interactive)?.button_reply)?.id, 256)
+              : type === "button"
+                ? str(obj(m.button)?.payload, 256)
+                : null,
         });
       }
       for (const ss of arr(value.statuses)) {
@@ -175,8 +186,8 @@ export async function storeInbound(db: D1Database, m: WaInbound, nowIso: string)
     db
       .prepare(
         `INSERT OR IGNORE INTO wa_messages (id, thread_id, direction, wamid, type, body, status, created_at, status_at,
-           media_id, media_mime, media_sha256, media_filename, media_status, media_next_at)
-         VALUES (?, ?, 'in', ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           media_id, media_mime, media_sha256, media_filename, media_status, media_next_at, reply_to, reply_id)
+         VALUES (?, ?, 'in', ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         newId(),
@@ -193,6 +204,8 @@ export async function storeInbound(db: D1Database, m: WaInbound, nowIso: string)
         // Nicht erlaubte Dateiarten gar nicht erst abholen; abgeholt wird im Admin-Worker (Minuten-Takt).
         m.media ? (waMediaInfo(m.media.mime) ? "pending" : "unsupported") : null,
         m.media ? nowIso : null,
+        m.replyTo ?? null,
+        m.replyId ?? null,
       ),
     db
       .prepare(

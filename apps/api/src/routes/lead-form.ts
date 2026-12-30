@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { requestSubscription } from "../doi/service.js";
 import { adClickReceiverScript } from "../web/ad-click.js";
+import { loadWaConsentSettings, requestWaConsentFromForm } from "../whatsapp/consent.js";
 import { consentText } from "../doi/texts.js";
 import { verifyTurnstile } from "../doi/turnstile.js";
 import { sameSecret } from "../leads/google-ads.js";
@@ -69,6 +70,22 @@ export async function storeLandingLead(
       console.error("DOI zur Anfrage fehlgeschlagen:", err instanceof Error ? err.message : String(err));
     }
   }
+  // WhatsApp nur auf ausdrücklichen Wunsch und nur mit Bestätigung per WhatsApp (Doppel-Opt-in, whatsapp/consent.ts).
+  if (parsed.whatsapp && result.contactId) {
+    try {
+      await requestWaConsentFromForm(c.env.DB, {
+        contactId: result.contactId,
+        phone: lead.contact.phone ?? null,
+        source: lead.formName ?? "website",
+        leadId: result.leadId,
+        ip: c.req.header("cf-connecting-ip") ?? null,
+        userAgent: c.req.header("user-agent") ?? null,
+        now: now.toISOString(),
+      });
+    } catch (err) {
+      console.error("WhatsApp-Einwilligung zur Anfrage fehlgeschlagen:", err instanceof Error ? err.message : String(err));
+    }
+  }
   if (afterStore) {
     try {
       await afterStore({ leadId: result.leadId, contactId: result.contactId, provider, now });
@@ -128,7 +145,7 @@ export function leadFormRoutes(deps: AppDeps) {
     return handleLead(c, deps, body, origin);
   });
 
-  app.get("/anfrage", (c) => {
+  app.get("/anfrage", async (c) => {
     const env = c.env;
     const nonce = crypto.randomUUID().replace(/-/g, "");
     const q = (k: string, max = 300) => (c.req.query(k) ?? "").slice(0, max);
@@ -157,6 +174,11 @@ export function leadFormRoutes(deps: AppDeps) {
     if (!env.TURNSTILE_SITE_KEY) return c.html(page("Anfrage", "<p>Das Anfrageformular ist noch nicht eingerichtet.</p>", embed), 503);
     const privacy = env.PRIVACY_POLICY_URL?.trim();
     const interests = ["Photovoltaik", "Stromspeicher", "Wallbox", "Wärmepumpe"];
+    const wa = await loadWaConsentSettings(env.DB).catch(() => null);
+    const waBox = wa?.enabled
+      ? `<label class="check"><input id="whatsapp" name="whatsapp" type="checkbox">
+      <span>${escapeHtml(wa.checkboxText)}</span></label>`
+      : "";
     const config = JSON.stringify({ source, tracking, pageUrl, origins: originsOf(env) }).replace(/</g, "\\u003c");
     return c.html(
       page(
@@ -186,6 +208,7 @@ export function leadFormRoutes(deps: AppDeps) {
     <label class="check"><input id="newsletter" name="newsletter" type="checkbox">
       <span>${escapeHtml(consentText(env))}</span></label>
   </div>
+  ${waBox ? `<div class="nl-box">${waBox}</div>` : ""}
   <p class="note">Ihre Angaben verwenden wir zur Bearbeitung Ihrer Anfrage.${privacy ? ` Mehr dazu in unserer <a href="${escapeHtml(privacy)}" target="_blank" rel="noopener">Datenschutzerklärung</a>.` : ""}</p>
   <div class="cf-turnstile" data-sitekey="${escapeHtml(env.TURNSTILE_SITE_KEY)}" data-language="de"></div>
   <button type="submit" id="btn">Anfrage senden</button>
@@ -208,6 +231,8 @@ export function leadFormRoutes(deps: AppDeps) {
     if (!email && !phone) return show("Bitte geben Sie eine E-Mail-Adresse oder Telefonnummer an.", "err");
     if (email && !f.email.checkValidity()) return show("Bitte prüfen Sie die E-Mail-Adresse.", "err");
     if (f.newsletter.checked && !email) return show("Für den Newsletter benötigen wir Ihre E-Mail-Adresse.", "err");
+    const wa = !!(f.whatsapp && f.whatsapp.checked);
+    if (wa && !phone) return show("Für WhatsApp benötigen wir Ihre Handynummer.", "err");
     const tokenEl = f.querySelector('[name="cf-turnstile-response"]');
     const turnstileToken = tokenEl ? tokenEl.value : "";
     if (!turnstileToken) return show("Bitte warten Sie, bis die Sicherheitsprüfung abgeschlossen ist.", "err");
@@ -217,13 +242,14 @@ export function leadFormRoutes(deps: AppDeps) {
       const res = await fetch("/f/lead", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ submissionId, firstName: f.firstName.value, lastName: f.lastName.value, email, phone,
           postalCode: f.postalCode.value, city: f.city.value, message: f.message.value,
-          answers: interest ? { "Interesse": interest } : {}, newsletter: f.newsletter.checked, website: f.website.value,
+          answers: interest ? { "Interesse": interest } : {}, newsletter: f.newsletter.checked, whatsapp: wa, website: f.website.value,
           turnstileToken, formName: cfg.source, pageUrl: cfg.pageUrl || document.referrer || location.href, tracking: window.mcAdMerge ? window.mcAdMerge(cfg.tracking) : cfg.tracking }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) { f.querySelectorAll("input,button,textarea").forEach((x) => x.disabled = true);
         if (data.visitor && parent !== window) (cfg.origins || []).forEach((o) => { try { parent.postMessage({ type: "pv-visitor", token: data.visitor }, o); } catch {} });
         return show("Vielen Dank! Ihre Anfrage ist bei uns eingegangen. Wir melden uns schnellstmöglich bei Ihnen." +
-          (f.newsletter.checked ? " Für den Newsletter haben wir Ihnen eine Bestätigungs-E-Mail geschickt." : ""), "ok"); }
+          (f.newsletter.checked ? " Für den Newsletter haben wir Ihnen eine Bestätigungs-E-Mail geschickt." : "") +
+          (wa ? " Per WhatsApp erhalten Sie gleich eine kurze Nachricht zur Bestätigung." : ""), "ok"); }
       show(data.message || (data.error === "turnstile_failed" ? "Die Sicherheitsprüfung ist fehlgeschlagen. Bitte versuchen Sie es erneut."
         : "Das hat leider nicht geklappt. Bitte versuchen Sie es später erneut oder rufen Sie uns an."), "err");
     } catch { show("Keine Verbindung. Bitte versuchen Sie es später erneut.", "err"); }

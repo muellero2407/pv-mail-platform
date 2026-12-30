@@ -1,5 +1,6 @@
+import { findTemplate as findWaTemplate } from "../whatsapp/templates.js";
 import { Hono } from "hono";
-import { AUTOMATION_TRIGGERS, buildFlow, findAutomationTemplate, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, type AutomationTrigger } from "@pv/shared";
+import { AUTOMATION_TRIGGERS, buildFlow, findAutomationTemplate, isDealTrigger, flattenSteps, isValidEmail, normalizeDefinition, normalizeEmail, normalizeTriggerConfig, waIsContactVariable, type AutomationTrigger } from "@pv/shared";
 import { problemsFor, runTestNow, startRun, type AutomationRow } from "../automations/engine.js";
 import { resetTriggerStateStmts, triggerPreview } from "../automations/triggers.js";
 import { loadWebVisitSettings } from "../web/visits.js";
@@ -414,6 +415,18 @@ async function activationIssues(env: AppEnv["Bindings"], a: AutomationRow): Prom
   if (a.trigger_type === "contact.interest") {
     for (const i of parse(a).triggerConfig.interests ?? [])
       if (!interestList.includes(i)) problems.push(`Auslöser: Interesse „${i}“ steht nicht mehr in der Interessen-Liste (Einstellungen → Interessen).`);
+  }
+  for (const s of flattenSteps(definition.steps)) {
+    if (s.type !== "whatsapp_template" || !s.templateName) continue;
+    const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
+    const t = await findWaTemplate(db, { name: s.templateName });
+    if (!t) problems.push(`${n}: Die WhatsApp-Vorlage „${s.templateName}“ gibt es nicht (mehr) – Einstellungen → WhatsApp → Vorlagen abgleichen.`);
+    else if (t.status !== "APPROVED") problems.push(`${n}: Die WhatsApp-Vorlage „${t.name}“ ist noch nicht von Meta freigegeben.`);
+    else if (!t.sendable) problems.push(`${n}: Die WhatsApp-Vorlage „${t.name}“ kann das Cockpit nicht senden (Bild oder Variable in Kopfzeile/Knopf).`);
+    else {
+      const free = t.variables.filter((v) => !waIsContactVariable(v) && !s.values[v] && !t.fallbacks[v]);
+      if (free.length) problems.push(`${n}: Bitte Werte für ${free.map((v) => `{{${v}}}`).join(", ")} eintragen.`);
+    }
   }
   const fields = await loadCustomFields(db);
   const tc = parse(a).triggerConfig;

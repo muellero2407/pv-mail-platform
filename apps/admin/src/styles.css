@@ -1100,3 +1100,18 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
 .wa-file-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: #f4f6f1; color: inherit; text-decoration: none; max-width: 260px; font-size: 13px; }
 .wa-file-chip:hover { background: #e8f3dc; }
 .wa-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* WhatsApp: Einwilligung & Vorlagen */
+.ok-text { color: #14532d; }
+.error-text { color: #b91c1c; }
+.wa-consent-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 14px; background: #f7f8fa; border-bottom: 1px solid #e5e7eb; font-size: .85rem; }
+.wa-consent-line { flex: 1 1 220px; min-width: 0; }
+.wa-consent-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.wa-contact-consent { margin: 4px 0 10px; }
+.wa-consent-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 4px; font-size: .9rem; }
+.wa-tpl-preview { background: #efeae2; border-radius: 10px; padding: 12px; margin-top: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.wa-tpl-preview .wa-bubble { max-width: 90%; white-space: pre-wrap; }
+.wa-tpl-buttons { display: flex; flex-direction: column; gap: 4px; width: min(90%, 360px); }
+.wa-tpl-buttons span { background: #fff; color: #027eb5; text-align: center; border-radius: 8px; padding: 6px; font-size: .88rem; box-shadow: 0 1px .5px rgba(11,20,26,.13); }
+.wa-tpl-text { white-space: pre-wrap; }
+.wa-tpl-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }

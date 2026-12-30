@@ -29,3 +29,4 @@ export * from "./wa-icebreakers.js";
 export * from "./automation-templates.js";
 export * from "./blog.js";
 export * from "./ai-text.js";
+export * from "./wa-consent.js";

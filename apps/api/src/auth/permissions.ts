@@ -37,7 +37,10 @@ const RULES: Rule[] = [
   ["WRITE", /^\/automations(\/|$)/, "automations.edit"],
 
   // Kontakte und Anfragen
-  ["WRITE", /^\/whatsapp\/threads\//, "contacts.edit"], // WhatsApp-Postfach: antworten, zuordnen, erledigt
+  ["WRITE", /^\/whatsapp\/threads\//, "contacts.edit"], // WhatsApp-Postfach: antworten, zuordnen, erledigt, Vorlage senden, Einwilligung
+  ["WRITE", /^\/whatsapp\/contacts\//, "contacts.edit"], // Kontaktfenster: Einwilligung vermerken, Vorlage senden
+  [["POST"], /^\/whatsapp\/templates\/[^/]+\/preview$/, "view"],
+  ["WRITE", /^\/whatsapp\/templates(\/|$)/, "content.edit"], // Vorlagen anlegen/abgleichen/löschen
   ["WRITE", /^\/leads\/[^/]+$/, "contacts.edit"],
   ["WRITE", /^\/crm-write\/(leads|contacts|writes)\//, "contacts.edit"],
   ["WRITE", /^\/custom-fields\/contacts\//, "contacts.edit"],

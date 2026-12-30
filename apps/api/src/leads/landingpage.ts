@@ -28,7 +28,15 @@ export function normalizePhone(v: unknown): string | null {
   return /^\+[1-9]\d{6,14}$/.test(p) ? p : null;
 }
 
-export type LandingParseResult = { ok: true; lead: ParsedLead; newsletter: boolean } | { ok: false; error: string };
+export type LandingParseResult = { ok: true; lead: ParsedLead; newsletter: boolean; whatsapp: boolean } | { ok: false; error: string };
+
+/** Häkchen „per WhatsApp kontaktieren“: true, "1", "on", "ja" oder ein nicht leeres Feld aus WordPress (Contact Form 7 schickt Listen). */
+export function checkboxValue(v: unknown): boolean {
+  if (v === true) return true;
+  if (Array.isArray(v)) return v.some((x) => typeof x === "string" && x.trim() !== "");
+  if (typeof v === "string") return /^(1|on|true|ja|yes)$/i.test(v.trim()) || (v.trim().length > 3 && !/^(0|false|nein|no|off)$/i.test(v.trim()));
+  return false;
+}
 
 export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: string; pageUrl?: string | null }): LandingParseResult {
   const emailRaw = str(body.email, 254);
@@ -91,6 +99,8 @@ export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: 
   return {
     ok: true,
     newsletter: body.newsletter === true && email !== null,
+    // WhatsApp nur mit Telefonnummer; Bestätigung per WhatsApp folgt (Doppel-Opt-in), der Lead selbst ist keine Einwilligung.
+    whatsapp: checkboxValue(body.whatsapp) && phone !== null,
     lead: {
       source: "landingpage",
       externalLeadId,
@@ -107,7 +117,8 @@ export function parseLandingLead(body: Record<string, unknown>, meta: { leadId: 
       rawPayload: { ...contact, message, answers, formName, pageUrl, referrer: str(body.referrer, 1000), clickId, clickIdType, utm,
         // Kennung aus dem gemerkten Werbe-Klick (nicht aus der Adresse der Formularseite) und dessen Zeitpunkt.
         ...(fromStorage && (clickId || Object.keys(utm).length) ? { trackingStored: true, adClickAt: adClickAtIso } : {}),
-        newsletterRequested: body.newsletter === true },
+        newsletterRequested: body.newsletter === true,
+        ...(checkboxValue(body.whatsapp) ? { whatsappRequested: true } : {}) },
     },
   };
 }

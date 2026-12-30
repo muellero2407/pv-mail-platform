@@ -138,6 +138,109 @@ export class WhatsAppClient {
     return id;
   }
 
+  /**
+   * Vorlage senden (auch außerhalb des 24-Stunden-Fensters, kostenpflichtig je zugestellter Nachricht).
+   * Meta: type "template", template {name, language {code}, components [{type "body", parameters [{type "text", text, parameter_name?}]}]}.
+   * Schnellantwort-Knöpfe ohne eigene Nutzlast: Meta liefert beim Antippen den Knopftext (button.text/payload).
+   */
+  async sendTemplate(toE164: string, name: string, language: string, params: { name: string | null; text: string }[]): Promise<string> {
+    const components = params.length
+      ? [{ type: "body", parameters: params.map((p) => (p.name ? { type: "text", parameter_name: p.name, text: p.text } : { type: "text", text: p.text })) }]
+      : [];
+    const r = await this.call<{ messages?: { id?: string }[] }>(`${this.cfg.phoneNumberId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toE164,
+        type: "template",
+        template: { name, language: { code: language }, ...(components.length ? { components } : {}) },
+        ...(this.cfg.messagingAccountId ? { messaging_account_id: this.cfg.messagingAccountId } : {}),
+      }),
+    });
+    const id = r.messages?.[0]?.id;
+    if (!id) throw new WhatsAppError("Antwort ohne Nachrichtenkennung", null, 502);
+    return id;
+  }
+
+  /**
+   * Nachricht mit bis zu 3 Antwort-Knöpfen (nur im 24-Stunden-Fenster).
+   * Meta: type "interactive", interactive {type "button", body {text}, action {buttons [{type "reply", reply {id, title ≤ 20}}]}}.
+   */
+  async sendButtons(toE164: string, body: string, buttons: { id: string; title: string }[]): Promise<string> {
+    const r = await this.call<{ messages?: { id?: string }[] }>(`${this.cfg.phoneNumberId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: toE164,
+        type: "interactive",
+        interactive: {
+          type: "button",
+          body: { text: body.slice(0, 1024) },
+          action: { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
+        },
+        ...(this.cfg.messagingAccountId ? { messaging_account_id: this.cfg.messagingAccountId } : {}),
+      }),
+    });
+    const id = r.messages?.[0]?.id;
+    if (!id) throw new WhatsAppError("Antwort ohne Nachrichtenkennung", null, 502);
+    return id;
+  }
+
+  /** Alle Vorlagen mit Inhalt (GET /<WABA>/message_templates, bis zu 5 Seiten à 100). */
+  async listTemplatesFull(): Promise<MetaTemplate[]> {
+    if (!this.cfg.businessAccountId) throw new WhatsAppError("WHATSAPP_BUSINESS_ACCOUNT_ID fehlt", null, 400);
+    const out: MetaTemplate[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 5; page++) {
+      const q = `fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`;
+      const r: { data?: MetaTemplate[]; paging?: { cursors?: { after?: string }; next?: string } } = await this.call(
+        `${this.cfg.businessAccountId}/message_templates?${q}`,
+        { method: "GET" },
+      );
+      out.push(...(r.data ?? []));
+      after = r.paging?.next && r.paging.cursors?.after ? r.paging.cursors.after : null;
+      if (!after) break;
+    }
+    return out;
+  }
+
+  /** Vorlage zur Prüfung einreichen (POST /<WABA>/message_templates). */
+  async createTemplate(def: {
+    name: string;
+    language: string;
+    category: string;
+    body: string;
+    bodyExamples: { name: string; example: string }[];
+    footer: string;
+    buttons: string[];
+  }): Promise<{ id: string; status: string; category: string }> {
+    if (!this.cfg.businessAccountId) throw new WhatsAppError("WHATSAPP_BUSINESS_ACCOUNT_ID fehlt", null, 400);
+    const components: Record<string, unknown>[] = [
+      {
+        type: "BODY",
+        text: def.body,
+        ...(def.bodyExamples.length ? { example: { body_text_named_params: def.bodyExamples.map((e) => ({ param_name: e.name, example: e.example })) } } : {}),
+      },
+    ];
+    if (def.footer) components.push({ type: "FOOTER", text: def.footer });
+    if (def.buttons.length) components.push({ type: "BUTTONS", buttons: def.buttons.map((text) => ({ type: "QUICK_REPLY", text })) });
+    const r = await this.call<{ id?: string; status?: string; category?: string }>(`${this.cfg.businessAccountId}/message_templates`, {
+      method: "POST",
+      body: JSON.stringify({ name: def.name, language: def.language, category: def.category, parameter_format: "NAMED", components }),
+    });
+    if (!r.id) throw new WhatsAppError("Meta hat keine Vorlagen-Kennung geliefert", null, 502);
+    return { id: String(r.id), status: String(r.status ?? "PENDING"), category: String(r.category ?? def.category) };
+  }
+
+  /** Vorlage löschen (DELETE /<WABA>/message_templates?name=…&hsm_id=…). */
+  async deleteTemplate(name: string, metaId: string | null): Promise<void> {
+    if (!this.cfg.businessAccountId) throw new WhatsAppError("WHATSAPP_BUSINESS_ACCOUNT_ID fehlt", null, 400);
+    const q = `name=${encodeURIComponent(name)}${metaId ? `&hsm_id=${encodeURIComponent(metaId)}` : ""}`;
+    await this.call(`${this.cfg.businessAccountId}/message_templates?${q}`, { method: "DELETE" });
+  }
+
   /** Aktuelle Eisbrecher und Befehle der Nummer. */
   async getConversationalAutomation(): Promise<{ prompts: string[]; commands: { command_name: string; command_description: string }[] }> {
     const r = await this.call<{ conversational_automation?: { prompts?: unknown; commands?: unknown } }>(
@@ -384,6 +487,17 @@ export class WhatsAppClient {
     }
     return { checks, wabaIds, templates, approved, subscribed };
   }
+}
+
+export interface MetaTemplate {
+  id?: string;
+  name?: string;
+  language?: string;
+  status?: string;
+  category?: string;
+  rejected_reason?: string;
+  parameter_format?: string;
+  components?: { type?: string; format?: string; text?: string; buttons?: { type?: string; text?: string; url?: string }[] }[];
 }
 
 export interface DiagnoseCheck {

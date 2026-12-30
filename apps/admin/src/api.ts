@@ -590,6 +590,75 @@ export interface WaThread {
   assigned_to?: string | null;
   assigned_at?: string | null;
   assigned_by?: string | null;
+  consent_status?: "requested" | "granted" | "declined" | "revoked" | null;
+  consent_at?: string | null;
+  consent_method?: string | null;
+  consent_source?: string | null;
+  consent_by?: string | null;
+}
+export interface WaTemplateInfo {
+  id: string;
+  metaId: string | null;
+  name: string;
+  language: string;
+  category: string | null;
+  status: string;
+  paramFormat: "NAMED" | "POSITIONAL";
+  body: string;
+  footer: string | null;
+  buttons: string[];
+  variables: string[];
+  fallbacks: Record<string, string>;
+  sendable: boolean;
+  rejectedReason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  syncedAt: string | null;
+}
+export interface WaTemplateDraftInput {
+  name: string;
+  category: "UTILITY" | "MARKETING";
+  body: string;
+  footer: string;
+  buttons: string[];
+  fallbacks: Record<string, string>;
+  title?: string;
+}
+export interface WaConsentData {
+  settings: {
+    enabled: boolean;
+    checkboxText: string;
+    templateName: string;
+    yesLabel: string;
+    noLabel: string;
+    askText: string;
+    thanksText: string;
+    declinedText: string;
+    stopText: string;
+    linkText: string;
+    businessPhone: string;
+  };
+  template: WaTemplateInfo | null;
+  suggestedTemplate: WaTemplateDraftInput;
+  link: string;
+  threads: Record<string, number>;
+  requests30: Record<string, number>;
+  recent: {
+    id: string;
+    kind: string;
+    source: string | null;
+    status: string;
+    error: string | null;
+    created_at: string;
+    sent_at: string | null;
+    answered_at: string | null;
+    contact_id: string | null;
+    thread_id: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    company: string | null;
+  }[];
+  configured: boolean;
 }
 export interface WaTeamMember {
   email: string;
@@ -679,7 +748,45 @@ export const whatsappApi = {
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: "POST", body: JSON.stringify({ text }) }),
   update: (id: string, body: { contactId?: string | null; status?: "open" | "done"; assignedTo?: string | null }) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
-  contact: (id: string) => request<{ threads: WaThread[]; files?: WaFile[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
+  contact: (id: string) =>
+    request<{
+      threads: WaThread[];
+      files?: WaFile[];
+      phone?: string | null;
+      consentHistory?: { action: string; method: string | null; source: string | null; consent_text: string | null; occurred_at: string; details: string }[];
+    }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
+  consent: () => request<WaConsentData>("/api/admin/whatsapp/consent"),
+  saveConsent: (settings: WaConsentData["settings"]) =>
+    request<{ ok: true; settings: WaConsentData["settings"] }>("/api/admin/whatsapp/consent", { method: "PUT", body: JSON.stringify(settings) }),
+  askConsent: (threadId: string, confirm = false) =>
+    request<{ ok: true; via: "buttons" | "template" }>(`/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/consent/ask`, {
+      method: "POST",
+      body: JSON.stringify({ confirm }),
+    }),
+  setThreadConsent: (threadId: string, body: { status: "granted" | "revoked"; method?: string; note?: string }) =>
+    request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/consent`, { method: "PUT", body: JSON.stringify(body) }),
+  setContactConsent: (contactId: string, body: { status: "granted" | "revoked"; method?: string; note?: string }) =>
+    request<{ ok: true; threadId: string }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(contactId)}/consent`, { method: "PUT", body: JSON.stringify(body) }),
+  templates: () =>
+    request<{ templates: WaTemplateInfo[]; syncedAt: string | null; suggestions: WaTemplateDraftInput[]; configured: boolean }>("/api/admin/whatsapp/templates"),
+  syncTemplates: () => request<{ ok: true; total: number; added: number; removed: number }>("/api/admin/whatsapp/templates/sync", { method: "POST", body: "{}" }),
+  createTemplate: (d: WaTemplateDraftInput) =>
+    request<{ ok: true; template: WaTemplateInfo }>("/api/admin/whatsapp/templates", { method: "POST", body: JSON.stringify(d) }),
+  saveTemplateFallbacks: (id: string, fallbacks: Record<string, string>) =>
+    request<{ ok: true }>(`/api/admin/whatsapp/templates/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ fallbacks }) }),
+  deleteTemplate: (id: string) => request<{ ok: true }>(`/api/admin/whatsapp/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  previewTemplate: (id: string, body: { contactId?: string | null; values: Record<string, string> }) =>
+    request<{ text: string; values: Record<string, string>; missing: string[] }>(`/api/admin/whatsapp/templates/${encodeURIComponent(id)}/preview`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  sendTemplate: (target: { threadId?: string; contactId?: string }, templateId: string, values: Record<string, string>) =>
+    request<{ ok: true; threadId: string }>(
+      target.threadId
+        ? `/api/admin/whatsapp/threads/${encodeURIComponent(target.threadId)}/template`
+        : `/api/admin/whatsapp/contacts/${encodeURIComponent(target.contactId ?? "")}/template`,
+      { method: "POST", body: JSON.stringify({ templateId, values, confirm: true }) },
+    ),
   iceBreakers: () => request<WaIceBreakerData>("/api/admin/whatsapp/icebreakers"),
   saveIceBreakers: (body: { items: WaIceBreakerItem[]; afterHoursNote: string }) =>
     request<{ ok: true; settings: WaIceBreakerData["settings"] }>("/api/admin/whatsapp/icebreakers", { method: "PUT", body: JSON.stringify(body) }),

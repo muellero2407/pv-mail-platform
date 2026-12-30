@@ -1,3 +1,4 @@
+import { loadWaConsentSettings } from "../whatsapp/consent.js";
 import {
   computeEnergyPersona,
   ENERGY_CONCEPT_VERSION,
@@ -63,7 +64,7 @@ export function energyConceptRoutes(deps: AppDeps) {
     return c.body(body);
   });
 
-  app.get("/energiekonzept", (c) => {
+  app.get("/energiekonzept", async (c) => {
     const env = c.env;
     const nonce = crypto.randomUUID().replace(/-/g, "");
     const q = (k: string, max = 300) => (c.req.query(k) ?? "").slice(0, max);
@@ -95,6 +96,9 @@ export function energyConceptRoutes(deps: AppDeps) {
       profile: ENERGY_PROFILE,
       scaleLabels: SCALE_LABELS,
       consentText: ENERGY_CONSENT_TEXT,
+      waText: await loadWaConsentSettings(env.DB)
+        .then((w) => (w.enabled ? w.checkboxText : null))
+        .catch(() => null),
       privacyUrl: env.PRIVACY_POLICY_URL?.trim() || null,
       siteKey: env.TURNSTILE_SITE_KEY || null,
       source,
@@ -172,6 +176,7 @@ export function energyConceptRoutes(deps: AppDeps) {
         message: energyLeadMessage(energyKeyFacts(answers, result, wantsConsultation)),
         answers: readable,
         newsletter: body.newsletter === true,
+        whatsapp: body.whatsapp === true,
         formName: s(body.formName).replace(/[^\w.-]/g, "").slice(0, 60) || "energiekonzept",
         pageUrl: body.pageUrl,
         tracking: body.tracking,

@@ -154,6 +154,8 @@ export type AutomationStep =
       assignedTo: string;
       details: boolean;
     }
+  /** WhatsApp-Vorlage senden – nur an Kontakte mit WhatsApp-Einwilligung (kostenpflichtig je Nachricht). values = freie Variablen. */
+  | { id: string; type: "whatsapp_template"; templateName: string; values: Record<string, string> }
   | { id: string; type: "condition"; match: "all" | "any"; rules: ConditionRule[]; yes: AutomationStep[]; no: AutomationStep[] }
   | { id: string; type: "end" };
 
@@ -186,6 +188,7 @@ export const STEP_LABEL: Record<AutomationStepType, string> = {
   set_field: "Eigenes Feld setzen",
   crm_note: "Notiz in Photovate",
   crm_task: "Aufgabe in Photovate",
+  whatsapp_template: "WhatsApp senden (Vorlage)",
   condition: "Bedingung (Ja/Nein)",
   end: "Automation beenden",
 };
@@ -366,6 +369,15 @@ export function normalizeDefinition(raw: unknown): AutomationDefinition {
           });
           break;
         }
+        case "whatsapp_template": {
+          const name = str(o.templateName, 100);
+          const values: Record<string, string> = {};
+          if (o.values && typeof o.values === "object")
+            for (const [k, v] of Object.entries(o.values as Record<string, unknown>).slice(0, 20))
+              if (/^[a-z_0-9]{1,40}$/.test(k) && typeof v === "string" && v.trim()) values[k] = v.trim().slice(0, 300);
+          steps.push({ id, type: "whatsapp_template", templateName: /^[a-z0-9_]{1,100}$/.test(name) ? name : "", values });
+          break;
+        }
         case "end":
           steps.push({ id, type: "end" });
           break;
@@ -437,8 +449,8 @@ export function activationProblems(
   const all = flattenSteps(def.steps);
   const flow = buildFlow(def.steps);
   if (!def.steps.length) out.push("Die Automation hat noch keine Schritte.");
-  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag" || s.type === "set_field" || s.type === "crm_note" || s.type === "crm_task"))
-    out.push("Mindestens ein Schritt muss etwas tun (E-Mail, Benachrichtigung, Merkmal, Feld oder Photovate).");
+  if (!all.some((s) => s.type === "email" || s.type === "notify" || s.type === "tag" || s.type === "set_field" || s.type === "crm_note" || s.type === "crm_task" || s.type === "whatsapp_template"))
+    out.push("Mindestens ein Schritt muss etwas tun (E-Mail, WhatsApp, Benachrichtigung, Merkmal, Feld oder Photovate).");
   for (const s of all) {
     const n = `Schritt ${flow.get(s.id)?.label ?? "?"}`;
     if (s.type === "email") {
@@ -454,6 +466,7 @@ export function activationProblems(
     if (s.type === "set_field" && s.fieldId && s.value === "") out.push(`${n}: Bitte einen Wert eingeben (oder „leeren“ wählen).`);
     if (s.type === "crm_note" && !s.text.trim()) out.push(`${n}: Text der Photovate-Notiz fehlt.`);
     if (s.type === "crm_task" && !s.title) out.push(`${n}: Titel der Photovate-Aufgabe fehlt.`);
+    if (s.type === "whatsapp_template" && !s.templateName) out.push(`${n}: Bitte eine WhatsApp-Vorlage wählen.`);
     if (s.type === "condition" && !s.rules.length) out.push(`${n}: Die Bedingung hat noch keine Regel (oder es fehlt eine Auswahl).`);
   }
   return out;

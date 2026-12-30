@@ -8,6 +8,9 @@
  *    „Warten“ setzt next_run_at in die Zukunft. Gestoppt wird bei Abmeldung, Bounce, Beschwerde oder Sperrliste.
  * Free-Tarif (10 ms CPU): wenige Schritte je Takt, Rest im nächsten Takt.
  */
+import { findTemplate as findWaTemplate, sendTemplateToThread as sendWaTemplate } from "../whatsapp/templates.js";
+import { WhatsAppClient, loadWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
+import { WA_AUTO_SENDER } from "../whatsapp/icebreakers.js";
 import { audiencesOf, forRecipient, visibleFor } from "../campaigns/audience.js";
 import {
   activationProblems,
@@ -523,7 +526,43 @@ async function executeStep(
     case "crm_note":
     case "crm_task":
       return crmStep(env, a, step, contact, run, context, now);
+    case "whatsapp_template":
+      return whatsappStep(env, step, contact, run, now);
   }
+}
+
+/**
+ * WhatsApp-Vorlage senden: nur an Kontakte mit WhatsApp-Einwilligung und nicht gesperrter Nummer.
+ * Testläufe senden nie (kostet Geld). Ohne Einwilligung → Schritt übersprungen, Automation läuft weiter.
+ */
+async function whatsappStep(env: Env, step: Extract<AutomationStep, { type: "whatsapp_template" }>, c: ContactRow, run: RunRow, now: Date): Promise<StepResult> {
+  const db = env.DB;
+  const template = await findWaTemplate(db, { name: step.templateName });
+  if (!template) return { kind: "next", note: "WhatsApp-Vorlage nicht mehr vorhanden – übersprungen" };
+  const thread = await db
+    .prepare(`SELECT id FROM wa_threads INDEXED BY idx_wa_threads_consent WHERE contact_id = ? AND consent_status = 'granted' ORDER BY updated_at DESC LIMIT 1`)
+    .bind(c.id)
+    .first<{ id: string }>();
+  if (!thread) return { kind: "next", note: "Keine WhatsApp-Einwilligung – WhatsApp übersprungen" };
+  if (run.is_test) return { kind: "next", note: `Testlauf: WhatsApp „${template.name}“ wird NICHT gesendet` };
+  const cfg = whatsAppConfig(env);
+  if (!cfg) return { kind: "next", note: "WhatsApp nicht eingerichtet – übersprungen" };
+  const wa = new WhatsAppClient({ ...cfg, messagingAccountId: (await loadWhatsAppSettings(db)).messagingAccountId });
+  const person = await loadPersonalData(db, c.id, c.email);
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(step.values)) values[k] = personalize(v, person, "text");
+  const r = await sendWaTemplate(db, wa, { threadId: thread.id, template, values, by: WA_AUTO_SENDER, kind: "automation", requireConsent: true, person, now: now.toISOString() });
+  if (r.ok) return { kind: "next", note: `WhatsApp „${template.name}“ gesendet` };
+  if (r.error === "whatsapp_error") return r.retryable ? { kind: "retry", note: r.message } : { kind: "next", note: `WhatsApp nicht gesendet: ${r.message}` };
+  const why: Record<string, string> = {
+    suppressed: "Nummer gesperrt",
+    no_consent: "keine Einwilligung",
+    template_unavailable: "Vorlage nicht freigegeben",
+    missing_values: `Wert fehlt (${(r.missing ?? []).join(", ")})`,
+    no_phone: "keine Nummer",
+    not_found: "Gespräch fehlt",
+  };
+  return { kind: "next", note: `WhatsApp übersprungen: ${why[r.error] ?? r.error}` };
 }
 
 /** Eigenes Feld setzen/leeren. Testläufe ändern nichts. Feld gelöscht oder Wert ungültig → übersprungen. */

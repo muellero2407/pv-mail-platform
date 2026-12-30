@@ -27,11 +27,13 @@ import { loadUserPrefs } from "../auth/user-prefs.js";
 import { createMailProvider } from "../mail/factory.js";
 import { WA_MEDIA_MIME, WA_MEDIA_STATUS_LABEL, normalizeWaMediaSettings, parseRegistration, waDownloadName, type WaMediaStatus } from "@pv/shared";
 import { loadWaMediaSettings, saveWaMediaSettings } from "../whatsapp/media.js";
+import { registerWhatsAppConsentRoutes } from "./whatsapp-consent.js";
 import { MAX_PDF_BYTES, pdfTextItems, processRegistration } from "../mastr/registration.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
   t.unread, t.status, t.created_at, t.topic, t.assigned_to, t.assigned_at, t.assigned_by,
+  t.consent_status, t.consent_at, t.consent_method, t.consent_source, t.consent_by,
   c.first_name, c.last_name, c.company, c.email, c.status AS contact_status, c.photovate_id`;
 
 type ThreadRow = Record<string, unknown> & { last_inbound_at: string | null };
@@ -249,7 +251,7 @@ export function whatsappRoutes(deps: AppDeps) {
     const msgs = await db
       .prepare(
         `SELECT id, direction, wamid, type, body, status, error_code, error_title, sent_by, created_at, status_at,
-                media_mime, media_filename, media_size, media_status
+                media_mime, media_filename, media_size, media_status, template_name
          FROM wa_messages WHERE thread_id = ? ORDER BY created_at DESC LIMIT 300`,
       )
       .bind(id)
@@ -385,6 +387,8 @@ export function whatsappRoutes(deps: AppDeps) {
     return c.json({ ok: true, settings });
   });
 
+  registerWhatsAppConsentRoutes(app, client);
+
   app.get("/contacts/:id", async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT ${THREAD_COLUMNS} FROM wa_threads t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.contact_id = ? ORDER BY t.last_message_at DESC LIMIT 10`,
@@ -398,7 +402,16 @@ export function whatsappRoutes(deps: AppDeps) {
     )
       .bind(c.req.param("id"))
       .all<{ media_mime: string | null }>();
+    const consentHistory = await c.env.DB.prepare(
+      `SELECT action, method, source, consent_text, occurred_at, details FROM consents
+       WHERE contact_id = ? AND channel = 'whatsapp' ORDER BY occurred_at DESC LIMIT 20`,
+    )
+      .bind(c.req.param("id"))
+      .all();
+    const contactPhone = await c.env.DB.prepare(`SELECT phone FROM contacts WHERE id = ?`).bind(c.req.param("id")).first<{ phone: string | null }>();
     return c.json({
+      consentHistory: consentHistory.results,
+      phone: contactPhone?.phone ?? null,
       threads: rows.results.map(withWindow),
       files: files.results.map((f) => ({ ...f, mediaKind: f.media_mime ? (WA_MEDIA_MIME[f.media_mime]?.kind ?? null) : null })),
     });

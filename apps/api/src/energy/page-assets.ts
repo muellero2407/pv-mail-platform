@@ -521,6 +521,7 @@ export const ENERGY_PAGE_SCRIPT = `(() => {
         <label class="f">Telefon <span class="opt-l">(freiwillig – für Rückfragen)</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="\${esc(c.phone)}"></label>
         <label class="ck"><input type="checkbox" name="wants_consultation" \${c.wants_consultation === false ? "" : "checked"}><span><strong>Ja, ich wünsche ein persönliches Beratungsgespräch.</strong> (freiwillig)</span></label>
         <label class="ck"><input type="checkbox" name="consent"><span>\${esc(CFG.consentText)}\${CFG.privacyUrl ? \` <a href="\${esc(CFG.privacyUrl)}" target="_blank" rel="noopener">Datenschutzerklärung</a>\` : ""}</span></label>
+        \${CFG.waText ? \`<label class="ck"><input type="checkbox" name="whatsapp"><span><strong>Freiwillig:</strong> \${esc(CFG.waText)}</span></label>\` : ""}
         <label class="ck"><input type="checkbox" name="newsletter"><span><strong>Freiwillig:</strong> Ich möchte zusätzlich den Newsletter von Müller systems mit Tipps zu Solarstrom, Speicher und Förderung erhalten. Abmeldung jederzeit. Sie erhalten dazu eine Bestätigungsmail.</span></label>
         <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
         <p class="privacy">So gehen wir mit Ihren Daten um: Ihre Antworten nutzen wir, um Ihnen ein passendes Energiekonzept zu erstellen und Sie so zu beraten, wie es Ihnen am liebsten ist. Die Daten werden in der EU gespeichert und nicht an Dritte verkauft. Ohne Absenden wird nichts gespeichert.</p>
@@ -552,13 +553,14 @@ export const ENERGY_PAGE_SCRIPT = `(() => {
     const d = new FormData(form);
     const v = (k) => String(d.get(k) || "").trim();
     const c = { first_name: v("first_name"), last_name: v("last_name"), email: v("email"), postal_code: v("postal_code"), phone: v("phone"),
-      wants_consultation: d.get("wants_consultation") === "on", consent: d.get("consent") === "on", newsletter: d.get("newsletter") === "on" };
+      wants_consultation: d.get("wants_consultation") === "on", consent: d.get("consent") === "on", newsletter: d.get("newsletter") === "on", whatsapp: d.get("whatsapp") === "on" };
     state.contactDraft = { first_name: c.first_name, last_name: c.last_name, email: c.email, postal_code: c.postal_code, phone: c.phone, wants_consultation: c.wants_consultation };
     save();
     if (!c.first_name || !c.last_name) return (err.textContent = "Bitte geben Sie Vor- und Nachnamen an.");
     if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(c.email)) return (err.textContent = "Bitte prüfen Sie die E-Mail-Adresse.");
     if (!/^\\d{5}$/.test(c.postal_code)) return (err.textContent = "Bitte geben Sie eine fünfstellige Postleitzahl an.");
     if (!c.consent) return (err.textContent = "Bitte bestätigen Sie die Einwilligung, damit wir Ihnen Ihr Energiekonzept senden dürfen.");
+    if (c.whatsapp && !c.phone) return (err.textContent = "Für WhatsApp benötigen wir Ihre Handynummer (Feld Telefon).");
     const token = window.turnstile && tsWidget !== null ? window.turnstile.getResponse(tsWidget) : "";
     if (CFG.siteKey && !token) return (err.textContent = "Bitte warten Sie, bis die Sicherheitsprüfung abgeschlossen ist.");
     if (!state.submissionId) state.submissionId = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(36).slice(2);
@@ -567,7 +569,7 @@ export const ENERGY_PAGE_SCRIPT = `(() => {
     try {
       const res = await fetch("/f/energiekonzept/anfrage", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ submissionId: state.submissionId, answers: state.a, firstName: c.first_name, lastName: c.last_name, email: c.email,
-          postalCode: c.postal_code, phone: c.phone, wantsConsultation: c.wants_consultation, consent: c.consent, newsletter: c.newsletter,
+          postalCode: c.postal_code, phone: c.phone, wantsConsultation: c.wants_consultation, consent: c.consent, newsletter: c.newsletter, whatsapp: c.whatsapp,
           website: v("website"), turnstileToken: token, formName: CFG.source, pageUrl: CFG.pageUrl || document.referrer || location.href, tracking: window.mcAdMerge ? window.mcAdMerge(CFG.tracking) : CFG.tracking }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {

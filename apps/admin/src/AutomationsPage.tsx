@@ -1,4 +1,8 @@
 import {
+  WA_TEMPLATE_CATEGORY_LABEL,
+  WA_TEMPLATE_STATUS_LABEL,
+  waExampleValue,
+  waIsContactVariable,
   AUTOMATION_TEMPLATES,
   AUTOMATION_TRIGGER_LABEL,
   buildFlow,
@@ -24,7 +28,7 @@ import { useCallback, useEffect, useState } from "react";
 import { automationsApi, type AutomationDetail, type AutomationListItem, type LogItem, type RunItem } from "./automationsApi";
 import { newsletterApi, type CampaignListItem } from "./newsletter/api";
 import { pct } from "./newsletter/Stats";
-import { crmWriteApi, request } from "./api";
+import { crmWriteApi, request, whatsappApi, type WaTemplateInfo } from "./api";
 import { segmentsApi, type SegmentListItem, type SegmentOptions } from "./newsletter/api";
 import { customFieldList, fieldMetaOf, RuleRow } from "./SegmentsPage";
 import { tagsApi, type TagItem } from "./TagsSettings";
@@ -43,7 +47,7 @@ const RUN_STATUS: Record<string, [string, string]> = {
   cancelled: ["gestoppt", "neutral"],
   failed: ["Fehler", "error"],
 };
-const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", set_field: "✎", crm_note: "📝", crm_task: "☑", condition: "⑂", end: "⏹" };
+const STEP_ICON: Record<AutomationStepType, string> = { wait: "⏱", email: "✉", notify: "🔔", tag: "🏷", set_field: "✎", crm_note: "📝", crm_task: "☑", whatsapp_template: "💬", condition: "⑂", end: "⏹" };
 const CONDITION_ORDER: ConditionField[] = ["subscribed", "email_clicked", "email_opened", "interest", "deal_status", "project_type", "has_deal", "crm_tag", "contact_type", "postal_code", "city", "lead_source", "in_crm", "tag", "score_level", "lifecycle_stage", "active_within", "first_channel", "email_type", "energy_type", "nps_category", "phone_type", "distance_km", "drive_min", "district", "grid_operator", "has_plant", "plant_storage", "plant_kwp", "plant_storage_kwh", "plant_year", "eeg_end", "eeg_end_year", "market_storage_rate", "market_eeg", "score"];
 
 /** Weg zu einer Schrittliste: leer = oberste Ebene, sonst Bedingung + Zweig. */
@@ -358,6 +362,7 @@ function AutomationEditor({ id }: { id: string }) {
     else if (type === "tag") step = { id: newStepId(), type, action: "add", tag: "" };
     else if (type === "set_field") step = { id: newStepId(), type, fieldId: "", value: null };
     else if (type === "crm_note") step = { id: newStepId(), type, text: "", details: true };
+    else if (type === "whatsapp_template") step = { id: newStepId(), type, templateName: "", values: {} };
     else if (type === "crm_task")
       step = { id: newStepId(), type, title: "Rückruf: {{vorname}} {{nachname}}", description: "", dueDays: 1, priority: "medium", assignedTo: "", details: true };
     else {
@@ -759,6 +764,8 @@ function StepBody({
   switch (s.type) {
     case "set_field":
       return <SetFieldBody step={s} editable={editable} onChange={onChange} fields={customFields} />;
+    case "whatsapp_template":
+      return <WaTemplateBody step={s} editable={editable} onChange={onChange} />;
     case "wait":
       return (
         <>
@@ -972,6 +979,70 @@ function StepBody({
 }
 
 /** Schritt „Eigenes Feld setzen“: Feld wählen, Wert passend zur Feldart (oder leeren). */
+let waTemplatesCache: Promise<WaTemplateInfo[]> | null = null;
+function WaTemplateBody({
+  step: s,
+  editable,
+  onChange,
+}: {
+  step: Extract<AutomationStep, { type: "whatsapp_template" }>;
+  editable: boolean;
+  onChange: (p: Partial<AutomationStep>) => void;
+}) {
+  const [list, setList] = useState<WaTemplateInfo[] | null>(null);
+  const [consentName, setConsentName] = useState("");
+  useEffect(() => {
+    waTemplatesCache ??= whatsappApi.templates().then((r) => r.templates);
+    waTemplatesCache.then(setList).catch(() => setList([]));
+    whatsappApi
+      .consent()
+      .then((r) => setConsentName(r.settings.templateName))
+      .catch(() => undefined);
+  }, []);
+  const usable = (list ?? []).filter((t) => t.sendable && t.name !== consentName);
+  const t = usable.find((x) => x.name === s.templateName) ?? (list ?? []).find((x) => x.name === s.templateName) ?? null;
+  const free = t ? t.variables.filter((v) => !waIsContactVariable(v)) : [];
+  return (
+    <>
+      <select value={s.templateName} onChange={(e) => onChange({ templateName: e.target.value, values: {} } as Partial<AutomationStep>)} disabled={!editable} style={{ maxWidth: 420 }}>
+        <option value="">– WhatsApp-Vorlage wählen –</option>
+        {usable.map((x) => (
+          <option key={x.id} value={x.name}>
+            {x.name} · {WA_TEMPLATE_STATUS_LABEL[x.status] ?? x.status} · {WA_TEMPLATE_CATEGORY_LABEL[x.category ?? ""] ?? x.category}
+          </option>
+        ))}
+        {s.templateName && !usable.some((x) => x.name === s.templateName) && <option value={s.templateName}>{s.templateName} (nicht verfügbar)</option>}
+      </select>
+      {list && !usable.length && (
+        <p className="hint">
+          Noch keine Vorlage vorhanden – unter <a href="#/einstellungen/whatsapp">Einstellungen → WhatsApp → Vorlagen</a> anlegen und von Meta freigeben lassen.
+        </p>
+      )}
+      {t && (
+        <div className="wa-tpl-text small" style={{ margin: "6px 0" }}>
+          {t.body}
+          {t.buttons.length > 0 && <div className="muted">Knöpfe: {t.buttons.join(" · ")}</div>}
+        </div>
+      )}
+      {free.map((v) => (
+        <label key={v} className="small">
+          {`{{${v}}}`}
+          <input
+            value={s.values[v] ?? ""}
+            maxLength={300}
+            disabled={!editable}
+            placeholder={`z. B. ${waExampleValue(v)} – Platzhalter wie {{vorname}} erlaubt`}
+            onChange={(e) => onChange({ values: { ...s.values, [v]: e.target.value } } as Partial<AutomationStep>)}
+          />
+        </label>
+      ))}
+      <p className="hint">
+        Geht nur an Kontakte mit WhatsApp-Einwilligung (sonst wird der Schritt übersprungen). Meta berechnet jede zugestellte Vorlagen-Nachricht; Testläufe senden nichts.
+      </p>
+    </>
+  );
+}
+
 function SetFieldBody({
   step: s,
   editable,
