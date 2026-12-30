@@ -12,6 +12,9 @@ const RULES: Rule[] = [
   ["*", /^\/users(\/|$)/, "users"],
   ["*", /^\/backup(\/|$)/, "export"],
 
+  // Eigene Benachrichtigungen: jede Person für sich selbst.
+  ["WRITE", /^\/me\/preferences$/, "view"],
+
   // Reine Prüf-/Vorschau-Anfragen per POST (ändern nichts).
   [["POST"], /^\/segments\/(values|analyze|preview)$/, "view"],
   [["POST"], /^\/campaigns\/[^/]+\/audience-check$/, "view"],

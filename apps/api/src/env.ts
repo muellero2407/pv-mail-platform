@@ -32,6 +32,8 @@ export interface Env {
   DEV_ACCESS_EMAIL?: string;
 
   PUBLIC_BASE_URL: string;
+  /** Adresse des Admin-Cockpits für Links in Team-Mails (nur Admin-Worker). */
+  ADMIN_BASE_URL?: string;
   MAIL_FROM_ADDRESS: string;
   MAIL_FROM_NAME: string;
   MAIL_REPLY_TO?: string;

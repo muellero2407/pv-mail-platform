@@ -23,14 +23,16 @@ import { PhotovatePage } from "./PhotovatePage";
 import { PlaceholdersSettings } from "./PlaceholdersSettings";
 import { WhatsAppSettings } from "./WhatsAppPage";
 import { SetupSettings } from "./SetupSettings";
+import { MyNotifications } from "./MyNotifications";
 
-export type SettingsSection = "einrichtung" | "marke" | "ki" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
+export type SettingsSection = "einrichtung" | "benachrichtigungen" | "marke" | "ki" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
 export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "Anfragen & Bewertung" | "Verbindungen" | "Verwaltung";
 
 /** Reihenfolge = Reihenfolge in der linken Leiste; Bereiche mit gleicher Gruppe stehen unter einer Überschrift. */
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
   { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
+  { group: "Start", perm: "view", id: "benachrichtigungen", label: "Meine Benachrichtigungen", hint: "Welche Mails Sie bekommen", keywords: "mail e-mail whatsapp zugewiesen nachricht persönlich" },
   { group: "Gestaltung", perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
   { group: "Gestaltung", perm: "content.edit", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
   { group: "Gestaltung", perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
@@ -106,6 +108,8 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
           </section>
         ) : section === "einrichtung" ? (
           <SetupSettings />
+        ) : section === "benachrichtigungen" ? (
+          <MyNotifications />
         ) : section === "marke" ? (
           <BrandPage />
         ) : section === "ki" ? (

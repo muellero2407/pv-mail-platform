@@ -12,6 +12,7 @@ import { runEnrichmentTick } from "./enrichment/engine.js";
 import { runWebVisitCleanupTick } from "./web/visits.js";
 import { runBackupTick } from "./backup/auto.js";
 import { runWhatsAppAutoTick } from "./whatsapp/icebreakers.js";
+import { runWhatsAppNotifyTick } from "./whatsapp/notify.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -28,6 +29,9 @@ export default {
         // WhatsApp-Eisbrecher früh im Takt: automatische Antwort möglichst schnell (Anfrage danach für Scoring/Automationen).
         await runWhatsAppAutoTick(env).catch((e: unknown) => {
           console.error("WhatsApp-Eisbrecher fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runWhatsAppNotifyTick(env).catch((e: unknown) => {
+          console.error("WhatsApp-Benachrichtigung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         // Lead-Scoring vor den Automationen: „heiß“-Ereignisse werden so im selben Takt aufgenommen.
         await runScoringTick(env).catch((e: unknown) => {

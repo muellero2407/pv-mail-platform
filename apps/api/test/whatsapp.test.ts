@@ -7,6 +7,7 @@ import type { Env } from "../src/env.js";
 import { hmacSha256Hex } from "../src/leads/meta-ads.js";
 import { RecordingMailProvider, insertContact } from "./helpers.js";
 import { runWhatsAppAutoTick } from "../src/whatsapp/icebreakers.js";
+import { runWhatsAppNotifyTick } from "../src/whatsapp/notify.js";
 
 const SECRET = "wa-app-secret-xyz";
 const PHONE_ID = "106540352242922";
@@ -272,6 +273,56 @@ describe("WhatsApp – Zuständigkeit", () => {
     } finally {
       await env.DB.prepare(`DELETE FROM admin_users`).run();
     }
+  });
+});
+
+describe("WhatsApp – Mail bei neuer Nachricht", () => {
+  it("benachrichtigt die zuständige Person gedrosselt und nur, wenn sie es eingeschaltet hat", async () => {
+    const mails = new RecordingMailProvider();
+    const tick = (offsetMin: number) => runWhatsAppNotifyTick(waEnv, { provider: mails, now: new Date(Date.now() + offsetMin * 60_000) });
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'wa_notify_cursor'`).run();
+    await tick(0); // erster Lauf: nur Lesemarke
+
+    const userId = `DE.nm${uid()}`;
+    const phone = `49171${Math.floor(Math.random() * 1e7)}`;
+    await post(inbound({ userId, phone, wamid: `wamid.nm-${uid()}`, text: "Ist jemand da?" }));
+    const t = await env.DB.prepare(`SELECT id FROM wa_threads WHERE wa_user_id = ?`).bind(userId).first<{ id: string }>();
+    await env.DB.prepare(`UPDATE wa_threads SET assigned_to = 'kollege@example.test' WHERE id = ?`).bind(t!.id).run();
+
+    expect(await runWhatsAppNotifyTick(waEnv, { provider: mails })).toBe(0); // noch zu frisch
+    expect(await tick(2)).toBe(1);
+    expect(mails.sent[0]!.to).toBe("kollege@example.test");
+    expect(mails.sent[0]!.subject).toBe("WhatsApp: neue Nachricht von Erika M.");
+    expect(mails.sent[0]!.text).toContain("Ist jemand da?");
+    expect(mails.sent[0]!.text).toContain(`/#/whatsapp/${t!.id}`);
+
+    // weitere Nachricht kurz danach → gedrosselt
+    await post(inbound({ userId, phone, wamid: `wamid.nm-${uid()}`, text: "Hallo?" }));
+    expect(await tick(3)).toBe(0);
+
+    // Person bestellt ab → auch nach der Sperrzeit keine Mail
+    await env.DB.prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('user_prefs', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .bind(JSON.stringify({ "kollege@example.test": { waAssignedMail: true, waMessageMail: false } }), new Date().toISOString())
+      .run();
+    await post(inbound({ userId, phone, wamid: `wamid.nm-${uid()}`, text: "Noch eine Frage" }));
+    expect(await tick(40)).toBe(0);
+
+    // gelesen (unread = 0) → keine Mail
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'user_prefs'`).run();
+    await post(inbound({ userId, phone, wamid: `wamid.nm-${uid()}`, text: "Letzte Frage" }));
+    await env.DB.prepare(`UPDATE wa_threads SET unread = 0 WHERE id = ?`).bind(t!.id).run();
+    expect(await tick(80)).toBe(0);
+    expect(mails.sent).toHaveLength(1);
+  });
+
+  it("jede Person stellt ihre eigenen Benachrichtigungen ein", async () => {
+    const me = async (method = "GET", body?: unknown) =>
+      app.request("/api/admin/me/preferences", { method, headers: await auth(), body: body === undefined ? undefined : JSON.stringify(body) }, waEnv);
+    expect(await (await me()).json()).toMatchObject({ email: "team@example.test", prefs: { waAssignedMail: true, waMessageMail: true } });
+    const r = await me("PUT", { waMessageMail: false });
+    expect(r.status).toBe(200);
+    expect(await (await me()).json()).toMatchObject({ prefs: { waAssignedMail: true, waMessageMail: false } });
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'user_prefs'`).run();
   });
 });
 

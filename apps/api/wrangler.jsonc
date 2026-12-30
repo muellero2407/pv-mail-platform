@@ -39,6 +39,7 @@
     "ACCESS_TEAM_DOMAIN": "mueller-systems.cloudflareaccess.com",
     "ACCESS_AUD": "86ec9b54ef9992fc7fc8ff2107fb870c1a94ba2935f713f9237ac3ee38239c9b",
     "PUBLIC_BASE_URL": "https://pv-mail-public.mueller-1ae.workers.dev",
+    "ADMIN_BASE_URL": "https://pv-mail-platform.mueller-1ae.workers.dev", // Links in Team-Mails (z. B. WhatsApp)
     "MAIL_FROM_ADDRESS": "newsletter@news.mueller-systems.eu",
     "MAIL_FROM_NAME": "Müller systems GmbH",
     "MAIL_REPLY_TO": "",

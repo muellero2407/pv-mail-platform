@@ -1,3 +1,4 @@
+import { myPreferenceRoutes } from "./my-preferences.js";
 import { Hono } from "hono";
 import { isValidEmail } from "@pv/shared";
 import { SendService } from "../mail/send-service.js";
@@ -59,6 +60,7 @@ export function adminRoutes(deps: AppDeps) {
   app.use("*", requireRole());
 
   app.get("/me", (c) => c.json({ user: c.get("user"), account: c.get("account") }));
+  app.route("/me/preferences", myPreferenceRoutes());
   app.route("/users", userRoutes());
   app.route("/whatsapp", whatsappRoutes(deps));
   app.route("/suppressions", suppressionRoutes());

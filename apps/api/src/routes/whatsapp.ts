@@ -9,7 +9,7 @@
  *  GET  /threads?filter=open|done|unread|mine|unassigned|all&q=   (liefert auch team = zuweisbare Personen)
  *  GET  /threads/:id            Verlauf (setzt „ungelesen“ zurück, meldet „gelesen“ an WhatsApp)
  *  POST /threads/:id/reply      {text} – nur im 24-Stunden-Fenster
- *  PUT  /threads/:id            {contactId?|null, status?, assignedTo?|null} (Zuweisung → E-Mail an die Person, außer an sich selbst)
+ *  PUT  /threads/:id            {contactId?|null, status?, assignedTo?|null} (Zuweisung → E-Mail an die Person, außer an sich selbst und wenn abbestellt)
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
  */
 import { Hono } from "hono";
@@ -23,6 +23,7 @@ import { loadInterests } from "../tracking/interests.js";
 import { SUGGESTED_WA_ICEBREAKERS, normalizeWaIceBreakers } from "@pv/shared";
 import { notifyRecipients } from "../leads/notify.js";
 import { loadTeam, notifyAssigned } from "../whatsapp/assign.js";
+import { loadUserPrefs } from "../auth/user-prefs.js";
 import { createMailProvider } from "../mail/factory.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
@@ -202,7 +203,7 @@ export function whatsappRoutes(deps: AppDeps) {
           .bind(to, to ? now : null, to ? me : null, now, id)
           .run();
         await insertEventStmt(db, { type: "whatsapp.assigned", data: { threadId: id, to, by: me } }).run();
-        if (to && to !== me) {
+        if (to && to !== me && (await loadUserPrefs(db, to)).waAssignedMail) {
           const by = team.find((m) => m.email.toLowerCase() === me) ?? { email: me, name: null };
           const name = [thread.first_name, thread.last_name].filter(Boolean).join(" ") || thread.company || thread.profile_name || thread.wa_phone || "Unbekannt";
           const link = `${new URL(c.req.url).origin}/#/whatsapp/${id}`;
