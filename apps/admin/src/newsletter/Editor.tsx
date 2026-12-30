@@ -2269,9 +2269,9 @@ export function MediaLibrary({ onClose, onPick, inline }: { onClose?: () => void
             {uploading ? "Lade hoch …" : "Neues Bild hochladen"}
           </button>
           {onClose && (
-            <button type="button" className="secondary" onClick={onClose}>
-              Schließen
-            </button>
+            <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
+          </button>
           )}
           <input
             ref={file}

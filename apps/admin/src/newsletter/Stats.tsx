@@ -263,8 +263,8 @@ function PeopleModal({ campaignId, filter, title, links, onClose }: { campaignId
           <button type="button" className="secondary" onClick={exportCsv} disabled={!shown.length}>
             Als CSV
           </button>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         {error && <p className="msg error">{error}</p>}
@@ -473,8 +473,8 @@ function ClickMap({ campaignId, links, onClose }: { campaignId: string; links: C
       <div className="modal-box wide" onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ alignItems: "center" }}>
           <h3 style={{ flex: 1, margin: 0 }}>Klick-Karte</h3>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         <p className="hint">Grüne Markierung = Anzahl Empfänger, die diesen Link angeklickt haben (ohne Virenscanner), in Klammern der Anteil an allen Klicks.</p>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { START_PAGES } from "@pv/shared";
 import { loadMyPrefs } from "./myPrefs";
 import type { Permission } from "@pv/shared";
@@ -20,15 +20,18 @@ import { GridSettings } from "./GridSettings";
 import { PlantsSettings } from "./PlantsSettings";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 import { SearchPalette } from "./SearchPalette";
+import { HelpDrawer } from "./HelpDrawer";
 
-type Page = "start" | "newsletter" | "blog" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
-type Area = "start" | "kontakte" | "marketing" | "werbung" | "markt" | "einstellungen";
+type Page = "start" | "mehr" | "angebote" | "newsletter" | "blog" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
+type Area = "start" | "vertrieb" | "kontakte" | "marketing" | "werbung" | "markt" | "einstellungen";
 type MarketTab = "anlagen" | "netzbetreiber" | "regionen";
 const AREA_OF: Record<Page, Area> = {
   start: "start",
+  mehr: "start",
   kontakte: "kontakte",
-  leads: "kontakte",
-  whatsapp: "kontakte",
+  leads: "vertrieb",
+  whatsapp: "vertrieb",
+  angebote: "vertrieb",
   newsletter: "marketing",
   blog: "marketing",
   automationen: "marketing",
@@ -55,6 +58,9 @@ const LEGACY: Record<string, string> = {
   "#/import": "#/einstellungen/import",
   "#/sperrliste": "#/kontakte/sperrliste",
   "#/anfragen": "#/leads",
+  "#/vertrieb": "#/leads",
+  // Offene Angebote sind aus „Kontakte“ in den Bereich „Vertrieb“ umgezogen.
+  "#/kontakte/angebote": "#/angebote",
   "#/markt": "#/karte",
   // Marktdaten sind aus den Einstellungen in den Bereich „Markt“ umgezogen.
   "#/einstellungen/anlagen": "#/markt/anlagen",
@@ -72,6 +78,7 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/blog")) return "blog";
   if (h.startsWith("#/automationen")) return "automationen";
   if (h.startsWith("#/zielgruppen")) return "zielgruppen";
+  if (h.startsWith("#/angebote")) return "angebote";
   if (h.startsWith("#/kontakte")) return "kontakte";
   if (h.startsWith("#/leads")) return "leads";
   if (h.startsWith("#/whatsapp")) return "whatsapp";
@@ -79,6 +86,7 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/karte")) return "karte";
   if (h.startsWith("#/markt")) return "markt";
   if (h.startsWith("#/einstellungen")) return "einstellungen";
+  if (h.startsWith("#/mehr")) return "mehr";
   return "start";
 };
 const settingsSectionFromHash = (): SettingsSection => {
@@ -97,7 +105,7 @@ function leadsSeenAt(): string {
 }
 
 const contactsTabFromHash = (): ContactsTab =>
-  window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : window.location.hash.startsWith("#/kontakte/angebote") ? "angebote" : "alle";
+  window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle";
 
 // Beim Öffnen ohne bestimmte Seite (z. B. Lesezeichen auf die Startadresse) gilt die persönliche Startseite.
 const OPENED_WITHOUT_PAGE = ["", "#", "#/"].includes(window.location.hash);
@@ -118,6 +126,7 @@ export function App() {
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [marketTab, setMarketTab] = useState<MarketTab>(marketTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
+  const [help, setHelp] = useState(false);
 
   // Persönliche Startseite (Einstellungen → Meine Benachrichtigungen → Bedienung), nur beim ersten Öffnen.
   useEffect(() => {
@@ -171,6 +180,7 @@ export function App() {
       setSection(settingsSectionFromHash());
       setContactsTab(contactsTabFromHash());
       setMarketTab(marketTabFromHash());
+      setHelp(false);
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", onHash);
@@ -231,11 +241,13 @@ export function App() {
   // Menü je Rolle: Bereiche mit „Unsichtbar“ werden ausgeblendet.
   const can = (p: Permission) => me.permissions.includes(p);
   const SUBNAV: Partial<Record<Area, { page: Page; tab?: string; label: string; href: string; badge?: number; badgeTitle?: string; show?: boolean }[]>> = {
-    kontakte: [
-      { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte", show: can("contacts:view") },
-      { page: "kontakte", tab: "angebote", label: "Offene Angebote", href: "#/kontakte/angebote", show: can("offers:view") },
+    vertrieb: [
       { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch`, show: can("leads:view") },
       { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 && can("whatsapp:view") },
+      { page: "angebote", label: "Offene Angebote", href: "#/angebote", show: can("offers:view") },
+    ],
+    kontakte: [
+      { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte", show: can("contacts:view") },
       { page: "kontakte", tab: "sperrliste", label: "Sperrliste", href: "#/kontakte/sperrliste", show: can("contacts:view") },
     ],
     marketing: [
@@ -253,17 +265,18 @@ export function App() {
     ],
   };
   const firstHref = (a: Area) => SUBNAV[a]?.find((t) => t.show !== false)?.href;
-  const kontakteBadge = (can("leads:view") ? newLeads : 0) + (can("whatsapp:view") ? Math.max(0, waUnread) : 0);
+  const vertriebBadge = (can("leads:view") ? newLeads : 0) + (can("whatsapp:view") ? Math.max(0, waUnread) : 0);
   const AREAS: { id: Area; label: string; href: string; show: boolean; badge: number; badgeTitle?: string }[] = [
     { id: "start", label: "Start", href: "#/", show: true, badge: 0 },
     {
-      id: "kontakte",
-      label: "Kontakte",
-      href: firstHref("kontakte") ?? "#/kontakte",
-      show: !!firstHref("kontakte"),
-      badge: kontakteBadge,
+      id: "vertrieb",
+      label: "Vertrieb",
+      href: firstHref("vertrieb") ?? "#/leads",
+      show: !!firstHref("vertrieb"),
+      badge: vertriebBadge,
       badgeTitle: "Neue Anfragen und ungelesene WhatsApp-Gespräche",
     },
+    { id: "kontakte", label: "Kontakte", href: firstHref("kontakte") ?? "#/kontakte", show: !!firstHref("kontakte"), badge: 0 },
     { id: "marketing", label: "Marketing", href: firstHref("marketing") ?? "#/newsletter", show: !!firstHref("marketing"), badge: 0 },
     { id: "werbung", label: "Werbung", href: "#/werbung", show: !!firstHref("werbung"), badge: 0 },
     { id: "markt", label: "Markt", href: "#/karte", show: !!firstHref("markt"), badge: 0 },
@@ -274,7 +287,8 @@ export function App() {
     blog: "blog:view",
     automationen: "automations:view",
     zielgruppen: "segments:view",
-    kontakte: contactsTab === "angebote" ? "offers:view" : "contacts:view",
+    kontakte: "contacts:view",
+    angebote: "offers:view",
     leads: "leads:view",
     whatsapp: "whatsapp:view",
     werbung: "ads:view",
@@ -308,6 +322,9 @@ export function App() {
         </nav>
         <span className="spacer" />
         <SearchPalette account={me} />
+        <button type="button" className="nav-help" onClick={() => setHelp((h) => !h)} title="Hilfe & Platzhalter" aria-label="Hilfe">
+          ?
+        </button>
         {settingsHome && (
           <a href={`#/einstellungen/${settingsHome}`} className={`nav-settings ${page === "einstellungen" ? "active" : ""}`} title="Einstellungen">
             ⚙ Einstellungen
@@ -319,8 +336,8 @@ export function App() {
         </span>
         <a href="/cdn-cgi/access/logout">Abmelden</a>
       </header>
-      {subnav && (
-        <nav className="subnav" aria-label="Unterbereiche">
+      {subnav && subnav.length > 0 && (
+        <SubNav>
           {subnav.map((t) => (
             <a key={t.href} href={t.href} className={subActive(t) ? "active" : ""}>
               {t.label}
@@ -331,9 +348,9 @@ export function App() {
               )}
             </a>
           ))}
-        </nav>
+        </SubNav>
       )}
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "angebote" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
         {pageHidden ? (
           <div className="card">
             <h1>Kein Zugriff</h1>
@@ -342,6 +359,15 @@ export function App() {
           </div>
         ) : page === "einstellungen" ? (
           <SettingsPage section={section} account={me} />
+        ) : page === "mehr" ? (
+          <MorePage
+            items={[
+              ...AREAS.filter((a) => a.show && (a.id === "werbung" || a.id === "markt")).map((a) => ({ href: a.href, label: a.label, sub: a.id === "werbung" ? "Google Ads und Meta" : "Karte, PV-Anlagen, Netzbetreiber, Regionen", icon: a.id === "werbung" ? "📈" : "🗺️" })),
+              ...(settingsHome ? [{ href: `#/einstellungen/${settingsHome}`, label: "Einstellungen", sub: "Einrichtung, Benachrichtigungen, Verbindungen", icon: "⚙️" }] : []),
+            ]}
+            onHelp={() => setHelp(true)}
+            who={`${me.name ?? me.email}${!me.setup && me.role !== "admin" ? ` · ${me.roleName}` : ""}`}
+          />
         ) : page === "blog" ? (
           <BlogPage id={blogId} account={me} />
         ) : page === "automationen" ? (
@@ -349,7 +375,9 @@ export function App() {
         ) : page === "zielgruppen" ? (
           <SegmentsPage id={segmentId} />
         ) : page === "kontakte" ? (
-          <ContactsPage tab={contactsTab} />
+          <ContactsPage tab={contactsTab} canImport={can("settings:view")} />
+        ) : page === "angebote" ? (
+          <ContactsPage tab="angebote" />
         ) : page === "leads" ? (
           <LeadsPage />
         ) : page === "whatsapp" ? (
@@ -368,11 +396,103 @@ export function App() {
           <OverviewPage account={me} leadsSince={leadsSeenAt()} />
         )}
       </main>
+      <nav className="bottomnav" aria-label="Hauptbereiche">
+        {[
+          { id: "start", href: "#/", icon: "🏠", label: "Start", badge: 0, show: true, active: area === "start" && page !== "mehr" },
+          ...AREAS.filter((a) => a.show && (a.id === "vertrieb" || a.id === "kontakte" || a.id === "marketing")).map((a) => ({
+            id: a.id,
+            href: a.href,
+            icon: a.id === "vertrieb" ? "💬" : a.id === "kontakte" ? "👥" : "✉️",
+            label: a.label,
+            badge: a.badge,
+            show: true,
+            active: area === a.id,
+          })),
+          { id: "mehr", href: "#/mehr", icon: "☰", label: "Mehr", badge: 0, show: true, active: page === "mehr" || area === "werbung" || area === "markt" || area === "einstellungen" },
+        ].map((b) => (
+          <a key={b.id} href={b.href} className={b.active ? "active" : ""}>
+            <span className="bn-icon" aria-hidden="true">
+              {b.icon}
+            </span>
+            {b.label}
+            {b.badge > 0 && <span className="nav-badge">{b.badge > 99 ? "99+" : b.badge}</span>}
+          </a>
+        ))}
+      </nav>
+      {help && <HelpDrawer onClose={() => setHelp(false)} />}
       {forbidden && (
         <div className="msg error" role="alert" style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1000, maxWidth: 380, boxShadow: "0 4px 16px rgba(0,0,0,.15)" }}>
           Dafür fehlt Ihrer Rolle ({me.roleName}) die Berechtigung. Bitte wenden Sie sich an einen Administrator.
         </div>
       )}
+    </>
+  );
+}
+
+/** Reiterleiste: wischbar, mit weichem Rand rechts, solange es weitergeht; der aktive Reiter wird sichtbar gerollt. */
+function SubNav({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+    el.querySelector<HTMLElement>("a.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  });
+  return (
+    <div className={`subnav-wrap${more ? " more" : ""}`}>
+      <nav className="subnav" aria-label="Unterbereiche" ref={ref}>
+        {children}
+      </nav>
+    </div>
+  );
+}
+
+/** Handy: seltener genutzte Bereiche hinter „Mehr“ in der unteren Leiste. */
+function MorePage({ items, onHelp, who }: { items: { href: string; label: string; sub: string; icon: string }[]; onHelp: () => void; who: string }) {
+  return (
+    <>
+      <h1>Mehr</h1>
+      <section className="card">
+        <ul className="more-list">
+          {items.map((i) => (
+            <li key={i.href}>
+              <a href={i.href}>
+                <span className="more-icon" aria-hidden="true">
+                  {i.icon}
+                </span>
+                <span className="more-text">
+                  <b>{i.label}</b>
+                  <span>{i.sub}</span>
+                </span>
+                <span aria-hidden="true">›</span>
+              </a>
+            </li>
+          ))}
+          <li>
+            <button type="button" onClick={onHelp}>
+              <span className="more-icon" aria-hidden="true">
+                ?
+              </span>
+              <span className="more-text">
+                <b>Hilfe & Platzhalter</b>
+                <span>Was bedeutet {"{{briefanrede}}"}?</span>
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+      <p className="muted small">
+        Angemeldet als {who} · <a href="/cdn-cgi/access/logout">Abmelden</a>
+      </p>
     </>
   );
 }

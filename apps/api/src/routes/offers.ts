@@ -83,7 +83,7 @@ export function offerWaState(r: Pick<Row, "wa_contact" | "wa_phone" | "wa_suppre
   return "none";
 }
 
-async function openStatuses(db: D1Database): Promise<{ id: string; name: string }[] & { asOrder?: string[] }> {
+export async function openStatuses(db: D1Database): Promise<{ id: string; name: string }[] & { asOrder?: string[] }> {
   const [all, attribution] = await Promise.all([
     db.prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE system = 'photovate' AND kind = 'deal_status' ORDER BY name`).all<{ id: string; name: string }>(),
     loadAttributionSettings(db),

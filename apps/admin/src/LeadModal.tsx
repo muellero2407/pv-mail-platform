@@ -162,8 +162,8 @@ export function LeadModal({
       <div className="modal-box contact-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={name}>
         <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
           <h2 style={{ margin: 0, flex: 1 }}>Anfrage: {name}</h2>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         {msg && <p className={`msg ${msg.kind}`}>{msg.text}</p>}

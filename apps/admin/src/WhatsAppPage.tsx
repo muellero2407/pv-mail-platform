@@ -739,9 +739,9 @@ function Lightbox({ src, downloadHref, onClose }: { src: string; downloadHref: s
         <a className="button secondary" href={downloadHref}>
           Herunterladen
         </a>
-        <button type="button" className="secondary" onClick={onClose}>
-          Schließen
-        </button>
+        <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
+          </button>
       </div>
     </div>
   );

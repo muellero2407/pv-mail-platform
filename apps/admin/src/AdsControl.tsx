@@ -104,8 +104,8 @@ export function CampaignControl({ platform, campaignId, name, onClose, onChanged
       <div className="modal-box ads-control" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Kampagne steuern: ${name}`}>
         <div className="row" style={{ alignItems: "baseline" }}>
           <h2 style={{ flex: 1, margin: 0 }}>Kampagne steuern</h2>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         <p className="muted">

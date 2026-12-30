@@ -25,7 +25,7 @@ function staticHits(account: Account): Hit[] {
     { key: "p-kontakte", group: "Seiten", icon: "👥", label: "Kontakte", href: "#/kontakte", show: p.includes("contacts:view") },
     { key: "p-anfragen", group: "Seiten", icon: "📨", label: "Anfragen", sub: "Leads", href: "#/leads", show: p.includes("leads:view") },
     { key: "p-whatsapp", group: "Seiten", icon: "💬", label: "WhatsApp", href: "#/whatsapp", show: p.includes("whatsapp:view") },
-    { key: "p-angebote", group: "Seiten", icon: "📄", label: "Offene Angebote", sub: "Angebote ohne Auftrag nachfassen", href: "#/kontakte/angebote", show: p.includes("offers:view") },
+    { key: "p-angebote", group: "Seiten", icon: "📄", label: "Offene Angebote", sub: "Angebote ohne Auftrag nachfassen", href: "#/angebote", show: p.includes("offers:view") },
     { key: "p-sperrliste", group: "Seiten", icon: "⛔", label: "Sperrliste", href: "#/kontakte/sperrliste", show: p.includes("contacts:view") },
     { key: "p-hot", group: "Seiten", icon: "🔥", label: "Heiße Kontakte", sub: "Lead-Score", href: "#/kontakte?score=hot", show: p.includes("contacts:view") },
     { key: "p-newsletter", group: "Seiten", icon: "📰", label: "Newsletter", href: "#/newsletter", show: p.includes("newsletter:view") },

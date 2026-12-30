@@ -1303,9 +1303,9 @@ function Runs({ automationId, steps }: { automationId: string; steps: Automation
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ alignItems: "center" }}>
               <h3 style={{ flex: 1 }}>Verlauf: {[open.run.first_name, open.run.last_name].filter(Boolean).join(" ") || open.run.email}</h3>
-              <button type="button" className="secondary small-button" onClick={() => setOpen(null)}>
-                Schließen
-              </button>
+              <button type="button" className="sheet-close" onClick={() => setOpen(null)} aria-label="Schließen" title="Schließen">
+            ✕
+          </button>
             </div>
             {open.log.length ? <LogList items={open.log} /> : <p className="hint">Noch keine Schritte ausgeführt.</p>}
           </div>

@@ -1,11 +1,15 @@
 import { loadBackupState } from "../backup/auto.js";
+import { openStatuses } from "../routes/offers.js";
+
+/** Offene Angebote gelten nach so vielen Tagen ohne Nachfassen als Aufgabe. */
+export const OFFER_FOLLOWUP_DAYS = 5;
 
 const DAY = 86_400_000;
 
 export type Todos = Awaited<ReturnType<typeof loadTodos>>;
 
 /** „Heute zu tun“: nur Zählungen und Newsletter-Namen (Startseite und Tageszusammenfassung). */
-export async function loadTodos(db: D1Database, raw = "", now = Date.now()) {
+export async function loadTodos(db: D1Database, raw = "", now = Date.now(), opts: { offers?: boolean } = {}) {
   const leadsSince = raw && !Number.isNaN(Date.parse(raw)) ? new Date(raw).toISOString() : new Date(now - 7 * DAY).toISOString();
   const since7 = new Date(now - 7 * DAY).toISOString();
   const since14 = new Date(now - 14 * DAY).toISOString();
@@ -52,6 +56,19 @@ export async function loadTodos(db: D1Database, raw = "", now = Date.now()) {
   const n = (r: D1Result<unknown> | undefined) => Number((r?.results[0] as { n?: number } | undefined)?.n ?? 0);
 
   const backup = await loadBackupState(db);
+  // Offene Angebote ohne Nachfassen (älter als OFFER_FOLLOWUP_DAYS, höchstens 60 Tage) und verdächtige Auftragsstatus
+  const statuses = opts.offers === false ? [] : await openStatuses(db);
+  const offers = statuses.length
+    ? await db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM crm_deals d JOIN contacts c ON c.id = d.contact_id
+           WHERE d.status_id IN (${statuses.map(() => "?").join(",")}) AND d.crm_deleted_at IS NULL AND d.archived = 0 AND c.crm_deleted_at IS NULL
+             AND coalesce(d.status_changed_at, d.crm_created_at) BETWEEN ? AND ?
+             AND NOT EXISTS (SELECT 1 FROM offer_actions a WHERE a.deal_id = d.id)`,
+        )
+        .bind(...statuses.map((s) => s.id), new Date(now - 60 * DAY).toISOString(), new Date(now - OFFER_FOLLOWUP_DAYS * DAY).toISOString())
+        .first<{ n: number }>()
+    : null;
   const backupProblem =
     backup.enabled && backup.lastError && (!backup.last || backup.lastError.at > backup.last.finishedAt) ? backup.lastError : null;
   const lastSync = (sync?.results[0] as { status: string; finished_at: string | null; started_at: string } | undefined) ?? null;
@@ -78,5 +95,8 @@ export async function loadTodos(db: D1Database, raw = "", now = Date.now()) {
     syncProblem: lastSync && lastSync.status !== "success" && lastSync.status !== "running" ? lastSync : null,
     backupProblem,
     adAccountErrors: ads?.results ?? [],
+    offersToFollowUp: Number(offers?.n ?? 0),
+    // Offene Status, die unter „Was zählt als Auftrag?“ angehakt sind – meist ein Versehen
+    orderStatusSuspicious: (statuses as { asOrder?: string[] }).asOrder ?? [],
   };
 }

@@ -68,7 +68,7 @@ const MESSAGE_STATUS: Record<string, [string, string]> = {
 const SUPPRESSION: Record<string, string> = { hard_bounce: "unzustellbar", complaint: "Beschwerde", unsubscribe: "abgemeldet", manual: "von Hand gesperrt" };
 
 /** Kontakte (alle, auch „nur bei uns“) und Sperrliste unter einem Menüpunkt. */
-export function ContactsPage({ tab }: { tab: ContactsTab }) {
+export function ContactsPage({ tab, canImport = false }: { tab: ContactsTab; canImport?: boolean }) {
   // #/kontakte?kontakt=<ID> öffnet den Kontakt direkt (z. B. aus einer Benachrichtigungs-Mail)
   const [open, setOpen] = useState<string | null>(() => /[?&]kontakt=([\w-]+)/.exec(window.location.hash)?.[1] ?? null);
   const close = useCallback(() => setOpen(null), []);
@@ -80,7 +80,14 @@ export function ContactsPage({ tab }: { tab: ContactsTab }) {
         <OffersPage />
       ) : (
         <>
-          <h1>Kontakte</h1>
+          <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+            <h1 style={{ flex: 1, margin: 0 }}>Kontakte</h1>
+            {canImport && (
+              <a className="button secondary" href="#/einstellungen/import">
+                ⤓ Importieren
+              </a>
+            )}
+          </div>
           <p className="muted">Klick auf einen Namen zeigt Einwilligungen, Projekte, empfangene Mails und Anfragen.</p>
           <ContactsCard refreshKey="" onOpen={setOpen} />
         </>
@@ -111,8 +118,8 @@ export function ContactModal({ id, onClose }: { id: string; onClose: () => void 
       <div className="modal-box contact-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={name}>
         <div className="row" style={{ alignItems: "center", marginBottom: 8 }}>
           <h2 style={{ margin: 0, flex: 1 }}>{name}</h2>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         {error && <p className="msg error">{error}</p>}

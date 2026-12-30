@@ -102,8 +102,8 @@ export function AiDraftDialog({ setup, design, onClose, onUse }: { setup: AiSetu
       <div className="modal-box" role="dialog" aria-label="Newsletter mit KI schreiben">
         <div className="row">
           <h3 style={{ flex: 1, margin: 0 }}>Newsletter mit KI schreiben</h3>
-          <button type="button" className="secondary small-button" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         <div className="blog-mode" style={{ marginTop: 14 }}>

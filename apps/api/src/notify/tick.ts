@@ -249,7 +249,7 @@ async function checkAlerts(ctx: NotifyContext, iso: string): Promise<number> {
   const db = ctx.env.DB;
   const state = (await getSetting<{ checkedAt?: string; keys?: string[] }>(db, ALERT_KEY)) ?? {};
   if (state.checkedAt && Date.parse(state.checkedAt) > ctx.now.getTime() - ALERT_EVERY_MS) return 0;
-  const t = await loadTodos(db, "", ctx.now.getTime());
+  const t = await loadTodos(db, "", ctx.now.getTime(), { offers: false });
   const items: { key: string; text: string }[] = [];
   if (t.syncProblem) items.push({ key: `sync:${t.syncProblem.started_at}`, text: `Photovate-Abgleich fehlgeschlagen (${t.syncProblem.status}).` });
   if (t.backupProblem) items.push({ key: `backup:${t.backupProblem.at}`, text: `Datensicherung fehlgeschlagen: ${t.backupProblem.message}` });
@@ -284,6 +284,7 @@ export function digestLines(t: Todos, m: TeamMember, mineUnread: number): string
   if (view && t.newLeads.count) lines.push(`${t.newLeads.count} neue Anfrage(n) seit gestern`);
   if (mineUnread) lines.push(`${mineUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten, die Ihnen zugewiesen sind`);
   else if (view && t.whatsappUnread) lines.push(`${t.whatsappUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten`);
+  if (m.permissions.includes("offers:view") && t.offersToFollowUp) lines.push(`${t.offersToFollowUp} offene(s) Angebot(e) noch nicht nachgefasst`);
   if (view && t.hotContacts) lines.push(`${t.hotContacts} Kontakt(e) in den letzten 7 Tagen „heiß“ geworden`);
   if (view && t.detractors) lines.push(`${t.detractors} kritische Bewertung(en) in den letzten 14 Tagen`);
   for (const s of t.scheduled as { name: string; scheduled_at: string }[])

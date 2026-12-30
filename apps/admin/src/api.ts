@@ -813,6 +813,8 @@ export interface Todos {
   syncProblem: { status: string; finished_at: string | null; started_at: string } | null;
   backupProblem: { at: string; message: string } | null;
   adAccountErrors: { platform: string; name: string | null; last_error: string }[];
+  offersToFollowUp: number;
+  orderStatusSuspicious: string[];
 }
 export type SetupState = "ok" | "wait" | "missing" | "manual";
 export interface SetupItem {

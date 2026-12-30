@@ -27,33 +27,52 @@ import { MyNotifications } from "./MyNotifications";
 
 export type SettingsSection = "einrichtung" | "benachrichtigungen" | "marke" | "ki" | "mediathek" | "kundenstimmen" | "platzhalter" | "themen" | "zufriedenheit" | "interessen" | "merkmale" | "felder" | "scoring" | "bestandskunden" | "besuche" | "auswertung" | "formulare" | "whatsapp" | "werbekonten" | "photovate" | "import" | "benutzer" | "system";
 
-export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "Anfragen & Bewertung" | "Verbindungen" | "Verwaltung";
+export type SettingsGroup = "Start" | "Gestaltung" | "Kontakte & Empfang" | "Vertrieb & Auswertung" | "Verbindungen" | "Verwaltung";
 
-/** Reihenfolge = Reihenfolge in der linken Leiste; Bereiche mit gleicher Gruppe stehen unter einer Überschrift. */
+/** Einzelne Bereiche (Adresse #/einstellungen/<id>, bleibt für Lesezeichen und Links gleich). */
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
   { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
   { group: "Start", perm: "view", id: "benachrichtigungen", label: "Meine Benachrichtigungen", hint: "Mails, Urlaub, Ruhezeit, WhatsApp", keywords: "mail e-mail whatsapp zugewiesen nachricht persönlich urlaub abwesend vertretung ruhezeit tageszusammenfassung unterschrift schnellantwort startseite anfrage heiß störung" },
   { group: "Gestaltung", perm: "design:view", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
-  { group: "Gestaltung", perm: "design:view", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
   { group: "Gestaltung", perm: "design:view", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },
   { group: "Gestaltung", perm: "design:view", id: "kundenstimmen", label: "Kundenstimmen", hint: "Google-Rezensionen für Newsletter", keywords: "bewertung rezension zitat" },
-  { group: "Gestaltung", perm: "design:view", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung" },
-  { group: "Empfänger & Inhalte", perm: "design:view", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung", keywords: "abmeldung häufigkeit pause" },
-  { group: "Empfänger & Inhalte", perm: "design:view", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen", keywords: "klick wärmepumpe speicher" },
-  { group: "Empfänger & Inhalte", perm: "design:view", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen", keywords: "tag" },
-  { group: "Empfänger & Inhalte", id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
-  { group: "Empfänger & Inhalte", id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)", keywords: "uwg kunden einwilligung" },
-  { group: "Empfänger & Inhalte", perm: "design:view", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung", keywords: "nps umfrage bewertung" },
-  { group: "Anfragen & Bewertung", id: "formulare", label: "Formulare & Anfrage-Quellen", hint: "Website, Google Ads, Meta", keywords: "einbau code borlabs werbe-klick turnstile lead" },
-  { group: "Anfragen & Bewertung", id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm", keywords: "punkte heiß warm" },
-  { group: "Anfragen & Bewertung", id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website", keywords: "borlabs tracking" },
-  { group: "Anfragen & Bewertung", id: "auswertung", label: "Auswertung", hint: "Was als Auftrag zählt, Zeitfenster", keywords: "auftrag status attribution" },
+  { group: "Gestaltung", perm: "design:view", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
+  { group: "Gestaltung", perm: "design:view", id: "platzhalter", label: "Platzhalter", hint: "Persönliche Angaben in E-Mails", keywords: "vorname anrede personalisierung hilfe" },
+  { group: "Kontakte & Empfang", id: "felder", label: "Eigene Felder", hint: "Eigene Kontaktfelder, Stufen, CSV-Import" },
+  { group: "Kontakte & Empfang", perm: "design:view", id: "merkmale", label: "Merkmale", hint: "Feste Liste für Automationen", keywords: "tag" },
+  { group: "Kontakte & Empfang", perm: "design:view", id: "interessen", label: "Interessen", hint: "Auswahl für Klick-Interessen", keywords: "klick wärmepumpe speicher" },
+  { group: "Kontakte & Empfang", perm: "design:view", id: "themen", label: "Newsletter-Themen", hint: "Themenwahl statt Abmeldung", keywords: "abmeldung häufigkeit pause" },
+  { group: "Kontakte & Empfang", id: "bestandskunden", label: "Bestandskunden", hint: "Werbung an Kunden (§ 7 Abs. 3 UWG)", keywords: "uwg kunden einwilligung" },
+  { group: "Kontakte & Empfang", perm: "design:view", id: "zufriedenheit", label: "Zufriedenheit (NPS)", hint: "Umfrage, Auswertung, Google-Bewertung", keywords: "nps umfrage bewertung" },
+  { group: "Vertrieb & Auswertung", id: "auswertung", label: "Was zählt als Auftrag?", hint: "Wichtig für Angebote, Kunden, Werbung", keywords: "auftrag status attribution auswertung won zeitfenster" },
+  { group: "Vertrieb & Auswertung", id: "formulare", label: "Formulare & Anfrage-Quellen", hint: "Website, Google Ads, Meta", keywords: "einbau code borlabs werbe-klick turnstile lead" },
+  { group: "Vertrieb & Auswertung", id: "scoring", label: "Lead-Scoring", hint: "Punkte je Aktion, heiß/warm", keywords: "punkte heiß warm" },
+  { group: "Vertrieb & Auswertung", id: "besuche", label: "Website-Besuche", hint: "Bekannte Kontakte auf der Website", keywords: "borlabs tracking" },
   { group: "Verbindungen", id: "photovate", label: "Photovate", hint: "Abgleich, Listen, Rückübertragung", keywords: "crm abgleich sync" },
-  { group: "Verbindungen", id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta (Kennzahlen)", keywords: "google meta facebook conversions" },
-  { group: "Verbindungen", id: "whatsapp", label: "WhatsApp", hint: "Cloud API, Einrichtung", keywords: "meta chat" },
-  { group: "Verbindungen", id: "import", label: "Importe", hint: "HubSpot-Kontakte", keywords: "hubspot csv" },
+  { group: "Verbindungen", id: "werbekonten", label: "Werbekonten", hint: "Google Ads, Meta, Conversions", keywords: "google meta facebook conversions" },
+  { group: "Verbindungen", id: "whatsapp", label: "WhatsApp", hint: "Verbindung, Eisbrecher, Vorlagen", keywords: "meta chat einwilligung eisbrecher vorlage" },
   { group: "Verwaltung", perm: "users", id: "benutzer", label: "Benutzer & Rollen", hint: "Wer darf was im Cockpit", keywords: "rolle rollen rechte zugang berechtigung sichtbar" },
-  { group: "Verwaltung", id: "system", label: "System", hint: "Status, Testmail, Datensicherung", keywords: "sicherung backup testmail" },
+  { group: "Verwaltung", id: "system", label: "Status & Sicherung", hint: "Status, Testmail, Datensicherung", keywords: "sicherung backup testmail" },
+  { group: "Verwaltung", id: "import", label: "Importe", hint: "HubSpot-Kontakte", keywords: "hubspot csv import" },
+];
+
+/** Seiten der linken Leiste: Zusammengehöriges liegt als Reiter auf einer Seite. Platzhalter = Hilfe (? oben), nicht in der Leiste. */
+export const SETTINGS_PAGES: { label: string; hint: string; group: SettingsGroup; sections: SettingsSection[] }[] = [
+  { group: "Start", label: "Einrichtung", hint: "Was noch einzurichten ist", sections: ["einrichtung"] },
+  { group: "Start", label: "Meine Benachrichtigungen", hint: "Mails, Urlaub, Ruhezeit", sections: ["benachrichtigungen"] },
+  { group: "Gestaltung", label: "Marke, Bilder & Kundenstimmen", hint: "Markenvorlagen · Mediathek · Kundenstimmen", sections: ["marke", "mediathek", "kundenstimmen"] },
+  { group: "Gestaltung", label: "KI-Texte", hint: "Modell und Schreibstil", sections: ["ki"] },
+  { group: "Kontakte & Empfang", label: "Felder, Merkmale & Interessen", hint: "Eigene Felder · Merkmale · Interessen", sections: ["felder", "merkmale", "interessen"] },
+  { group: "Kontakte & Empfang", label: "Newsletter-Empfang", hint: "Themen · Bestandskunden (§ 7 UWG)", sections: ["themen", "bestandskunden"] },
+  { group: "Kontakte & Empfang", label: "Zufriedenheit (NPS)", hint: "Umfrage, Google-Bewertung", sections: ["zufriedenheit"] },
+  { group: "Vertrieb & Auswertung", label: "Was zählt als Auftrag?", hint: "Wichtig für Angebote, Kunden, Werbung", sections: ["auswertung"] },
+  { group: "Vertrieb & Auswertung", label: "Formulare & Anfrage-Quellen", hint: "Website, Google Ads, Meta", sections: ["formulare"] },
+  { group: "Vertrieb & Auswertung", label: "Lead-Scoring & Website-Besuche", hint: "Punkte, heiß/warm, Besuche", sections: ["scoring", "besuche"] },
+  { group: "Verbindungen", label: "Photovate", hint: "Abgleich, Rückübertragung", sections: ["photovate"] },
+  { group: "Verbindungen", label: "Werbekonten", hint: "Google Ads, Meta, Conversions", sections: ["werbekonten"] },
+  { group: "Verbindungen", label: "WhatsApp", hint: "Verbindung, Eisbrecher, Vorlagen", sections: ["whatsapp"] },
+  { group: "Verwaltung", label: "Benutzer & Rollen", hint: "Wer darf was", sections: ["benutzer"] },
+  { group: "Verwaltung", label: "System & Datensicherung", hint: "Status, Sicherung, Importe", sections: ["system", "import"] },
 ];
 
 /** Einstellungsbereiche, die jemand mit diesen Rechten bearbeiten darf (ohne Angabe: Systemeinstellungen). */
@@ -61,17 +80,24 @@ export const visibleSettings = (account: Account) => SETTINGS_SECTIONS.filter((s
 
 export function SettingsPage({ section, account }: { section: SettingsSection; account: Account }) {
   const sections = visibleSettings(account);
+  const visible = new Set(sections.map((s) => s.id));
+  const byId = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]));
   const email = account.email;
-  const allowed = sections.some((s) => s.id === section);
+  const allowed = visible.has(section);
   const [filter, setFilter] = useState("");
   const q = filter.trim().toLowerCase();
-  const matching = q ? sections.filter((s) => `${s.label} ${s.hint} ${s.group} ${s.keywords ?? ""}`.toLowerCase().includes(q)) : sections;
-  const groups: [SettingsGroup, typeof sections][] = [];
-  for (const s of matching) {
+  // Seiten mit mindestens einem sichtbaren Reiter; die Suche findet auch Begriffe einzelner Reiter.
+  const pages = SETTINGS_PAGES.map((p) => ({ ...p, tabs: p.sections.filter((id) => visible.has(id)) })).filter((p) => p.tabs.length > 0);
+  const text = (p: (typeof pages)[number]) =>
+    [p.label, p.hint, p.group, ...p.tabs.map((id) => `${byId.get(id)?.label ?? ""} ${byId.get(id)?.hint ?? ""} ${byId.get(id)?.keywords ?? ""}`)].join(" ").toLowerCase();
+  const matching = q ? pages.filter((p) => text(p).includes(q)) : pages;
+  const groups: [SettingsGroup, typeof pages][] = [];
+  for (const p of matching) {
     const last = groups[groups.length - 1];
-    if (last && last[0] === s.group) last[1].push(s);
-    else groups.push([s.group, [s]]);
+    if (last && last[0] === p.group) last[1].push(p);
+    else groups.push([p.group, [p]]);
   }
+  const current = pages.find((p) => p.tabs.includes(section));
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Einstellungen">
@@ -87,10 +113,10 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
         {groups.map(([group, items]) => (
           <div key={group} className="settings-group">
             {group !== "Start" && <div className="settings-group-title">{group}</div>}
-            {items.map((s) => (
-              <a key={s.id} href={`#/einstellungen/${s.id}`} className={s.id === section ? "active" : ""}>
-                <span>{s.label}</span>
-                <small>{s.hint}</small>
+            {items.map((p) => (
+              <a key={p.label} href={`#/einstellungen/${p.tabs[0]}`} className={p === current ? "active" : ""}>
+                <span>{p.label}</span>
+                <small>{p.hint}</small>
               </a>
             ))}
           </div>
@@ -98,6 +124,15 @@ export function SettingsPage({ section, account }: { section: SettingsSection; a
         {!groups.length && <p className="hint" style={{ padding: "4px 10px" }}>Nichts gefunden.</p>}
       </nav>
       <div className="settings-body">
+        {current && current.tabs.length > 1 && (
+          <nav className="settings-tabs" aria-label={current.label}>
+            {current.tabs.map((id) => (
+              <a key={id} href={`#/einstellungen/${id}`} className={id === section ? "active" : ""}>
+                {byId.get(id)?.label}
+              </a>
+            ))}
+          </nav>
+        )}
         {!allowed ? (
           <section className="card">
             <h1>Keine Berechtigung</h1>

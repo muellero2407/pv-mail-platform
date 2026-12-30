@@ -7,7 +7,7 @@
 
 export type DigestMode = "off" | "daily" | "weekdays";
 export type WaStartFilter = "open" | "mine";
-export type StartPage = "start" | "kontakte" | "leads" | "whatsapp" | "newsletter" | "automationen" | "werbung" | "karte";
+export type StartPage = "start" | "kontakte" | "leads" | "whatsapp" | "angebote" | "newsletter" | "automationen" | "werbung" | "karte";
 
 export interface UserPrefs {
   /** E-Mail, wenn mir ein WhatsApp-Gespräch zugewiesen wird. */
@@ -102,6 +102,7 @@ export const START_PAGES: { id: StartPage; label: string; hash: string }[] = [
   { id: "kontakte", label: "Kontakte", hash: "#/kontakte" },
   { id: "leads", label: "Anfragen", hash: "#/leads" },
   { id: "whatsapp", label: "WhatsApp-Postfach", hash: "#/whatsapp" },
+  { id: "angebote", label: "Offene Angebote", hash: "#/angebote" },
   { id: "newsletter", label: "Newsletter", hash: "#/newsletter" },
   { id: "automationen", label: "Automationen", hash: "#/automationen" },
   { id: "werbung", label: "Werbung", hash: "#/werbung" },

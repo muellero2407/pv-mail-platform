@@ -100,8 +100,8 @@ export function AiImageDialog({ setup, text, onClose, onUse, onLibrary }: { setu
       <div className="modal-box" role="dialog" aria-label="Bild für den Newsletter">
         <div className="row">
           <h3 style={{ flex: 1, margin: 0 }}>Bild für den Newsletter</h3>
-          <button type="button" className="secondary small-button" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         <div className="blog-mode" style={{ marginTop: 14 }}>

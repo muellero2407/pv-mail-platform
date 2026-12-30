@@ -217,8 +217,8 @@ export function PreviewModal({
               Handy
             </button>
           </div>
-          <button type="button" className="secondary" onClick={onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         {error && <p className="msg error">{error}</p>}

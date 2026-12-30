@@ -115,8 +115,8 @@ export function MarketUnitsModal(props: { plz: string; place: string | null; fil
           <h2 style={{ margin: 0, flex: 1 }}>
             PV-Anlagen in {props.plz} {props.place ?? ""}
           </h2>
-          <button type="button" className="secondary" onClick={props.onClose}>
-            Schließen
+          <button type="button" className="sheet-close" onClick={props.onClose} aria-label="Schließen" title="Schließen">
+            ✕
           </button>
         </div>
         {error && <p className="msg error">{error}</p>}
