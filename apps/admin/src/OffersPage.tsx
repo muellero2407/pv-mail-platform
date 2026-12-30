@@ -30,6 +30,7 @@ interface OffersData {
   offers: Offer[];
   truncated: boolean;
   syncSince: string;
+  statusesAsOrder?: string[];
   mail: { subject: string; body: string; defaults: { subject: string; body: string }; sender: string; link: string; linkText: string; gapDays: number };
 }
 type MailResult = { sent: number; skipped: { dealId: string; reason: string }[]; failed: { dealId: string; reason: string }[] };
@@ -203,6 +204,13 @@ export function OffersPage() {
       <div className="card offer-filters">
         <div>
           <div className="offer-filter-title">Projektstatus</div>
+          {data && (data.statusesAsOrder?.length ?? 0) > 0 && (
+            <p className="msg warn small" style={{ margin: "4px 0 8px" }}>
+              {data.statuses.length === 0 ? "Keine offenen Status übrig: " : "Ausgeblendet, weil als Auftrag markiert: "}
+              {data.statusesAsOrder!.map((n) => `„${n}“`).join(", ")}.{" "}
+              Unter <a href="#/einstellungen/auswertung">Einstellungen → Auswertung</a> sollten nur Status angehakt sein, die wirklich einen Auftrag bedeuten (z. B. „Won“).
+            </p>
+          )}
           <div className="chips">
             {(data?.statuses ?? []).map((s) => (
               <button key={s.id} type="button" className={`chip ${statusIds.includes(s.id) ? "on" : ""}`} onClick={() => toggleStatus(s.id)}>

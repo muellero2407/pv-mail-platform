@@ -81,13 +81,17 @@ export function offerWaState(r: Pick<Row, "wa_contact" | "wa_phone" | "wa_suppre
   return "none";
 }
 
-async function openStatuses(db: D1Database): Promise<{ id: string; name: string }[]> {
+async function openStatuses(db: D1Database): Promise<{ id: string; name: string }[] & { asOrder?: string[] }> {
   const [all, attribution] = await Promise.all([
     db.prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE system = 'photovate' AND kind = 'deal_status' ORDER BY name`).all<{ id: string; name: string }>(),
     loadAttributionSettings(db),
   ]);
   const orders = new Set(attribution.orderStatusIds);
-  return all.results.filter((s) => !orders.has(s.id) && !CLOSED_NAME.test(s.name.trim()));
+  const open = all.results.filter((s) => !CLOSED_NAME.test(s.name.trim()));
+  const out: { id: string; name: string }[] & { asOrder?: string[] } = open.filter((s) => !orders.has(s.id));
+  // Namen offener Status, die unter Einstellungen → Auswertung als „Auftrag“ markiert sind (Hinweis in der Oberfläche)
+  out.asOrder = open.filter((s) => orders.has(s.id)).map((s) => s.name);
+  return out;
 }
 
 async function loadMailText(db: D1Database): Promise<OfferMailText> {
@@ -230,6 +234,7 @@ export function offerRoutes(deps: AppDeps) {
       offers,
       truncated: rows.results.length >= MAX_ROWS,
       syncSince: "2026-12-09",
+      statusesAsOrder: statuses.asOrder ?? [],
       mail: { ...mail, defaults: DEFAULT_OFFER_MAIL, sender, link: waChatLink(consent.businessPhone, consent.linkText), linkText: consent.linkText, gapDays: OFFER_MAIL_GAP_DAYS },
     });
   });
