@@ -697,4 +697,19 @@ export const workspaceApi = {
   markSetup: (id: string, done: boolean) =>
     request<{ items: SetupItem[] }>(`/api/admin/workspace/setup/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ done }) }),
   search: (q: string) => request<SearchResult>(`/api/admin/workspace/search?q=${encodeURIComponent(q)}`),
+  start: (leadsSince?: string | null) =>
+    request<StartTiles>(`/api/admin/workspace/start${leadsSince ? `?leadsSince=${encodeURIComponent(leadsSince)}` : ""}`),
 };
+
+export interface StartTiles {
+  leads: { id: string; source: string; formName: string | null; receivedAt: string; contactId: string | null; name: string; place: string; isNew: boolean }[];
+  leadsNew: number;
+  whatsapp: {
+    configured: boolean;
+    open: number;
+    unread: number;
+    mine: number;
+    threads: { id: string; name: string; preview: string | null; lastMessageAt: string; unread: number; assignedTo: string | null; mine: boolean; topic: string | null }[];
+  };
+  automationsActive: number;
+}

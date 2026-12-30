@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { loadBrand } from "../brand/settings.js";
 import { loadBackupState } from "../backup/auto.js";
 import { loadTodos } from "../workspace/todos.js";
+import { whatsAppConfig } from "../whatsapp/client.js";
 import { loadAttributionSettings } from "../tracking/attribution.js";
 import { loadSurveySettings } from "../survey/store.js";
 import { loadWebVisitSettings } from "../web/visits.js";
@@ -19,6 +20,82 @@ export function workspaceRoutes() {
 
   // ---------- Heute zu tun ----------
   app.get("/todos", async (c) => c.json(await loadTodos(c.env.DB, c.req.query("leadsSince") ?? "")));
+
+  // ---------- Startseite: Kacheln WhatsApp + neueste Anfragen ----------
+  app.get("/start", async (c) => {
+    const db = c.env.DB;
+    const me = c.get("user").email.toLowerCase();
+    const raw = c.req.query("leadsSince") ?? "";
+    const since = raw && !Number.isNaN(Date.parse(raw)) ? new Date(raw).toISOString() : new Date(Date.now() - 7 * DAY).toISOString();
+    const [leads, leadsNew, threads, waCounts, automations] = await db.batch([
+      db.prepare(
+        `SELECT l.id, l.source, l.form_name, l.received_at, l.contact_data, l.contact_id, l.status,
+                c.first_name, c.last_name, c.company, c.postal_code, c.city
+         FROM leads l INDEXED BY idx_leads_received LEFT JOIN contacts c ON c.id = l.contact_id
+         WHERE l.received_at > '' AND l.is_test = 0 AND l.status <> 'duplicate'
+         ORDER BY l.received_at DESC LIMIT 6`,
+      ),
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM leads INDEXED BY idx_leads_received WHERE received_at > ? AND is_test = 0 AND status <> 'duplicate'`)
+        .bind(since),
+      db.prepare(
+        `SELECT t.id, t.profile_name, t.wa_phone, t.last_preview, t.last_message_at, t.unread, t.assigned_to, t.topic,
+                c.first_name, c.last_name, c.company
+         FROM wa_threads t INDEXED BY idx_wa_threads_last LEFT JOIN contacts c ON c.id = t.contact_id
+         WHERE t.last_message_at > '' AND t.status = 'open' ORDER BY t.last_message_at DESC LIMIT 5`,
+      ),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS open, coalesce(SUM(unread > 0), 0) AS unread, coalesce(SUM(assigned_to = ?), 0) AS mine
+           FROM wa_threads WHERE status = 'open'`,
+        )
+        .bind(me),
+      db.prepare(`SELECT COUNT(*) AS n FROM automations WHERE status = 'active'`),
+    ]);
+    const name = (r: Record<string, unknown>, cd: Record<string, unknown>) =>
+      [cd.first_name ?? r.first_name, cd.last_name ?? r.last_name].filter(Boolean).join(" ") || String(cd.company ?? r.company ?? "") || "";
+    const parse = (v: unknown): Record<string, unknown> => {
+      try {
+        return typeof v === "string" && v ? (JSON.parse(v) as Record<string, unknown>) : {};
+      } catch {
+        return {};
+      }
+    };
+    const wa = (waCounts?.results[0] ?? {}) as { open?: number; unread?: number; mine?: number };
+    return c.json({
+      leads: ((leads?.results ?? []) as Record<string, unknown>[]).map((r) => {
+        const cd = parse(r.contact_data);
+        return {
+          id: r.id,
+          source: r.source,
+          formName: r.form_name,
+          receivedAt: r.received_at,
+          contactId: r.contact_id,
+          name: name(r, cd),
+          place: [cd.postal_code ?? r.postal_code, cd.city ?? r.city].filter(Boolean).join(" "),
+          isNew: String(r.received_at) > since,
+        };
+      }),
+      leadsNew: Number((leadsNew?.results[0] as { n?: number } | undefined)?.n ?? 0),
+      whatsapp: {
+        configured: !!whatsAppConfig(c.env),
+        open: Number(wa.open ?? 0),
+        unread: Number(wa.unread ?? 0),
+        mine: Number(wa.mine ?? 0),
+        threads: ((threads?.results ?? []) as Record<string, unknown>[]).map((t) => ({
+          id: t.id,
+          name: name(t, {}) || t.profile_name || t.wa_phone || "Unbekannt",
+          preview: t.last_preview,
+          lastMessageAt: t.last_message_at,
+          unread: Number(t.unread ?? 0),
+          assignedTo: t.assigned_to,
+          mine: t.assigned_to === me,
+          topic: t.topic,
+        })),
+      },
+      automationsActive: Number((automations?.results[0] as { n?: number } | undefined)?.n ?? 0),
+    });
+  });
 
   // ---------- Einrichtung (Ampel) ----------
   app.get("/setup", async (c) => {

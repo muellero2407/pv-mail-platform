@@ -47,6 +47,13 @@ describe("Arbeitsplatz: Heute zu tun, Einrichtung, Schnellsuche", () => {
     expect(t.newLeads.count).toBeGreaterThanOrEqual(1);
     expect(t.whatsappUnread).toBeGreaterThanOrEqual(1);
     expect(Array.isArray(t.running)).toBe(true);
+
+    const st = await app.request(`/api/admin/workspace/start?leadsSince=${encodeURIComponent(since)}`, { headers: h }, e);
+    expect(st.status).toBe(200);
+    const s = (await st.json()) as { leads: { id: string; isNew: boolean }[]; leadsNew: number; whatsapp: { open: number; unread: number; threads: unknown[] } };
+    expect(s.leads.find((l) => l.id === leadId)?.isNew).toBe(true);
+    expect(s.leadsNew).toBeGreaterThanOrEqual(1);
+    expect(s.whatsapp.unread).toBeGreaterThanOrEqual(1);
   });
 
   it("zeigt die Einrichtung und merkt sich von Hand erledigte Schritte", async () => {
