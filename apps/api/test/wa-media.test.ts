@@ -32,6 +32,9 @@ async function auth(): Promise<Record<string, string>> {
 }
 
 const IMG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6, 7, 8]);
+async function hexsha(bytes: Uint8Array) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function b64sha(bytes: Uint8Array) {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return btoa(String.fromCharCode(...d));
@@ -53,7 +56,7 @@ const fakeGraph = async (url: string, init?: RequestInit) => {
       messaging_product: "whatsapp",
       url: `https://lookaside.example.test/${m[1]}`,
       mime_type: f.mime,
-      sha256: await b64sha(f.bytes),
+      sha256: await hexsha(f.bytes), // Meta liefert beim Abruf Hex (im Webhook Base64)
       file_size: String(f.size ?? f.bytes.byteLength),
       id: m[1],
     });
@@ -193,5 +196,21 @@ describe("WhatsApp – Dateien", () => {
     await runWhatsAppMediaTick(waEnv, { fetchFn: fakeGraph, now: new Date(Date.now() + 8 * 86_400_000) });
     const r2 = await env.DB.prepare(`SELECT m.media_status FROM wa_messages m JOIN wa_threads t ON t.id = m.thread_id WHERE t.wa_user_id = ?`).bind(u2).first<{ media_status: string }>();
     expect(r2?.media_status).toBe("expired");
+  });
+});
+
+describe("WhatsApp – Prüfsumme", () => {
+  it("akzeptiert Hex (Abruf) und Base64 (Webhook), lehnt Abweichungen ab", async () => {
+    const { sha256Matches } = await import("../src/whatsapp/media.js");
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", IMG));
+    const hex = [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const b64 = btoa(String.fromCharCode(...d));
+    const forms = { hex, b64: b64.replace(/=+$/, "") };
+    expect(sha256Matches(forms, [hex.toUpperCase(), null])).toBe(true);
+    expect(sha256Matches(forms, [null, b64])).toBe(true);
+    expect(sha256Matches(forms, [hex, b64])).toBe(true);
+    expect(sha256Matches(forms, [null, undefined])).toBe(true);
+    expect(sha256Matches(forms, ["0".repeat(64)])).toBe(false);
+    expect(sha256Matches(forms, ["AAAA"])).toBe(false);
   });
 });

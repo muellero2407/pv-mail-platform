@@ -28,11 +28,26 @@ export async function saveWaMediaSettings(db: D1Database, s: WaMediaSettings, no
     .run();
 }
 
-async function sha256Base64(bytes: Uint8Array): Promise<string> {
+/**
+ * Prüfsumme in beiden Schreibweisen, die Meta verwendet: Webhook-Objekte liefern Base64,
+ * der Abruf `GET /<MEDIA_ID>` liefert Hex.
+ */
+async function sha256Forms(bytes: Uint8Array): Promise<{ hex: string; b64: string }> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   let bin = "";
-  for (const b of d) bin += String.fromCharCode(b);
-  return btoa(bin);
+  let hex = "";
+  for (const b of d) {
+    bin += String.fromCharCode(b);
+    hex += b.toString(16).padStart(2, "0");
+  }
+  return { hex, b64: btoa(bin).replace(/=+$/, "") };
+}
+
+/** Passt die Datei zu einer der angegebenen Prüfsummen (Hex oder Base64)? Ohne Angabe: ja. */
+export function sha256Matches(forms: { hex: string; b64: string }, expected: (string | null | undefined)[]): boolean {
+  const given = expected.map((e) => (e ?? "").trim()).filter(Boolean);
+  if (!given.length) return true;
+  return given.some((e) => (/^[0-9a-f]{64}$/i.test(e) ? e.toLowerCase() === forms.hex : e.replace(/=+$/, "") === forms.b64));
 }
 
 interface DueRow {
@@ -110,8 +125,7 @@ export async function runWhatsAppMediaTick(env: Env, opts: { now?: Date; fetchFn
         out.failed++;
         continue;
       }
-      const expected = meta.sha256 ?? r.media_sha256;
-      if (expected && (await sha256Base64(dl.bytes)).replace(/=+$/, "") !== expected.replace(/=+$/, "")) {
+      if (!sha256Matches(await sha256Forms(dl.bytes), [meta.sha256, r.media_sha256])) {
         throw new WhatsAppError("Prüfsumme stimmt nicht", null, 502);
       }
       const mime = (meta.mime ?? r.media_mime ?? "").split(";")[0]!.trim().toLowerCase();
