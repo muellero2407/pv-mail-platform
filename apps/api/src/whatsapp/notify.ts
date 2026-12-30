@@ -10,7 +10,7 @@ import { WA_MESSAGE_MAIL_GAP_MIN, WA_TYPE_LABEL } from "@pv/shared";
 import type { Env } from "../env.js";
 import type { MailProvider } from "../mail/mail-provider.js";
 import { createMailProvider } from "../mail/factory.js";
-import { SendService } from "../mail/send-service.js";
+import { deliverNotice, notifyContext, type NotifyContext } from "../notify/team.js";
 import { loadUserPrefs } from "../auth/user-prefs.js";
 
 const CURSOR_KEY = "wa_notify_cursor";
@@ -24,7 +24,6 @@ async function setCursor(db: D1Database, value: number, iso: string) {
     .run();
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export async function runWhatsAppNotifyTick(env: Env, opts: { now?: Date; provider?: MailProvider } = {}): Promise<number> {
   if (env.WORKER_ROLE === "public") return 0;
@@ -57,6 +56,7 @@ export async function runWhatsAppNotifyTick(env: Env, opts: { now?: Date; provid
   if (cursor === start) return 0;
 
   let mail: MailProvider | null = opts.provider ?? null;
+  let ctx: NotifyContext | null = null;
   let sent = 0;
   const gapStart = new Date(now.getTime() - WA_MESSAGE_MAIL_GAP_MIN * 60_000).toISOString();
   try {
@@ -82,25 +82,18 @@ export async function runWhatsAppNotifyTick(env: Env, opts: { now?: Date; provid
       const name = [t.first_name, t.last_name].filter(Boolean).join(" ") || t.company || t.profile_name || t.wa_phone || "Unbekannt";
       const text0 = msg.type === "text" ? (msg.body ?? "") : msg.body || WA_TYPE_LABEL[msg.type as keyof typeof WA_TYPE_LABEL] || "Nachricht";
       const preview = text0.length > 300 ? `${text0.slice(0, 297)}…` : text0;
-      const base = (env.ADMIN_BASE_URL ?? "").replace(/\/+$/, "");
-      const link = base ? `${base}/#/whatsapp/${t.id}` : null;
       const more = msg.count > 1 ? ` (${msg.count} neue Nachrichten)` : "";
-      const subject = `WhatsApp: neue Nachricht von ${name}`.slice(0, 200);
-      const foot = "Sie bekommen diese Mail, weil Ihnen das Gespräch zugewiesen ist. Abbestellen: Einstellungen → Meine Benachrichtigungen.";
-      const text = [`${name} hat Ihnen auf WhatsApp geschrieben${more}:`, "", preview, "", ...(link ? [`Antworten: ${link}`, ""] : []), foot].join("\n");
-      const html = `<!doctype html><html lang="de"><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433">
-<p style="font-size:14px"><strong>${esc(name)}</strong> hat Ihnen auf WhatsApp geschrieben${esc(more)}:</p>
-<div style="background:#f0f2f5;border-radius:8px;padding:10px 14px;font-size:14px;white-space:pre-wrap">${esc(preview)}</div>
-${link ? `<p><a href="${esc(link)}" style="display:inline-block;background:#25a35a;color:#fff;text-decoration:none;padding:10px 18px;border-radius:20px;font-size:14px">Gespräch öffnen</a></p>` : ""}
-<p style="font-size:12px;color:#5b6475">${esc(foot)}</p>
-</body></html>`;
-      try {
-        const r = await new SendService(env, (mail ??= createMailProvider(env))).sendEmail({ to: t.assigned_to, subject, text, html, kind: "transactional", contactId: null });
-        if (r.status === "sent") sent++;
-        else console.warn("WhatsApp-Benachrichtigung nicht gesendet:", r.status);
-      } catch (e) {
-        console.error("WhatsApp-Benachrichtigung fehlgeschlagen:", e instanceof Error ? e.message : String(e));
-      }
+      // Abwesenheit (→ Vertretung) und Ruhezeit (→ gesammelt) regelt deliverNotice.
+      ctx ??= await notifyContext(env, () => (mail ??= createMailProvider(env)), now);
+      const r = await deliverNotice(ctx, t.assigned_to, {
+        kind: "wa_message",
+        subject: `WhatsApp: neue Nachricht von ${name}`,
+        intro: `${name} hat Ihnen auf WhatsApp geschrieben${more}:`,
+        quote: preview,
+        path: `#/whatsapp/${t.id}`,
+        linkLabel: "Gespräch öffnen",
+      });
+      if (r === "sent") sent++;
     }
   } finally {
     await setCursor(db, cursor, iso);

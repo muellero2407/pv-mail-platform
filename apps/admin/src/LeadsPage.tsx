@@ -92,7 +92,8 @@ export function LeadsPage({ mode = "list" }: { mode?: "list" | "setup" }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [openLead, setOpenLead] = useState<string | null>(null);
+  // #/leads?anfrage=<ID> öffnet die Anfrage direkt (z. B. aus einer Benachrichtigungs-Mail)
+  const [openLead, setOpenLead] = useState<string | null>(() => /[?&]anfrage=([\w-]+)/.exec(window.location.hash)?.[1] ?? null);
   const [openContact, setOpenContact] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 

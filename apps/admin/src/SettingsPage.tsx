@@ -32,7 +32,7 @@ export type SettingsGroup = "Start" | "Gestaltung" | "Empfänger & Inhalte" | "A
 /** Reihenfolge = Reihenfolge in der linken Leiste; Bereiche mit gleicher Gruppe stehen unter einer Überschrift. */
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; hint: string; group: SettingsGroup; keywords?: string; perm?: Permission }[] = [
   { group: "Start", id: "einrichtung", label: "Einrichtung", hint: "Was noch einzurichten ist", keywords: "ampel anleitung token schlüssel" },
-  { group: "Start", perm: "view", id: "benachrichtigungen", label: "Meine Benachrichtigungen", hint: "Welche Mails Sie bekommen", keywords: "mail e-mail whatsapp zugewiesen nachricht persönlich" },
+  { group: "Start", perm: "view", id: "benachrichtigungen", label: "Meine Benachrichtigungen", hint: "Mails, Urlaub, Ruhezeit, WhatsApp", keywords: "mail e-mail whatsapp zugewiesen nachricht persönlich urlaub abwesend vertretung ruhezeit tageszusammenfassung unterschrift schnellantwort startseite anfrage heiß störung" },
   { group: "Gestaltung", perm: "content.edit", id: "marke", label: "Markenvorlagen", hint: "Farben, Schriften, Logo, Fußzeile", keywords: "logo farbe schrift anschrift fußzeile footer design" },
   { group: "Gestaltung", perm: "content.edit", id: "ki", label: "KI-Texte", hint: "Modell und Schreibstil für Blog und Newsletter", keywords: "gemini chatgpt openai modell stil ton anrede" },
   { group: "Gestaltung", perm: "content.edit", id: "mediathek", label: "Mediathek", hint: "Bilder ansehen, hochladen, löschen", keywords: "bild foto upload" },

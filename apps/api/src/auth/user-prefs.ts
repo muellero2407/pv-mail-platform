@@ -25,3 +25,9 @@ export async function saveUserPrefs(db: D1Database, email: string, prefs: UserPr
     .bind(KEY, JSON.stringify(all), now)
     .run();
 }
+
+/** Alle gespeicherten Einstellungen (E-Mail → Einstellungen). */
+export async function loadAllUserPrefs(db: D1Database): Promise<Map<string, UserPrefs>> {
+  const all = await loadAll(db);
+  return new Map(Object.entries(all).map(([k, v]) => [k.toLowerCase(), normalizeUserPrefs(v)]));
+}

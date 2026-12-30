@@ -594,6 +594,8 @@ export interface WaThread {
 export interface WaTeamMember {
   email: string;
   name: string | null;
+  /** Gerade abwesend bis einschließlich (JJJJ-MM-TT). */
+  awayUntil?: string | null;
 }
 export interface WaIceBreakerItem {
   id?: string;

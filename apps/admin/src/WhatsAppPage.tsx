@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
-import { normalizeWaIceBreakers } from "@pv/shared";
+import { normalizeWaIceBreakers, withWaSignature } from "@pv/shared";
+import { useMyPrefs } from "./myPrefs";
 
 const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const DATE = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Berlin" });
@@ -99,13 +100,24 @@ function windowLabel(t: WaThread): string {
 function memberLabel(email: string | null | undefined, team: WaTeamMember[]): string {
   if (!email) return "";
   const m = team.find((x) => x.email.toLowerCase() === email.toLowerCase());
-  return m?.name?.split(/\s+/)[0] || email.split("@")[0]!;
+  return (m?.name?.split(/\s+/)[0] || email.split("@")[0]!) + (m?.awayUntil ? ` (Urlaub bis ${awayDate(m.awayUntil)})` : "");
 }
+
+const awayDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
 
 type WaFilter = "open" | "mine" | "unassigned" | "unread" | "done" | "all";
 
 export function WhatsAppPage({ id }: { id: string | null }) {
+  const [chosenBefore] = useState(() => sessionStorage.getItem("pv.waFilter") !== null);
   const [filter, setFilter] = useState<WaFilter>(() => (sessionStorage.getItem("pv.waFilter") as WaFilter) ?? "open");
+  const prefs = useMyPrefs();
+  // Ohne eigene Wahl in dieser Sitzung: Startfilter aus „Meine Benachrichtigungen“.
+  const startApplied = useRef(false);
+  useEffect(() => {
+    if (!prefs || startApplied.current) return;
+    startApplied.current = true;
+    if (!chosenBefore && prefs.waStartFilter === "mine") setFilter("mine");
+  }, [prefs, chosenBefore]);
   const [team, setTeam] = useState<WaTeamMember[]>([]);
   const [me, setMe] = useState("");
   const [mineOpen, setMineOpen] = useState(0);
@@ -226,6 +238,11 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
   const [error, setError] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [assign, setAssign] = useState(false);
+  const prefs = useMyPrefs();
+  const [sign, setSign] = useState<boolean | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const signature = prefs?.waSignature ?? "";
+  const signOn = Boolean(signature) && (sign ?? prefs?.waSignatureAuto ?? false);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const count = useRef(0);
@@ -268,7 +285,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
     setBusy(true);
     setError(null);
     try {
-      await whatsappApi.reply(id, text);
+      await whatsappApi.reply(id, signOn ? withWaSignature(text, signature) : text);
       setText("");
       await load();
       onChanged();
@@ -398,7 +415,30 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           {windowLabel(thread)}
         </div>
         {error && <p className="msg error small" style={{ margin: "0 0 8px" }}>{error}</p>}
+        {quickOpen && (prefs?.waQuickReplies.length ?? 0) > 0 && (
+          <div className="wa-quick">
+            {prefs!.waQuickReplies.map((q, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => {
+                  const filled = q.replace(/\{vorname\}/g, thread.first_name ?? "").replace(/ +,/g, ",").replace(/ {2,}/g, " ");
+                  setText((t) => (t.trim() ? `${t.trimEnd()}\n${filled}` : filled));
+                  setQuickOpen(false);
+                  input.current?.focus();
+                }}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="wa-compose-row">
+          {(prefs?.waQuickReplies.length ?? 0) > 0 && (
+            <button type="button" className={`wa-quick-btn${quickOpen ? " on" : ""}`} onClick={() => setQuickOpen((o) => !o)} disabled={!thread.windowOpen} title="Schnellantwort einfügen" aria-label="Schnellantworten">
+              ⚡
+            </button>
+          )}
           <textarea
             ref={input}
             rows={1}
@@ -420,7 +460,14 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             )}
           </button>
         </div>
-        <div className="wa-hint">Strg+Enter sendet · höchstens 4.096 Zeichen</div>
+        <div className="wa-hint">
+          Strg+Enter sendet · höchstens 4.096 Zeichen
+          {signature && (
+            <label className="wa-sign">
+              <input type="checkbox" checked={signOn} onChange={(e) => setSign(e.target.checked)} /> Unterschrift „– {signature}“ anhängen
+            </label>
+          )}
+        </div>
       </div>
       {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
     </div>
@@ -439,6 +486,7 @@ function AssignPicker({ current, team, me, onPick }: { current: string | null; t
             <option key={m.email} value={m.email}>
               {m.name || m.email}
               {m.email.toLowerCase() === me ? " (ich)" : ""}
+              {m.awayUntil ? ` – im Urlaub bis ${awayDate(m.awayUntil)}` : ""}
             </option>
           ))}
           {!known && current && <option value={current}>{current} (nicht mehr im Team)</option>}

@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { START_PAGES } from "@pv/shared";
+import { loadMyPrefs } from "./myPrefs";
 import { ROLE_LABELS } from "@pv/shared";
 import { api, ApiError, FORBIDDEN_EVENT, overviewApi, whatsappApi, type Me } from "./api";
 import { WhatsAppPage } from "./WhatsAppPage";
@@ -96,6 +98,9 @@ function leadsSeenAt(): string {
 
 const contactsTabFromHash = (): ContactsTab => (window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle");
 
+// Beim Öffnen ohne bestimmte Seite (z. B. Lesezeichen auf die Startadresse) gilt die persönliche Startseite.
+const OPENED_WITHOUT_PAGE = ["", "#", "#/"].includes(window.location.hash);
+
 export function App() {
   const [me, setMe] = useState<Me["account"] | null>(null);
   const [noAccess, setNoAccess] = useState<string | null>(null);
@@ -112,6 +117,15 @@ export function App() {
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [marketTab, setMarketTab] = useState<MarketTab>(marketTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
+
+  // Persönliche Startseite (Einstellungen → Meine Benachrichtigungen → Bedienung), nur beim ersten Öffnen.
+  useEffect(() => {
+    if (!me || !OPENED_WITHOUT_PAGE) return;
+    void loadMyPrefs().then((p) => {
+      const target = START_PAGES.find((x) => x.id === p.startPage);
+      if (target && target.id !== "start" && ["", "#", "#/"].includes(window.location.hash)) window.location.hash = target.hash;
+    });
+  }, [me]);
 
   // Platzhalter aus eigenen Feldern für Editor und Vorschau.
   useEffect(() => {

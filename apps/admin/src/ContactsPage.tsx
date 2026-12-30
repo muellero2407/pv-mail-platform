@@ -68,7 +68,8 @@ const SUPPRESSION: Record<string, string> = { hard_bounce: "unzustellbar", compl
 
 /** Kontakte (alle, auch „nur bei uns“) und Sperrliste unter einem Menüpunkt. */
 export function ContactsPage({ tab }: { tab: ContactsTab }) {
-  const [open, setOpen] = useState<string | null>(null);
+  // #/kontakte?kontakt=<ID> öffnet den Kontakt direkt (z. B. aus einer Benachrichtigungs-Mail)
+  const [open, setOpen] = useState<string | null>(() => /[?&]kontakt=([\w-]+)/.exec(window.location.hash)?.[1] ?? null);
   const close = useCallback(() => setOpen(null), []);
   return (
     <>
