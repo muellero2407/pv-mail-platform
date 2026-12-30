@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Entwurf: Aufgeräumtes Cockpit – Marketing Cockpit</title>
+<style>
+:root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2433; background: #f5f6f8; --blue: #1d4ed8; --line: #e3e6eb; --muted: #5b6475; --green: #6FC724; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--blue); }
+button { font: inherit; cursor: pointer; }
+.proto { background: #fff7e0; color: #713f12; font-size: .85rem; padding: 6px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.proto button { border: 1px solid #e0c98a; background: #fff; border-radius: 6px; padding: 2px 10px; color: #713f12; }
+.proto button.on { background: #713f12; color: #fff; }
+/* Rahmen für die Handy-Ansicht */
+body.phone { background: #d9dde3; }
+body.phone #app { width: 390px; height: 800px; margin: 16px auto; border-radius: 36px; border: 10px solid #1d2433; overflow: hidden; position: relative; background: #f5f6f8; display: flex; flex-direction: column; }
+body.phone #app > .scroll { flex: 1; overflow-y: auto; }
+#app { min-height: calc(100vh - 34px); }
+
+.topbar { display: flex; gap: 10px; align-items: center; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.logo { display: flex; align-items: center; gap: 8px; font-weight: 700; text-decoration: none; color: #1d2433; margin-right: 6px; white-space: nowrap; }
+.logo span.mc { background: #404040; color: var(--green); border-radius: 8px; padding: 4px 7px; font-size: .85rem; }
+.nav { display: flex; gap: 2px; }
+.nav a { padding: 7px 13px; border-radius: 8px; text-decoration: none; color: #1d2433; white-space: nowrap; }
+.nav a.active { background: #eef2ff; color: var(--blue); font-weight: 600; }
+.dot { display: inline-block; min-width: 18px; padding: 0 5px; height: 18px; line-height: 18px; border-radius: 9px; background: #dc2626; color: #fff; font-size: .72rem; text-align: center; margin-left: 5px; font-weight: 600; vertical-align: 1px; }
+.spacer { flex: 1; }
+.search-btn { display: flex; align-items: center; gap: 10px; background: #f5f6f8; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 7px 12px; min-width: 200px; }
+kbd { font-family: inherit; font-size: .75rem; border: 1px solid #c8ced8; border-radius: 4px; padding: 0 5px; background: #fff; color: var(--muted); margin-left: auto; }
+.iconbtn { text-decoration: none; color: #1d2433; padding: 7px 10px; border-radius: 8px; background: none; border: 0; white-space: nowrap; }
+.iconbtn.active { background: #eef2ff; color: var(--blue); font-weight: 600; }
+
+/* E: Reiterleiste rollbar mit weichem Rand, wenn es weitergeht */
+.tabs-wrap { position: relative; background: #fff; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 4px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a { padding: 13px 14px; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; scroll-snap-align: start; min-height: 44px; }
+.tabs a.active { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+.tabs-wrap::after { content: ""; position: absolute; right: 0; top: 0; bottom: 1px; width: 36px; background: linear-gradient(90deg, rgba(255,255,255,0), #fff); pointer-events: none; opacity: var(--fade, 0); transition: opacity .2s; }
+
+.page { max-width: 1040px; margin: 0 auto; padding: 22px 20px 90px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: 1.55rem; }
+.page-head .sub { color: var(--muted); flex-basis: 100%; margin-top: -6px; }
+.btn { background: var(--blue); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.btn.secondary { background: #fff; color: var(--blue); border: 1px solid #c8ced8; }
+.btn.small { padding: 6px 12px; min-height: 36px; font-size: .9rem; }
+.card { background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+.card h2 { margin: 0 0 10px; font-size: 1.08rem; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; white-space: nowrap; }
+.badge.ok { background: #e7f6ec; color: #14532d; } .badge.warn { background: #fff7e0; color: #713f12; } .badge.error { background: #fdecec; color: #7f1d1d; } .badge.neutral { background: #eef0f4; color: #374151; } .badge.info { background: #eaf1fe; color: #1e3a8a; }
+.new { position: relative; }
+.new::before { content: ""; position: absolute; left: -10px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--blue); }
+.hint { background: #eef6ff; border: 1px dashed #93b4f5; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; font-size: .85rem; margin-bottom: 14px; }
+.hint b { color: #1e3a8a; }
+
+/* Start */
+.hero { background: radial-gradient(120% 140% at 100% 0%, rgba(111,199,36,.35), rgba(111,199,36,0) 55%), #2f3336; color: #fff; border-radius: 16px; padding: 22px; margin-bottom: 14px; }
+.hero h1 { margin: 0 0 4px; font-size: 1.5rem; }
+.hero p { margin: 0; opacity: .85; }
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-top: 1px solid #f0f2f5; border-radius: 10px; cursor: pointer; }
+.todo li:hover { background: #f7f8fa; }
+.todo li:first-child { border-top: 0; }
+.ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 1.15rem; flex: none; }
+.ic.red { background: #fdecec; } .ic.blue { background: #eaf1fe; } .ic.green { background: #e7f6ec; } .ic.yellow { background: #fff7e0; } .ic.gray { background: #eef0f4; }
+.todo .txt { flex: 1; min-width: 0; }
+.todo .txt b { display: block; }
+.todo .txt span { color: var(--muted); font-size: .85rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo .go { color: #9aa3b2; font-size: 1.2rem; }
+.quick { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.quick a { background: #fff; border-radius: 14px; padding: 14px; text-decoration: none; color: #1d2433; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; flex-direction: column; gap: 8px; min-height: 92px; }
+.quick a:hover { box-shadow: 0 3px 10px rgba(0,0,0,.1); }
+.quick a b { font-size: .95rem; }
+.quick a span { font-size: .8rem; color: var(--muted); }
+
+/* Listen */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.filters input, .filters select { padding: 10px 12px; border: 1px solid #c8ced8; border-radius: 10px; font: inherit; background: #fff; min-height: 44px; }
+.filters input { flex: 1; min-width: 180px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid #c8ced8; background: #fff; border-radius: 999px; padding: 6px 12px; font-size: .9rem; color: #1d2433; min-height: 36px; }
+.chip.on { background: #ecfccb; border-color: #84cc16; color: #365314; font-weight: 600; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { display: flex; gap: 12px; align-items: center; padding: 12px 6px; border-top: 1px solid #f0f2f5; cursor: pointer; border-radius: 10px; }
+.rows li:hover { background: #f7f8fa; }
+.rows li:first-child { border-top: 0; }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: .9rem; flex: none; }
+.rows .main { flex: 1; min-width: 0; }
+.rows .main b { display: block; }
+.rows .main span { display: block; color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rows .side { text-align: right; font-size: .8rem; color: var(--muted); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.selbar { position: sticky; bottom: 12px; background: #1d2433; color: #fff; border-radius: 14px; padding: 10px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; box-shadow: 0 6px 20px rgba(0,0,0,.25); margin-top: 12px; }
+.selbar .btn { min-height: 40px; }
+.selbar .btn.secondary { background: transparent; color: #fff; border-color: #5b6475; }
+
+/* Einstellungen */
+.settings { display: grid; grid-template-columns: 270px 1fr; gap: 18px; }
+.side input { width: 100%; padding: 10px 12px; border: 1px solid #c8ced8; border-radius: 10px; font: inherit; margin-bottom: 8px; }
+.side h4 { margin: 14px 0 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: #8a93a3; }
+.side a { display: block; padding: 8px 10px; border-radius: 10px; text-decoration: none; color: #1d2433; font-size: .95rem; }
+.side a.active { background: #eef2ff; color: var(--blue); font-weight: 600; }
+.side a small { display: block; color: #8a93a3; font-size: .75rem; font-weight: 400; }
+.subtabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.subtabs button { border: 1px solid #c8ced8; background: #fff; border-radius: 999px; padding: 7px 14px; min-height: 38px; }
+.subtabs button.on { background: #1d2433; color: #fff; border-color: #1d2433; }
+.check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid #f0f2f5; }
+.check:first-of-type { border-top: 0; }
+.check input { width: 20px; height: 20px; margin-top: 2px; }
+.warnbox { background: #fff7e0; color: #713f12; border-radius: 10px; padding: 12px; margin: 10px 0; }
+.errbox { background: #fdecec; color: #7f1d1d; border-radius: 10px; padding: 12px; margin: 10px 0; }
+.okbox { background: #e7f6ec; color: #14532d; border-radius: 10px; padding: 12px; margin: 10px 0; }
+.maplist { display: grid; gap: 6px; }
+.maplist div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed #e3e6eb; padding: 6px 0; font-size: .9rem; }
+
+/* D: einheitliches Fenster */
+.modal { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; }
+body.phone .modal { position: absolute; padding: 0; align-items: stretch; }
+.sheet { background: #fff; border-radius: 16px; width: min(640px, 100%); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; overflow: hidden; }
+body.phone .sheet { border-radius: 0; max-height: none; height: 100%; }
+.sheet-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 8px; }
+.sheet-head h2 { margin: 0; font-size: 1.15rem; flex: 1; }
+.x { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #f1f5f9; font-size: 1.05rem; flex: none; }
+.sheet-tabs { display: flex; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.sheet-tabs button { flex: 1; background: none; border: 0; padding: 11px 6px; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 600; min-height: 44px; }
+.sheet-tabs button.on { color: var(--blue); border-bottom-color: var(--blue); }
+.sheet-body { flex: 1; overflow-y: auto; padding: 14px 16px; overscroll-behavior: contain; }
+.sheet-foot { border-top: 1px solid var(--line); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.sheet-foot .btn { flex: 1; justify-content: center; }
+dl.facts { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; font-size: .95rem; }
+dl.facts dt { color: var(--muted); }
+dl.facts dd { margin: 0; }
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #f0f2f5; font-size: .9rem; }
+.tl li:first-child { border-top: 0; }
+.tl .when { color: var(--muted); width: 64px; flex: none; font-size: .8rem; }
+
+/* Hilfe-Seitenleiste */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: #fff; box-shadow: -8px 0 24px rgba(0,0,0,.15); z-index: 60; display: flex; flex-direction: column; }
+body.phone .drawer { position: absolute; width: 100%; }
+.drawer .sheet-body code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; }
+
+/* Untere Leiste am Handy */
+.bottomnav { display: none; }
+body.phone .topbar .nav, body.phone .topbar .search-btn span, body.phone .topbar .user { display: none; }
+body.phone .search-btn { min-width: 0; padding: 8px 10px; }
+body.phone .search-btn kbd { display: none; }
+.sheet-foot .btn { min-width: 0; padding: 10px 8px; white-space: nowrap; }
+body.phone .bottomnav { display: flex; border-top: 1px solid var(--line); background: #fff; padding: 4px 4px 14px; }
+.bottomnav a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none; color: var(--muted); font-size: .7rem; padding: 6px 0; position: relative; min-height: 48px; }
+.bottomnav a .i { font-size: 1.25rem; line-height: 1; }
+.bottomnav a.active { color: var(--blue); font-weight: 600; }
+.bottomnav a .dot { position: absolute; top: 2px; left: 50%; margin-left: 6px; }
+body.phone .settings { grid-template-columns: 1fr; }
+body.phone .settings .side { display: var(--side, block); }
+body.phone .page { padding: 16px 14px 24px; }
+body.phone dl.facts { grid-template-columns: 100px 1fr; }
+@media (max-width: 760px) { .settings { grid-template-columns: 1fr; } .nav { overflow-x: auto; } .search-btn { min-width: 0; } .search-btn span { display: none; } }
+.chg { display: inline-block; font-size: .7rem; background: #ecfccb; color: #365314; border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="proto">
+  <b>Entwurf mit Beispieldaten</b> – nichts wird gespeichert oder gesendet.
+  <span>Ansicht:</span>
+  <button id="v-desk" class="on">Computer</button>
+  <button id="v-phone">Handy</button>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showchg" checked> Neues markieren</label>
+</div>
+<div id="app"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const COLORS = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04"];
+const av = (n, i) => `<span class="av" style="background:${COLORS[i % COLORS.length]}">${n.split(" ").map((w) => w[0]).join("").slice(0, 2)}</span>`;
+const chg = (t) => (state.showChg ? `<span class="chg">${t}</span>` : "");
+
+const DATA = {
+  leads: [
+    { n: "Jana Beispiel", src: "Energiekonzept", what: "PV + Speicher · 97616", t: "vor 20 Min.", isNew: true },
+    { n: "Tom Muster", src: "Website", what: "Wallbox · 97631", t: "vor 2 Std.", isNew: true },
+    { n: "Familie Sonnig", src: "WhatsApp", what: "Fragen zum Speicher", t: "gestern", isNew: false },
+    { n: "Petra Probe", src: "Google Ads", what: "Photovoltaik · 98646", t: "Mo.", isNew: false },
+  ],
+  wa: [
+    { n: "Klaus Testmann", msg: "Passt Donnerstag 10 Uhr?", t: "10:42", unread: 2 },
+    { n: "Sabine Vorlage", msg: "📷 Bild: Zählerschrank", t: "09:15", unread: 1 },
+    { n: "+49 171 0000000", msg: "Danke, bis dann!", t: "gestern", unread: 0 },
+  ],
+  offers: [
+    { n: "Max Muster", p: "P-1041 · Photovoltaik", sum: "18.400 €", since: "seit 6 Tagen", wa: ["noch nicht gefragt", "neutral"] },
+    { n: "Erika Beispiel", p: "P-1038 · Speicher", sum: "9.900 €", since: "seit 9 Tagen", wa: ["eingewilligt", "ok"] },
+    { n: "Hans Probe", p: "P-1033 · Wärmepumpe", sum: "24.100 €", since: "seit 12 Tagen", wa: ["angefragt", "info"] },
+  ],
+  contacts: [
+    { n: "Max Muster", s: ["Abonnent", "ok"], src: "Photovate · Kunde", plz: "97631 Bad Königshofen" },
+    { n: "Erika Beispiel", s: ["keine Einwilligung", "neutral"], src: "Photovate · Kunde", plz: "97616 Bad Neustadt" },
+    { n: "Tom Muster", s: ["Bestätigung ausstehend", "warn"], src: "nur bei uns · Website", plz: "97631 Bad Königshofen" },
+    { n: "Petra Probe", s: ["Abonnent", "ok"], src: "Photovate · Kontakt", plz: "98646 Hildburghausen" },
+  ],
+};
+
+/* ---------- Einstellungen: 23 → 15 Bereiche ---------- */
+const SETTINGS = [
+  { g: "Start", items: [
+    { id: "einrichtung", l: "Einrichtung", h: "Was noch einzurichten ist" },
+    { id: "ich", l: "Meine Benachrichtigungen", h: "Mails, Urlaub, Ruhezeit" },
+  ]},
+  { g: "Gestaltung", items: [
+    { id: "gestaltung", l: "Marke, Bilder & Kundenstimmen", h: "Markenvorlagen · Mediathek · Kundenstimmen", merged: "3 → 1" },
+    { id: "ki", l: "KI-Texte", h: "Modell und Schreibstil" },
+  ]},
+  { g: "Kontakte & Empfang", items: [
+    { id: "felder", l: "Felder, Merkmale & Interessen", h: "Eigene Felder · Merkmale · Interessen", merged: "3 → 1" },
+    { id: "empfang", l: "Newsletter-Empfang", h: "Themen · Bestandskunden (§ 7 UWG)", merged: "2 → 1" },
+    { id: "nps", l: "Zufriedenheit (NPS)", h: "Umfrage, Google-Bewertung" },
+  ]},
+  { g: "Vertrieb & Auswertung", items: [
+    { id: "auftrag", l: "Was zählt als Auftrag?", h: "Wichtig für Angebote, Kunden, Werbung", renamed: "vorher „Auswertung“" },
+    { id: "formulare", l: "Formulare & Anfrage-Quellen", h: "Website, Google Ads, Meta" },
+    { id: "scoring", l: "Lead-Scoring & Website-Besuche", h: "Punkte, heiß/warm, Besuche", merged: "2 → 1" },
+  ]},
+  { g: "Verbindungen", items: [
+    { id: "photovate", l: "Photovate", h: "Abgleich, Rückübertragung" },
+    { id: "werbekonten", l: "Werbekonten", h: "Google Ads, Meta, Conversions" },
+    { id: "whatsapp", l: "WhatsApp", h: "Verbindung, Eisbrecher, Vorlagen" },
+  ]},
+  { g: "Verwaltung", items: [
+    { id: "benutzer", l: "Benutzer & Rollen", h: "Wer darf was" },
+    { id: "system", l: "System & Datensicherung", h: "Status, Sicherung, Importe", merged: "+ Importe" },
+  ]},
+];
+
+const state = { route: location.hash || "#/", phone: false, modal: null, help: false, sheetTab: "a", sub: {}, showChg: true, sel: new Set(), auftrag: new Set(["won", "angebot", "standby"]) };
+
+function topbar(area) {
+  const nav = [
+    ["start", "#/", "Start", 0],
+    ["vertrieb", "#/vertrieb/anfragen", "Vertrieb", 5],
+    ["kontakte", "#/kontakte", "Kontakte", 0],
+    ["marketing", "#/marketing/newsletter", "Marketing", 0],
+    ["werbung", "#/werbung", "Werbung", 0],
+    ["markt", "#/markt/karte", "Markt", 0],
+  ];
+  return `<div class="topbar">
+    <a class="logo" href="#/"><span class="mc">MC</span> Marketing Cockpit</a>
+    <nav class="nav">${nav.map(([id, h, l, b]) => `<a href="${h}" class="${area === id ? "active" : ""}">${l}${b ? `<i class="dot">${b}</i>` : ""}${id === "vertrieb" ? chg("neu") : ""}</a>`).join("")}</nav>
+    <span class="spacer"></span>
+    <button class="search-btn" data-act="search">🔍 <span>Suchen …</span><kbd>Strg K</kbd></button>
+    <button class="iconbtn" data-act="help" title="Hilfe & Platzhalter">?</button>
+    <a class="iconbtn ${area === "settings" ? "active" : ""}" href="#/einstellungen/einrichtung" title="Einstellungen">⚙<span class="user"> Einstellungen</span></a>
+  </div>`;
+}
+
+function bottomnav(area) {
+  const items = [["start", "#/", "🏠", "Start", 0], ["vertrieb", "#/vertrieb/anfragen", "💬", "Vertrieb", 5], ["kontakte", "#/kontakte", "👥", "Kontakte", 0], ["marketing", "#/marketing/newsletter", "✉️", "Marketing", 0], ["mehr", "#/mehr", "☰", "Mehr", 0]];
+  return `<nav class="bottomnav">${items.map(([id, h, i, l, b]) => `<a href="${h}" class="${area === id || (id === "mehr" && ["werbung", "markt", "settings", "mehr"].includes(area)) ? "active" : ""}"><span class="i">${i}</span>${l}${b ? `<i class="dot">${b}</i>` : ""}</a>`).join("")}</nav>`;
+}
+
+function tabs(list, active) {
+  return `<div class="tabs-wrap"><div class="tabs">${list.map(([id, h, l, b]) => `<a href="${h}" class="${active === id ? "active" : ""}">${l}${b ? `<i class="dot">${b}</i>` : ""}</a>`).join("")}</div></div>`;
+}
+
+/* ---------- Seiten ---------- */
+function pageStart() {
+  const todos = [
+    ["blue", "📨", "2 neue Anfragen", "Jana Beispiel (Energiekonzept) · Tom Muster (Website)", "#/vertrieb/anfragen"],
+    ["green", "💬", "3 ungelesene WhatsApp-Nachrichten", "Klaus Testmann: „Passt Donnerstag 10 Uhr?“", "#/vertrieb/whatsapp"],
+    ["yellow", "📄", "3 offene Angebote ohne Nachfassen", "älter als 5 Tage – Mail mit WhatsApp-Link oder Anruf", "#/vertrieb/angebote"],
+    ["red", "⭐", "1 kritische Bewertung", "NPS 4 – „Montage hat lange gedauert“", "#/einstellungen/nps"],
+    ["gray", "🛠", "2 Einrichtungsschritte offen", "Werbe-Klick merken · Meta Lead Ads", "#/einstellungen/einrichtung"],
+  ];
+  return `<div class="page">
+    <div class="hero"><h1>Guten Morgen, Christian</h1><p>Heute warten 5 Dinge auf Sie.</p></div>
+    <div class="hint"><b>B – Startseite gestrafft:</b> Statt sechs Kästen gibt es <b>eine</b> Liste „Heute zu tun“. Die WhatsApp- und Anfragen-Kacheln, „Einrichtung“ und „Auf einen Blick“ stecken jetzt als Zeilen darin – mit Vorschau, direkt antippbar.</div>
+    <div class="card"><h2>Heute zu tun</h2>
+      <ul class="todo">${todos.map(([c, i, t, s, h]) => `<li data-href="${h}"><span class="ic ${c}">${i}</span><span class="txt"><b>${t}</b><span>${s}</span></span><span class="go">›</span></li>`).join("")}</ul>
+    </div>
+    <h2 style="font-size:1.05rem;margin:18px 0 10px">Schnellzugriff</h2>
+    <div class="quick">
+      <a href="#/vertrieb/anfragen"><span class="ic blue">📨</span><b>Anfragen</b><span>2 neu</span></a>
+      <a href="#/vertrieb/whatsapp"><span class="ic green">💬</span><b>WhatsApp</b><span>3 ungelesen</span></a>
+      <a href="#/kontakte"><span class="ic gray">👥</span><b>Kontakte</b><span>4.381</span></a>
+      <a href="#/marketing/newsletter"><span class="ic yellow">✉️</span><b>Newsletter</b><span>1 geplant</span></a>
+      <a href="#/werbung"><span class="ic red">📈</span><b>Werbung</b><span>letzte 30 Tage</span></a>
+      <a href="#/markt/karte"><span class="ic green">🗺</span><b>Karte</b><span>PV-Anlagen</span></a>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Zuletzt versendet</h2>
+      <div class="maplist"><div><span>Winter-Tipps für Ihren Speicher</span><span class="muted">1.204 erreicht · 41 % geöffnet</span></div><div><span>EEG-Ende: So geht es weiter</span><span class="muted">980 erreicht · 38 % geöffnet</span></div></div>
+    </div>
+  </div>`;
+}
+
+function pageVertrieb(tab) {
+  const head = tabs([["anfragen", "#/vertrieb/anfragen", "Anfragen", 2], ["whatsapp", "#/vertrieb/whatsapp", "WhatsApp", 3], ["angebote", "#/vertrieb/angebote", "Offene Angebote", 0]], tab);
+  let body = "";
+  if (tab === "anfragen") {
+    body = `<div class="page-head"><h1>Anfragen</h1><span class="sub">Alle Anfragen aus Website, Energiekonzept, WhatsApp, Google und Meta.</span></div>
+      <div class="filters"><input placeholder="Name, E-Mail, Ort …"><select><option>Alle Quellen</option></select><select><option>Letzte 30 Tage</option></select></div>
+      <div class="card"><ul class="rows">${DATA.leads.map((l, i) => `<li data-act="lead" data-i="${i}">${av(l.n, i)}<span class="main"><b class="${l.isNew ? "new" : ""}">${l.n}</b><span>${l.what}</span></span><span class="side"><span class="badge info">${l.src}</span>${l.t}</span></li>`).join("")}</ul></div>`;
+  } else if (tab === "whatsapp") {
+    body = `<div class="page-head"><h1>WhatsApp</h1></div>
+      <div class="filters"><div class="chips"><button class="chip on">Offen</button><button class="chip">Meine</button><button class="chip">Ungelesen</button><button class="chip">Erledigt</button></div></div>
+      <div class="card"><ul class="rows">${DATA.wa.map((w, i) => `<li data-act="wa" data-i="${i}">${av(w.n.replace("+", "W "), i + 2)}<span class="main"><b>${w.n}</b><span>${w.msg}</span></span><span class="side">${w.t}${w.unread ? `<i class="dot">${w.unread}</i>` : ""}</span></li>`).join("")}</ul></div>`;
+  } else {
+    const sel = state.sel;
+    body = `<div class="page-head"><h1>Offene Angebote</h1><span class="sub">Angebot verschickt, noch kein Auftrag.</span></div>
+      <div class="filters"><div class="chips"><button class="chip on">Angebot verschickt an Kunde · 3</button><button class="chip">Standby · 1</button></div><select><option>Letzte 4 Wochen</option></select></div>
+      <div class="card"><ul class="rows">${DATA.offers.map((o, i) => `<li data-act="sel" data-i="${i}"><input type="checkbox" ${sel.has(i) ? "checked" : ""} style="width:22px;height:22px" tabindex="-1">${av(o.n, i + 4)}<span class="main"><b>${o.n}</b><span>${o.p} · ${o.since}</span></span><span class="side"><b style="color:#1d2433">${o.sum}</b><span class="badge ${o.wa[1]}">${o.wa[0]}</span></span></li>`).join("")}</ul></div>
+      ${sel.size ? `<div class="selbar"><b style="margin-right:auto">${sel.size} ausgewählt</b><button class="btn small" data-act="mail">✉ Nachfass-Mail</button><button class="btn small secondary">Photovate-Aufgabe</button><button class="btn small secondary">Anrufliste</button></div>` : `<p class="muted small">Tipp: Zeilen antippen, um mehrere auszuwählen.</p>`}`;
+  }
+  return `${head}<div class="page"><div class="hint"><b>A – Neuer Bereich „Vertrieb“:</b> Anfragen, WhatsApp und Offene Angebote – das Tagesgeschäft – liegen jetzt zusammen. Die rote Zahl im Menü zählt beides (neue Anfragen + ungelesene Nachrichten).</div>${body}</div>`;
+}
+
+function pageKontakte(tab) {
+  const head = tabs([["alle", "#/kontakte", "Kontakte", 0], ["sperrliste", "#/kontakte/sperrliste", "Sperrliste", 0]], tab);
+  const body = tab === "alle"
+    ? `<div class="page-head"><h1>Kontakte</h1><button class="btn small secondary" style="margin-left:auto">⤓ Importieren</button></div>
+      <div class="filters"><input placeholder="Name, E-Mail, PLZ …"><select><option>Alle Status</option></select><select><option>Alle Herkünfte</option></select></div>
+      <div class="card"><ul class="rows">${DATA.contacts.map((c, i) => `<li data-act="contact" data-i="${i}">${av(c.n, i)}<span class="main"><b>${c.n}</b><span>${c.src} · ${c.plz}</span></span><span class="side"><span class="badge ${c.s[1]}">${c.s[0]}</span></span></li>`).join("")}</ul></div>`
+    : `<div class="page-head"><h1>Sperrliste</h1></div><div class="card"><ul class="rows"><li><span class="main"><b>m***@example.de</b><span>Abgemeldet · 12.12.2026</span></span></li><li><span class="main"><b>+49 171 •••• 123</b><span>WhatsApp „Stopp“ · 28.12.2026</span></span></li></ul></div>`;
+  return `${head}<div class="page"><div class="hint"><b>A:</b> „Kontakte“ enthält nur noch Stammdaten und Sperrliste. Der HubSpot-Import ist als Knopf hier – nicht mehr in den Einstellungen.</div>${body}</div>`;
+}
+
+function pageMarketing(tab) {
+  const head = tabs([["newsletter", "#/marketing/newsletter", "Newsletter"], ["automationen", "#/marketing/automationen", "Automationen"], ["zielgruppen", "#/marketing/zielgruppen", "Zielgruppen"], ["blog", "#/marketing/blog", "Blog"]], tab);
+  const label = { newsletter: "Newsletter", automationen: "Automationen", zielgruppen: "Zielgruppen", blog: "Blog" }[tab];
+  return `${head}<div class="page"><div class="page-head"><h1>${label}</h1><a class="btn small" style="margin-left:auto">+ Neu</a></div><div class="card muted">Unverändert wie heute – im Entwurf nur angedeutet.</div></div>`;
+}
+
+function pageMehr() {
+  return `<div class="page"><div class="page-head"><h1>Mehr</h1></div>
+    <div class="hint"><b>E – Handy:</b> Unten eine feste Leiste mit den vier wichtigsten Bereichen. Seltenes liegt unter „Mehr“.</div>
+    <div class="card"><ul class="todo">
+      <li data-href="#/werbung"><span class="ic red">📈</span><span class="txt"><b>Werbung</b><span>Google Ads, Meta</span></span><span class="go">›</span></li>
+      <li data-href="#/markt/karte"><span class="ic green">🗺</span><span class="txt"><b>Markt</b><span>Karte, PV-Anlagen, Netzbetreiber, Regionen</span></span><span class="go">›</span></li>
+      <li data-href="#/einstellungen/einrichtung"><span class="ic gray">⚙</span><span class="txt"><b>Einstellungen</b><span>15 Bereiche</span></span><span class="go">›</span></li>
+      <li data-act="help"><span class="ic blue">?</span><span class="txt"><b>Hilfe & Platzhalter</b><span>Was bedeutet {{briefanrede}}?</span></span><span class="go">›</span></li>
+    </ul></div></div>`;
+}
+
+function pageSimple(title) {
+  return `<div class="page"><div class="page-head"><h1>${title}</h1></div><div class="card muted">Unverändert wie heute.</div></div>`;
+}
+
+function settingsBody(id) {
+  const sub = (key, list) => {
+    const cur = state.sub[key] ?? list[0];
+    return `<div class="subtabs">${list.map((l) => `<button class="${cur === l ? "on" : ""}" data-act="sub" data-k="${key}" data-v="${l}">${l}</button>`).join("")}</div><div class="card muted">Inhalt „${cur}“ wie bisher.</div>`;
+  };
+  switch (id) {
+    case "auftrag": {
+      const st = [["new", "New"], ["planung", "Planung erforderlich"], ["angebotreq", "Angebot erforderlich"], ["vertrieb", "Übergeben an Vertrieb"], ["angebot", "Angebot verschickt an Kunde"], ["standby", "Standby"], ["verloren", "Verloren"], ["won", "Won"]];
+      const bad = ["new", "planung", "angebotreq", "vertrieb", "angebot", "standby", "verloren"].filter((k) => state.auftrag.has(k));
+      return `<h1 style="margin-top:0">Was zählt als Auftrag?</h1>
+        <p class="muted">Haken Sie nur Photovate-Status an, die bedeuten: <b>Der Kunde hat beauftragt.</b> Diese Einstellung wirkt an vier Stellen:</p>
+        <div class="maplist" style="margin-bottom:12px"><div><span>Offene Angebote</span><span class="muted">Auftrag = nicht mehr offen</span></div><div><span>Kontakt gilt als „Kunde“</span><span class="muted">Lebenszyklus, Zielgruppen</span></div><div><span>Newsletter- & Werbe-Auswertung</span><span class="muted">Spalte „Aufträge“</span></div><div><span>Conversion an Google</span><span class="muted">„Auftrag (MC)“</span></div></div>
+        ${bad.length ? `<div class="errbox"><b>Bitte prüfen:</b> ${bad.map((k) => "„" + st.find((s) => s[0] === k)[1] + "“").join(", ")} ${bad.length === 1 ? "klingt" : "klingen"} nicht nach Auftrag. Dadurch verschwinden diese Projekte aus „Offene Angebote“ und werden an Google als Auftrag gemeldet.</div>` : `<div class="okbox">✓ Sieht stimmig aus.</div>`}
+        <div class="card">${st.map(([k, l]) => `<label class="check"><input type="checkbox" data-act="auftrag" data-k="${k}" ${state.auftrag.has(k) ? "checked" : ""}><span>${l}${k === "won" ? ' <span class="badge ok">empfohlen</span>' : ""}</span></label>`).join("")}</div>
+        <p class="small muted">Im Entwurf ist absichtlich falsch vorbelegt – nehmen Sie die Haken bei „Angebot verschickt“ und „Standby“ heraus.</p>`;
+    }
+    case "gestaltung": return `<h1 style="margin-top:0">Marke, Bilder & Kundenstimmen</h1>${sub("gestaltung", ["Markenvorlagen", "Mediathek", "Kundenstimmen"])}`;
+    case "felder": return `<h1 style="margin-top:0">Felder, Merkmale & Interessen</h1><p class="muted">Alles, womit Sie Kontakte beschreiben und in Zielgruppen filtern.</p>${sub("felder", ["Eigene Felder", "Merkmale", "Interessen"])}`;
+    case "empfang": return `<h1 style="margin-top:0">Newsletter-Empfang</h1><p class="muted">Wer bekommt was – Themenwahl der Empfänger und Bestandskunden-Werbung.</p>${sub("empfang", ["Themen", "Bestandskunden"])}`;
+    case "scoring": return `<h1 style="margin-top:0">Lead-Scoring & Website-Besuche</h1>${sub("scoring", ["Lead-Scoring", "Website-Besuche"])}`;
+    case "system": return `<h1 style="margin-top:0">System & Datensicherung</h1>${sub("system", ["Status & Testmail", "Datensicherung", "Importe"])}`;
+    case "einrichtung": return `<h1 style="margin-top:0">Einrichtung</h1><div class="card"><div class="maplist"><div><span>✓ Versand (Amazon SES)</span><span class="badge ok">fertig</span></div><div><span>✓ Photovate</span><span class="badge ok">fertig</span></div><div><span>Werbe-Klick merken</span><span class="badge warn">offen</span></div><div><span>Meta Lead Ads</span><span class="badge warn">offen</span></div></div></div>`;
+    default: {
+      const it = SETTINGS.flatMap((g) => g.items).find((i) => i.id === id);
+      return `<h1 style="margin-top:0">${it ? it.l : id}</h1><div class="card muted">Inhalt wie bisher.</div>`;
+    }
+  }
+}
+
+function pageSettings(id) {
+  const q = (state.sq ?? "").toLowerCase();
+  const side = SETTINGS.map((g) => {
+    const items = g.items.filter((i) => !q || (i.l + " " + i.h).toLowerCase().includes(q));
+    if (!items.length) return "";
+    return `<h4>${g.g}</h4>${items.map((i) => `<a href="#/einstellungen/${i.id}" class="${id === i.id ? "active" : ""}">${i.l}${i.merged ? chg(i.merged) : i.renamed ? chg("umbenannt") : ""}<small>${i.h}</small></a>`).join("")}`;
+  }).join("");
+  return `<div class="page"><div class="hint"><b>C – Einstellungen von 23 auf 15 Bereiche:</b> Zusammengehöriges liegt als Reiter auf einer Seite (grün markiert). „Platzhalter“ ist jetzt Hilfe (? oben rechts). „Was zählt als Auftrag?“ ist sichtbar benannt und warnt bei unstimmigen Haken.</div>
+    <div class="settings"><div class="side"><input id="sq" placeholder="Einstellung suchen …" value="${esc(state.sq ?? "")}">${side}</div><div>${settingsBody(id)}</div></div></div>`;
+}
+
+/* ---------- Fenster (D) ---------- */
+function modalHtml() {
+  const m = state.modal;
+  if (!m) return "";
+  if (m.kind === "contact" || m.kind === "lead") {
+    const c = m.kind === "contact" ? DATA.contacts[m.i] : { n: DATA.leads[m.i].n, s: ["keine Einwilligung", "neutral"], src: DATA.leads[m.i].src, plz: DATA.leads[m.i].what };
+    const t = state.sheetTab;
+    const tabsH = m.kind === "contact" ? [["a", "Übersicht"], ["b", "Verlauf"], ["c", "Daten"]] : [["a", "Übersicht"], ["b", "Antworten"], ["c", "Energiekonzept"]];
+    const content = t === "a"
+      ? `<dl class="facts"><dt>Status</dt><dd><span class="badge ${c.s[1]}">${c.s[0]}</span></dd><dt>Herkunft</dt><dd>${c.src}</dd><dt>Ort</dt><dd>${c.plz}</dd><dt>E-Mail</dt><dd>beispiel@example.de</dd><dt>Telefon</dt><dd>0171 0000000 <span class="badge neutral">Handy</span></dd><dt>WhatsApp</dt><dd><span class="badge ok">eingewilligt</span></dd></dl>
+         <div class="hint" style="margin-top:14px"><b>D – Einheitliches Fenster:</b> Kopf mit ✕ und Reitern bleibt oben, die wichtigsten Knöpfe bleiben unten. Am Handy füllt das Fenster den ganzen Bildschirm – nur die Mitte rollt.</div>`
+      : t === "b"
+        ? `<ul class="tl">${["Heute · Newsletter geöffnet", "Gestern · Klick: Interesse Stromspeicher", "Mo. · Anfrage über Website", "12.12. · Projekt P-1041 angelegt", "09.12. · Newsletter abonniert", "01.12. · Zufriedenheit 9/10"].map((x) => { const [w, s] = x.split(" · "); return `<li><span class="when">${w}</span><span>${s}</span></li>`; }).join("")}</ul>`
+        : `<div class="muted">Weitere Angaben wie bisher (Felder, Netzbetreiber, PV-Anlagen …), nur aufgeräumt in einem Reiter statt untereinander.</div>`;
+    return `<div class="modal" data-act="close-bg"><div class="sheet" role="dialog">
+      <div class="sheet-head">${av(c.n, m.i)}<h2>${c.n}</h2><button class="x" data-act="close">✕</button></div>
+      <div class="sheet-tabs">${tabsH.map(([k, l]) => `<button class="${t === k ? "on" : ""}" data-act="stab" data-k="${k}">${l}</button>`).join("")}</div>
+      <div class="sheet-body">${content}</div>
+      <div class="sheet-foot">${m.kind === "contact" ? `<button class="btn secondary">💬 WhatsApp</button><button class="btn secondary">📝 Notiz</button><button class="btn">Bearbeiten</button>` : `<button class="btn secondary">Löschen</button><button class="btn">Nach Photovate übertragen</button>`}</div>
+    </div></div>`;
+  }
+  if (m.kind === "wa") {
+    const w = DATA.wa[m.i];
+    return `<div class="modal" data-act="close-bg"><div class="sheet" role="dialog">
+      <div class="sheet-head">${av(w.n.replace("+", "W "), m.i + 2)}<h2>${w.n}</h2><button class="x" data-act="close">✕</button></div>
+      <div class="sheet-body" style="background:#efeae2">
+        <div style="background:#fff;border-radius:10px;padding:8px 10px;max-width:80%;margin-bottom:8px">Hallo, ich hätte eine Frage zum Angebot.</div>
+        <div style="background:#d9fdd3;border-radius:10px;padding:8px 10px;max-width:80%;margin:0 0 8px auto">Gern! Wann passt ein Rückruf?</div>
+        <div style="background:#fff;border-radius:10px;padding:8px 10px;max-width:80%">${w.msg}</div>
+      </div>
+      <div class="sheet-foot"><input placeholder="Nachricht …" style="flex:1;border:1px solid #c8ced8;border-radius:22px;padding:10px 14px;font:inherit;min-height:44px"><button class="btn" style="flex:none;border-radius:50%;width:44px;padding:0;justify-content:center">➤</button></div>
+    </div></div>`;
+  }
+  if (m.kind === "mail") {
+    return `<div class="modal" data-act="close-bg"><div class="sheet" role="dialog">
+      <div class="sheet-head"><h2>Nachfass-Mail</h2><button class="x" data-act="close">✕</button></div>
+      <div class="sheet-tabs"><button class="on">Vorschau</button><button>Text bearbeiten</button></div>
+      <div class="sheet-body"><p class="small muted" style="margin-top:0">Geht an ${state.sel.size} Kunden.</p><div style="border:1px solid #e3e6eb;border-radius:10px;padding:14px">Sehr geehrter Herr Muster,<br><br>vor einigen Tagen haben wir Ihnen Ihr Angebot für Photovoltaik geschickt …<br><br><span style="display:inline-block;background:#1f9d55;color:#fff;border-radius:22px;padding:10px 18px;font-weight:700">Per WhatsApp schreiben</span></div></div>
+      <div class="sheet-foot"><button class="btn secondary">Testmail an mich</button><button class="btn">An ${state.sel.size} senden</button></div>
+    </div></div>`;
+  }
+  if (m.kind === "search") {
+    return `<div class="modal" data-act="close-bg" style="align-items:flex-start"><div class="sheet" role="dialog" style="margin-top:40px">
+      <div class="sheet-head"><input autofocus placeholder="Kontakt, Seite oder Einstellung …" style="flex:1;border:0;font:inherit;font-size:1.1rem;outline:none;min-height:40px"><button class="x" data-act="close">✕</button></div>
+      <div class="sheet-body"><div class="muted small">Zuletzt</div><ul class="rows"><li data-href="#/vertrieb/angebote"><span class="main"><b>Offene Angebote</b><span>Vertrieb</span></span></li><li data-href="#/einstellungen/auftrag"><span class="main"><b>Was zählt als Auftrag?</b><span>Einstellungen</span></span></li></ul></div>
+    </div></div>`;
+  }
+  return "";
+}
+
+function helpHtml() {
+  if (!state.help) return "";
+  return `<div class="drawer"><div class="sheet-head"><h2>Hilfe</h2><button class="x" data-act="help">✕</button></div>
+    <div class="sheet-body">
+      <div class="hint"><b>C:</b> „Platzhalter“ war ein eigener Einstellungs-Bereich, ist aber eigentlich Hilfe. Jetzt hier – von jeder Seite aus erreichbar.</div>
+      <h3 style="margin:8px 0">Platzhalter in Mails</h3>
+      <div class="maplist"><div><code>{{briefanrede}}</code><span class="muted">Sehr geehrter Herr Muster</span></div><div><code>{{vorname}}</code><span class="muted">Max</span></div><div><code>{{plz}}</code><span class="muted">97631</span></div><div><code>{{anlage_kwp}}</code><span class="muted">9,8</span></div></div>
+      <p class="small muted">Mit Ersatztext: <code>{{vorname|liebe Kundin, lieber Kunde}}</code></p>
+      <h3 style="margin:16px 0 8px">Häufige Fragen</h3>
+      <details><summary>Warum bekommt ein Kontakt keinen Newsletter?</summary><p class="small">Nur Abonnenten (und gekennzeichnete Bestandskunden) …</p></details>
+      <details><summary>Wann darf ich per WhatsApp schreiben?</summary><p class="small">Nur mit Einwilligung …</p></details>
+    </div></div>`;
+}
+
+/* ---------- Rahmen ---------- */
+function render() {
+  const r = state.route.replace(/^#/, "") || "/";
+  const parts = r.split("/").filter(Boolean);
+  let area = "start", html = "";
+  if (!parts.length) { area = "start"; html = pageStart(); }
+  else if (parts[0] === "vertrieb") { area = "vertrieb"; html = pageVertrieb(parts[1] ?? "anfragen"); }
+  else if (parts[0] === "kontakte") { area = "kontakte"; html = pageKontakte(parts[1] ?? "alle"); }
+  else if (parts[0] === "marketing") { area = "marketing"; html = pageMarketing(parts[1] ?? "newsletter"); }
+  else if (parts[0] === "werbung") { area = "werbung"; html = pageSimple("Werbung"); }
+  else if (parts[0] === "markt") { area = "markt"; html = tabs([["karte", "#/markt/karte", "Karte"], ["anlagen", "#/markt/anlagen", "PV-Anlagen"], ["netz", "#/markt/netz", "Netzbetreiber"], ["regionen", "#/markt/regionen", "Regionen"]], parts[1] ?? "karte") + pageSimple("Markt"); }
+  else if (parts[0] === "einstellungen") { area = "settings"; html = pageSettings(parts[1] ?? "einrichtung"); }
+  else if (parts[0] === "mehr") { area = "mehr"; html = pageMehr(); }
+  const app = $("#app");
+  app.innerHTML = state.phone
+    ? `${topbar(area)}<div class="scroll">${html}</div>${bottomnav(area)}${modalHtml()}${helpHtml()}`
+    : `${topbar(area)}${html}${modalHtml()}${helpHtml()}`;
+  document.querySelectorAll(".tabs").forEach((t) => {
+    const upd = () => t.parentElement.style.setProperty("--fade", t.scrollWidth - t.clientWidth - t.scrollLeft > 4 ? 1 : 0);
+    t.addEventListener("scroll", upd); upd();
+    t.querySelector("a.active")?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  });
+  const sq = $("#sq");
+  if (sq) sq.addEventListener("input", () => { state.sq = sq.value; const pos = sq.selectionStart; render(); const n = $("#sq"); n.focus(); n.setSelectionRange(pos, pos); });
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act],[data-href]");
+  if (!el) return;
+  if (el.dataset.href && !el.dataset.act) { state.modal = null; location.hash = el.dataset.href; return; }
+  const a = el.dataset.act, i = Number(el.dataset.i);
+  if (a === "close-bg" && e.target !== el) return;
+  if (a === "close" || a === "close-bg") state.modal = null;
+  else if (a === "contact" || a === "lead" || a === "wa") { state.modal = { kind: a, i }; state.sheetTab = "a"; }
+  else if (a === "stab") state.sheetTab = el.dataset.k;
+  else if (a === "sel") { state.sel.has(i) ? state.sel.delete(i) : state.sel.add(i); }
+  else if (a === "mail") state.modal = { kind: "mail" };
+  else if (a === "search") state.modal = { kind: "search" };
+  else if (a === "help") state.help = !state.help;
+  else if (a === "sub") state.sub[el.dataset.k] = el.dataset.v;
+  else if (a === "auftrag") { const k = el.dataset.k; state.auftrag.has(k) ? state.auftrag.delete(k) : state.auftrag.add(k); }
+  render();
+});
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); state.modal = { kind: "search" }; render(); } if (e.key === "Escape") { state.modal = null; state.help = false; render(); } });
+window.addEventListener("hashchange", () => { state.route = location.hash; state.modal = null; render(); });
+const setView = (phone) => { state.phone = phone; document.body.classList.toggle("phone", phone); $("#v-desk").classList.toggle("on", !phone); $("#v-phone").classList.toggle("on", phone); render(); };
+$("#v-desk").onclick = () => setView(false);
+$("#v-phone").onclick = () => setView(true);
+$("#showchg").onchange = (e) => { state.showChg = e.target.checked; document.querySelectorAll(".hint").forEach((h) => (h.style.display = state.showChg ? "" : "none")); render(); };
+render();
+</script>
+</body>
+</html>
