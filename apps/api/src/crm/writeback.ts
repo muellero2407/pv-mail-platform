@@ -1,3 +1,4 @@
+import { purgeContactMediaStmt } from "../whatsapp/media.js";
 import { newId } from "../lib/ids.js";
 
 /**
@@ -180,6 +181,8 @@ export async function removeContacts(
       );
     }
     if (local.length) {
+      // Dateien aus WhatsApp-Gesprächen dieser Kontakte mitlöschen (Takt entfernt sie aus dem Bucket).
+      stmts.push(purgeContactMediaStmt(db, local.map((r) => r.id), now));
       const delMarks = local.map(() => "?").join(",");
       stmts.push(db.prepare(`DELETE FROM contacts WHERE id IN (${delMarks}) AND photovate_id IS NULL`).bind(...local.map((r) => r.id)));
     }

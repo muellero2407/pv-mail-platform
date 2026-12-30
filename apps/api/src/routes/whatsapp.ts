@@ -25,6 +25,9 @@ import { notifyRecipients } from "../leads/notify.js";
 import { loadTeam, notifyAssigned } from "../whatsapp/assign.js";
 import { loadUserPrefs } from "../auth/user-prefs.js";
 import { createMailProvider } from "../mail/factory.js";
+import { WA_MEDIA_MIME, WA_MEDIA_STATUS_LABEL, normalizeWaMediaSettings, parseRegistration, waDownloadName, type WaMediaStatus } from "@pv/shared";
+import { loadWaMediaSettings, saveWaMediaSettings } from "../whatsapp/media.js";
+import { MAX_PDF_BYTES, pdfTextItems, processRegistration } from "../mastr/registration.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
@@ -58,6 +61,13 @@ export function whatsappRoutes(deps: AppDeps) {
       webhookUrl: `${(env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "")}/webhooks/whatsapp`,
       settings: await loadWhatsAppSettings(env.DB),
       counts: counts ?? { threads: 0, open: 0, unread: 0 },
+      media: {
+        bucket: !!env.WA_MEDIA,
+        settings: await loadWaMediaSettings(env.DB),
+        ...((await env.DB.prepare(
+          `SELECT COUNT(*) AS files, coalesce(SUM(media_size), 0) AS bytes FROM wa_messages INDEXED BY idx_wa_messages_media_stored WHERE media_status = 'stored'`,
+        ).first<{ files: number; bytes: number }>()) ?? { files: 0, bytes: 0 }),
+      },
     });
   });
 
@@ -127,6 +137,110 @@ export function whatsappRoutes(deps: AppDeps) {
     return c.json({ threads: rows.results.map(withWindow), configured: !!whatsAppConfig(c.env), team, me, mineOpen: mine?.n ?? 0 });
   });
 
+  app.put("/media-settings", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const settings = normalizeWaMediaSettings(body);
+    await saveWaMediaSettings(c.env.DB, settings, new Date().toISOString());
+    await insertEventStmt(c.env.DB, { type: "whatsapp.media_settings_updated", data: { by: c.get("user").email, retentionDays: settings.retentionDays } }).run();
+    return c.json({ ok: true, settings });
+  });
+
+  /**
+   * Datei einer Nachricht ausliefern (nur angemeldet, über Cloudflare Access). Bilder/Videos/Audio/PDF zum Ansehen,
+   * andere Dokumente nur als Download. nosniff + CSP gegen ausführbare Inhalte; Range für Videos/Audio.
+   */
+  app.get("/media/:messageId", async (c) => {
+    const bucket = c.env.WA_MEDIA;
+    if (!bucket) return c.json({ error: "no_bucket" }, 503);
+    const row = await c.env.DB.prepare(
+      `SELECT m.media_key, m.media_mime, m.media_filename, m.created_at, t.wa_phone, t.profile_name,
+              trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) AS contact_name, c.company
+       FROM wa_messages m JOIN wa_threads t ON t.id = m.thread_id LEFT JOIN contacts c ON c.id = t.contact_id
+       WHERE m.id = ? AND m.media_status = 'stored'`,
+    )
+      .bind(c.req.param("messageId"))
+      .first<{
+        media_key: string | null;
+        media_mime: string | null;
+        media_filename: string | null;
+        created_at: string;
+        wa_phone: string | null;
+        profile_name: string | null;
+        contact_name: string | null;
+        company: string | null;
+      }>();
+    const info = row?.media_mime ? WA_MEDIA_MIME[row.media_mime] : undefined;
+    if (!row?.media_key || !info) return c.json({ error: "not_found" }, 404);
+    const range = c.req.header("range");
+    const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+    let r2Range: R2Range | undefined;
+    if (m && (m[1] || m[2])) r2Range = m[1] ? { offset: Number(m[1]), ...(m[2] ? { length: Number(m[2]) - Number(m[1]) + 1 } : {}) } : { suffix: Number(m[2]) };
+    const obj = await bucket.get(row.media_key, r2Range ? { range: r2Range } : undefined);
+    if (!obj) return c.json({ error: "not_found" }, 404);
+    const inline = info.kind !== "document" || row.media_mime === "application/pdf";
+    const download = c.req.query("download") === "1";
+    const name = waDownloadName({
+      name: row.contact_name || row.company || row.profile_name,
+      phone: row.wa_phone,
+      at: row.created_at,
+      kind: info.kind,
+      ext: info.ext,
+      originalName: row.media_filename,
+    });
+    const headers = new Headers({
+      "content-type": row.media_mime!,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, max-age=3600",
+      "accept-ranges": "bytes",
+      "content-disposition": `${inline && !download ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    });
+    // PDF braucht den eingebauten Betrachter des Browsers; alles andere ohne Skripte.
+    if (row.media_mime !== "application/pdf") headers.set("content-security-policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    if (r2Range && "range" in obj && obj.range) {
+      const rr = obj.range as { offset?: number; length?: number };
+      const offset = rr.offset ?? 0;
+      const length = rr.length ?? obj.size - offset;
+      headers.set("content-range", `bytes ${offset}-${offset + length - 1}/${obj.size}`);
+      headers.set("content-length", String(length));
+      return new Response(obj.body, { status: 206, headers });
+    }
+    headers.set("content-length", String(obj.size));
+    return new Response(obj.body, { status: 200, headers });
+  });
+
+  /** PDF aus dem Gespräch als Registrierungsbestätigung (MaStR) einlesen – zugeordnet zum Kontakt des Gesprächs. */
+  app.post("/threads/:id/messages/:mid/registration", async (c) => {
+    const bucket = c.env.WA_MEDIA;
+    if (!bucket) return c.json({ error: "no_bucket" }, 503);
+    const db = c.env.DB;
+    const row = await db
+      .prepare(
+        `SELECT m.media_key, m.media_mime, t.contact_id FROM wa_messages m JOIN wa_threads t ON t.id = m.thread_id
+         WHERE m.id = ? AND m.thread_id = ? AND m.media_status = 'stored'`,
+      )
+      .bind(c.req.param("mid"), c.req.param("id"))
+      .first<{ media_key: string | null; media_mime: string | null; contact_id: string | null }>();
+    if (!row?.media_key) return c.json({ error: "not_found" }, 404);
+    if (row.media_mime !== "application/pdf") return c.json({ error: "not_pdf" }, 400);
+    const obj = await bucket.get(row.media_key);
+    if (!obj) return c.json({ error: "not_found" }, 404);
+    const bytes = new Uint8Array(await obj.arrayBuffer());
+    if (bytes.length > MAX_PDF_BYTES) return c.json({ error: "too_large" }, 413);
+    let reg;
+    try {
+      reg = parseRegistration(await pdfTextItems(bytes));
+    } catch {
+      return c.json({ error: "pdf_unreadable" }, 400);
+    }
+    if (!reg) return c.json({ error: "not_registration" }, 400);
+    const r = await processRegistration(db, c.env.ASSETS, reg, {
+      by: c.get("user").email,
+      source: "whatsapp",
+      ...(row.contact_id ? { contactId: row.contact_id, reason: "whatsapp" } : {}),
+    });
+    return c.json(r);
+  });
+
   app.get("/threads/:id", async (c) => {
     const id = c.req.param("id");
     const db = c.env.DB;
@@ -134,11 +248,12 @@ export function whatsappRoutes(deps: AppDeps) {
     if (!thread) return c.json({ error: "not_found" }, 404);
     const msgs = await db
       .prepare(
-        `SELECT id, direction, wamid, type, body, status, error_code, error_title, sent_by, created_at, status_at
+        `SELECT id, direction, wamid, type, body, status, error_code, error_title, sent_by, created_at, status_at,
+                media_mime, media_filename, media_size, media_status
          FROM wa_messages WHERE thread_id = ? ORDER BY created_at DESC LIMIT 300`,
       )
       .bind(id)
-      .all<{ direction: string; wamid: string | null; status: string; error_code: number | null }>();
+      .all<{ direction: string; wamid: string | null; status: string; error_code: number | null; media_status: string | null; media_mime: string | null }>();
     if (Number(thread.unread) > 0) {
       await db.prepare(`UPDATE wa_threads SET unread = 0 WHERE id = ?`).bind(id).run();
       // „Gelesen“ an WhatsApp melden (markiert auch ältere Nachrichten des Gesprächs); Fehler sind hier unwichtig.
@@ -155,7 +270,13 @@ export function whatsappRoutes(deps: AppDeps) {
     }
     return c.json({
       thread: withWindow({ ...thread, unread: 0 }),
-      messages: msgs.results.reverse().map((m) => ({ ...m, errorHint: m.error_code ? WA_ERROR_HINT[m.error_code] ?? null : null })),
+      messages: msgs.results.reverse().map((m) => ({
+        ...m,
+        errorHint: m.error_code ? WA_ERROR_HINT[m.error_code] ?? null : null,
+        mediaKind: m.media_mime ? (WA_MEDIA_MIME[m.media_mime]?.kind ?? null) : null,
+        mediaNote: m.media_status && m.media_status !== "stored" ? (WA_MEDIA_STATUS_LABEL[m.media_status as WaMediaStatus] ?? null) : null,
+      })),
+      mediaBucket: !!c.env.WA_MEDIA,
       configured: !!whatsAppConfig(c.env),
     });
   });
@@ -270,7 +391,17 @@ export function whatsappRoutes(deps: AppDeps) {
     )
       .bind(c.req.param("id"))
       .all<ThreadRow>();
-    return c.json({ threads: rows.results.map(withWindow) });
+    const files = await c.env.DB.prepare(
+      `SELECT m.id, m.thread_id, m.type, m.body, m.media_mime, m.media_filename, m.media_size, m.created_at
+       FROM wa_messages m JOIN wa_threads t ON t.id = m.thread_id
+       WHERE t.contact_id = ? AND m.media_status = 'stored' ORDER BY m.created_at DESC LIMIT 30`,
+    )
+      .bind(c.req.param("id"))
+      .all<{ media_mime: string | null }>();
+    return c.json({
+      threads: rows.results.map(withWindow),
+      files: files.results.map((f) => ({ ...f, mediaKind: f.media_mime ? (WA_MEDIA_MIME[f.media_mime]?.kind ?? null) : null })),
+    });
   });
 
   return app;

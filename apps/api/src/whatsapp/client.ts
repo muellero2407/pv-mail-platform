@@ -166,6 +166,38 @@ export class WhatsAppClient {
     if (r.success !== true) throw new WhatsAppError("Meta hat die Eisbrecher nicht bestätigt", null, 502);
   }
 
+  /** Download-Adresse einer Datei (gilt 5 Minuten). Meta: GET /<MEDIA_ID>?phone_number_id=… */
+  async getMedia(mediaId: string): Promise<{ url: string; mime: string | null; size: number | null; sha256: string | null }> {
+    const r = await this.call<{ url?: unknown; mime_type?: unknown; file_size?: unknown; sha256?: unknown }>(
+      `${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(this.cfg.phoneNumberId)}`,
+      { method: "GET" },
+    );
+    const url = typeof r.url === "string" ? r.url : "";
+    if (!url.startsWith("https://")) throw new WhatsAppError("Meta hat keine Download-Adresse geliefert", null, 502);
+    const size = Number(r.file_size);
+    return {
+      url,
+      mime: typeof r.mime_type === "string" ? r.mime_type : null,
+      size: Number.isFinite(size) && size >= 0 ? size : null,
+      sha256: typeof r.sha256 === "string" ? r.sha256 : null,
+    };
+  }
+
+  /** Datei von der Download-Adresse holen (mit Token, laut Meta Pflicht). Abbruch über maxBytes. */
+  async downloadMedia(url: string, maxBytes: number): Promise<{ bytes: Uint8Array; contentType: string | null } | { tooLarge: true }> {
+    if (!url.startsWith("https://")) throw new WhatsAppError("Ungültige Download-Adresse", null, 400);
+    const res = await this.fetchFn(url, { method: "GET", redirect: "manual", headers: { authorization: `Bearer ${this.cfg.token}` } });
+    if (!res.ok) throw new WhatsAppError(`Download fehlgeschlagen (HTTP ${res.status})`, null, res.status);
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > maxBytes) {
+      await res.body?.cancel();
+      return { tooLarge: true };
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) return { tooLarge: true };
+    return { bytes: buf, contentType: res.headers.get("content-type") };
+  }
+
   async markRead(wamid: string): Promise<void> {
     await this.call(`${this.cfg.phoneNumberId}/messages`, {
       method: "POST",

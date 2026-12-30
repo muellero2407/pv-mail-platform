@@ -9,6 +9,8 @@ export interface Env {
   IMAGES?: R2Bucket;
   /** Automatische Datensicherung (R2 `pv-mail-backups`, EU, nur Admin-Worker). Optional, bis der Bucket angelegt ist. */
   BACKUPS?: R2Bucket;
+  /** Dateien aus WhatsApp (R2 `pv-mail-whatsapp`, EU, nicht öffentlich, nur Admin-Worker). Optional, bis der Bucket angelegt ist. */
+  WA_MEDIA?: R2Bucket;
   /** Versand-Queue (nur Admin-Worker). Nachrichten: { campaignId, messageIds }. */
   SEND_QUEUE?: Queue<SendJob>;
   /** Empfänger je Queue-Nachricht (Standard 10; Free-Tarif: ~10 ms CPU je Aufruf). */

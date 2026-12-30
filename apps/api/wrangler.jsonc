@@ -74,7 +74,10 @@
   // der Public-Worker hat eigene r2_buckets ohne BACKUPS.
   "r2_buckets": [
     { "binding": "IMAGES", "bucket_name": "pv-mail-images", "jurisdiction": "eu" },
-    { "binding": "BACKUPS", "bucket_name": "pv-mail-backups", "jurisdiction": "eu" }
+    { "binding": "BACKUPS", "bucket_name": "pv-mail-backups", "jurisdiction": "eu" },
+    // Dateien aus WhatsApp (Bilder, Videos, Sprachnachrichten, Dokumente) – nicht öffentlich, nur Admin-Worker.
+    // Bucket legt der Nutzer im Dashboard an (EU); ohne Bucket schlägt der Deploy fehl.
+    { "binding": "WA_MEDIA", "bucket_name": "pv-mail-whatsapp", "jurisdiction": "eu" }
   ],
 
   // Öffentlicher Worker (ohne Access). vars und d1_databases werden von wrangler nicht vererbt → hier wiederholt.

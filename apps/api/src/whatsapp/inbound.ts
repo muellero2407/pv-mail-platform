@@ -5,7 +5,7 @@
  *  messages[] {from?, from_user_id, id, timestamp, type, text.body}, statuses[] {id, status, timestamp, errors[]} }
  * Meta stellt bis zu 7 Tage erneut zu → Nachrichten über wamid entdoppelt.
  */
-import { WA_TYPE_LABEL, waNextStatus, waPhoneCandidates } from "@pv/shared";
+import { WA_MEDIA_TYPES, WA_TYPE_LABEL, waMediaInfo, waNextStatus, waPhoneCandidates } from "@pv/shared";
 import { insertEventStmt } from "../lib/events.js";
 import { newId } from "../lib/ids.js";
 import { normalizePhone } from "../leads/landingpage.js";
@@ -26,6 +26,8 @@ export interface WaInbound {
   at: string;
   type: string;
   body: string | null;
+  /** Anhang (Bild, Video, Sprachnachricht, Dokument, Sticker): Medien-ID bei Meta, sonst null. */
+  media: { id: string; mime: string | null; sha256: string | null; filename: string | null } | null;
 }
 export interface WaStatus {
   phoneNumberId: string | null;
@@ -50,9 +52,18 @@ function bodyOf(m: Json, type: string): string | null {
     return str(obj(i?.button_reply)?.title, 500) ?? str(obj(i?.list_reply)?.title, 500) ?? WA_TYPE_LABEL.interactive!;
   }
   if (type === "reaction") return `Reaktion ${str(obj(m.reaction)?.emoji, 20) ?? ""}`.trim();
-  const caption = str(obj(m[type])?.caption, 1000);
+  const caption = str(obj(m[type])?.caption, 1000) ?? (type === "document" ? str(obj(m.document)?.filename, 200) : null);
   const label = WA_TYPE_LABEL[type] ?? `Nachricht (${type})`;
   return caption ? `${label}: ${caption}` : label;
+}
+
+/** Anhang laut Webhook (image/video/audio/document/sticker: id, mime_type, sha256, filename). */
+function mediaOf(m: Json, type: string): WaInbound["media"] {
+  if (!(WA_MEDIA_TYPES as readonly string[]).includes(type)) return null;
+  const o = obj(m[type]);
+  const id = str(o?.id, 100);
+  if (!o || !id) return null;
+  return { id, mime: str(o.mime_type, 120), sha256: str(o.sha256, 100), filename: str(o.filename, 200) };
 }
 
 export function parseWhatsAppWebhook(raw: string): { inbound: WaInbound[]; statuses: WaStatus[] } | null {
@@ -90,6 +101,7 @@ export function parseWhatsAppWebhook(raw: string): { inbound: WaInbound[]; statu
           at: tsToIso(m.timestamp),
           type,
           body: bodyOf(m, type),
+          media: mediaOf(m, type),
         });
       }
       for (const ss of arr(value.statuses)) {
@@ -162,10 +174,26 @@ export async function storeInbound(db: D1Database, m: WaInbound, nowIso: string)
   const res = await db.batch([
     db
       .prepare(
-        `INSERT OR IGNORE INTO wa_messages (id, thread_id, direction, wamid, type, body, status, created_at, status_at)
-         VALUES (?, ?, 'in', ?, ?, ?, 'received', ?, ?)`,
+        `INSERT OR IGNORE INTO wa_messages (id, thread_id, direction, wamid, type, body, status, created_at, status_at,
+           media_id, media_mime, media_sha256, media_filename, media_status, media_next_at)
+         VALUES (?, ?, 'in', ?, ?, ?, 'received', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(newId(), threadId, m.wamid, m.type, m.body, m.at, m.at),
+      .bind(
+        newId(),
+        threadId,
+        m.wamid,
+        m.type,
+        m.body,
+        m.at,
+        m.at,
+        m.media?.id ?? null,
+        m.media?.mime ?? null,
+        m.media?.sha256 ?? null,
+        m.media?.filename ?? null,
+        // Nicht erlaubte Dateiarten gar nicht erst abholen; abgeholt wird im Admin-Worker (Minuten-Takt).
+        m.media ? (waMediaInfo(m.media.mime) ? "pending" : "unsupported") : null,
+        m.media ? nowIso : null,
+      ),
     db
       .prepare(
         `UPDATE wa_threads SET

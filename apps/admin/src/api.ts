@@ -625,6 +625,23 @@ export interface WaMessage {
   errorHint: string | null;
   sent_by: string | null;
   created_at: string;
+  media_mime?: string | null;
+  media_filename?: string | null;
+  media_size?: number | null;
+  media_status?: string | null;
+  mediaKind?: "image" | "video" | "audio" | "document" | null;
+  mediaNote?: string | null;
+}
+export interface WaFile {
+  id: string;
+  thread_id: string;
+  type: string;
+  body: string | null;
+  media_mime: string | null;
+  media_filename: string | null;
+  media_size: number | null;
+  created_at: string;
+  mediaKind: "image" | "video" | "audio" | "document" | null;
 }
 export interface WaStatus {
   configured: boolean;
@@ -632,6 +649,7 @@ export interface WaStatus {
   webhookUrl: string;
   counts: { threads: number; open: number; unread: number };
   settings?: { messagingAccountId: string | null };
+  media?: { bucket: boolean; settings: { retentionDays: number }; files: number; bytes: number };
 }
 export const whatsappApi = {
   saveSettings: (messagingAccountId: string) =>
@@ -648,12 +666,20 @@ export const whatsappApi = {
   subscribe: () => request<{ ok: boolean }>("/api/admin/whatsapp/status/subscribe", { method: "POST", body: JSON.stringify({ confirm: true }) }),
   threads: (filter: string, q: string) =>
     request<{ threads: WaThread[]; configured: boolean; team: WaTeamMember[]; me: string; mineOpen: number }>(`/api/admin/whatsapp/threads?filter=${encodeURIComponent(filter)}&q=${encodeURIComponent(q)}`),
-  thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
+  mediaUrl: (messageId: string, download = false) => `/api/admin/whatsapp/media/${encodeURIComponent(messageId)}${download ? "?download=1" : ""}`,
+  saveMediaSettings: (retentionDays: number) =>
+    request<{ ok: boolean; settings: { retentionDays: number } }>("/api/admin/whatsapp/media-settings", { method: "PUT", body: JSON.stringify({ retentionDays }) }),
+  readRegistration: (threadId: string, messageId: string) =>
+    request<{ status: string; contactId: string | null; registration: { see: string } }>(
+      `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/registration`,
+      { method: "POST", body: "{}" },
+    ),
+  thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
   reply: (id: string, text: string) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: "POST", body: JSON.stringify({ text }) }),
   update: (id: string, body: { contactId?: string | null; status?: "open" | "done"; assignedTo?: string | null }) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
-  contact: (id: string) => request<{ threads: WaThread[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
+  contact: (id: string) => request<{ threads: WaThread[]; files?: WaFile[] }>(`/api/admin/whatsapp/contacts/${encodeURIComponent(id)}`),
   iceBreakers: () => request<WaIceBreakerData>("/api/admin/whatsapp/icebreakers"),
   saveIceBreakers: (body: { items: WaIceBreakerItem[]; afterHoursNote: string }) =>
     request<{ ok: true; settings: WaIceBreakerData["settings"] }>("/api/admin/whatsapp/icebreakers", { method: "PUT", body: JSON.stringify(body) }),

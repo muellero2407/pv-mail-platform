@@ -13,6 +13,7 @@ import { runWebVisitCleanupTick } from "./web/visits.js";
 import { runBackupTick } from "./backup/auto.js";
 import { runWhatsAppAutoTick } from "./whatsapp/icebreakers.js";
 import { runWhatsAppNotifyTick } from "./whatsapp/notify.js";
+import { runWhatsAppMediaTick } from "./whatsapp/media.js";
 import { runTeamNotifyTick } from "./notify/tick.js";
 import type { Env, SendJob } from "./env.js";
 
@@ -30,6 +31,9 @@ export default {
         // WhatsApp-Eisbrecher früh im Takt: automatische Antwort möglichst schnell (Anfrage danach für Scoring/Automationen).
         await runWhatsAppAutoTick(env).catch((e: unknown) => {
           console.error("WhatsApp-Eisbrecher fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        await runWhatsAppMediaTick(env).catch((e: unknown) => {
+          console.error("WhatsApp-Dateien fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runWhatsAppNotifyTick(env).catch((e: unknown) => {
           console.error("WhatsApp-Benachrichtigung fehlgeschlagen:", e instanceof Error ? e.message : String(e));

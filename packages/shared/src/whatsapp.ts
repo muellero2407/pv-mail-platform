@@ -68,3 +68,99 @@ export const WA_ERROR_HINT: Record<number, string> = {
   130403: "Die Person hat uns in WhatsApp blockiert.",
   131009: "Ungültige Angabe in der Nachricht.",
 };
+
+// ---- Dateien aus WhatsApp (2026-12-30) -----------------------------------------------------------------------------
+// Meta (Media reference, geprüft 2026-12-30): Medien-IDs aus Webhooks sind 7 Tage abrufbar, die Download-Adresse
+// 5 Minuten; Höchstgrößen Bild 5 MB, Video/Audio 16 MB, Dokument 100 MB. Wir speichern bis WA_MEDIA_MAX_BYTES.
+
+export const WA_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
+/** Medien-IDs aus Webhooks laufen nach 7 Tagen ab. */
+export const WA_MEDIA_FETCH_DAYS = 7;
+export const WA_MEDIA_TYPES = ["image", "video", "audio", "document", "sticker"] as const;
+export type WaMediaKind = "image" | "video" | "audio" | "document";
+
+/** Erlaubte Dateiarten (Liste aus Metas Doku) → Anzeigeart und Dateiendung. Alles andere wird nicht gespeichert. */
+export const WA_MEDIA_MIME: Record<string, { kind: WaMediaKind; ext: string }> = {
+  "image/jpeg": { kind: "image", ext: "jpg" },
+  "image/png": { kind: "image", ext: "png" },
+  "image/webp": { kind: "image", ext: "webp" },
+  "video/mp4": { kind: "video", ext: "mp4" },
+  "video/3gpp": { kind: "video", ext: "3gp" },
+  "audio/aac": { kind: "audio", ext: "aac" },
+  "audio/amr": { kind: "audio", ext: "amr" },
+  "audio/mpeg": { kind: "audio", ext: "mp3" },
+  "audio/mp4": { kind: "audio", ext: "m4a" },
+  "audio/ogg": { kind: "audio", ext: "ogg" },
+  "application/pdf": { kind: "document", ext: "pdf" },
+  "text/plain": { kind: "document", ext: "txt" },
+  "application/msword": { kind: "document", ext: "doc" },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { kind: "document", ext: "docx" },
+  "application/vnd.ms-excel": { kind: "document", ext: "xls" },
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { kind: "document", ext: "xlsx" },
+  "application/vnd.ms-powerpoint": { kind: "document", ext: "ppt" },
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": { kind: "document", ext: "pptx" },
+};
+
+/** Grundtyp ohne Zusätze wie „; codecs=opus“, klein geschrieben. */
+export function waBaseMime(mime: unknown): string {
+  return typeof mime === "string" ? (mime.split(";")[0] ?? "").trim().toLowerCase() : "";
+}
+export function waMediaInfo(mime: unknown): { kind: WaMediaKind; ext: string } | null {
+  return WA_MEDIA_MIME[waBaseMime(mime)] ?? null;
+}
+
+/** Status einer Datei: pending = wird abgeholt, stored = gespeichert, sonst Grund, warum nicht. */
+export type WaMediaStatus = "pending" | "stored" | "too_large" | "unsupported" | "failed" | "expired" | "purge" | "deleted";
+export const WA_MEDIA_STATUS_LABEL: Record<WaMediaStatus, string> = {
+  pending: "Datei wird abgeholt …",
+  stored: "gespeichert",
+  too_large: "Datei zu groß zum Speichern (über 25 MB) – bitte direkt in WhatsApp ansehen",
+  unsupported: "Dateiart wird nicht gespeichert",
+  failed: "Datei konnte nicht abgeholt werden",
+  expired: "Datei nicht mehr abrufbar (älter als 7 Tage)",
+  purge: "Datei wird gelöscht",
+  deleted: "Datei gelöscht (Aufbewahrungsfrist abgelaufen)",
+};
+
+export interface WaMediaSettings {
+  /** Tage, die Dateien gespeichert bleiben (30–3650). */
+  retentionDays: number;
+}
+export const DEFAULT_WA_MEDIA_SETTINGS: WaMediaSettings = { retentionDays: 365 };
+export function normalizeWaMediaSettings(v: unknown): WaMediaSettings {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const n = Math.round(Number(o.retentionDays));
+  return { retentionDays: Number.isFinite(n) ? Math.min(3650, Math.max(30, n)) : DEFAULT_WA_MEDIA_SETTINGS.retentionDays };
+}
+
+
+const KIND_FILE_LABEL: Record<WaMediaKind, string> = { image: "Bild", video: "Video", audio: "Sprachnachricht", document: "Dokument" };
+
+function fileSafe(v: string, max: number): string {
+  return v
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9+._-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "")
+    .slice(0, max);
+}
+
+/**
+ * Dateiname für den Download (Wunsch des Nutzers 2026-12-30, Weiterverarbeitung in Photovate):
+ * „<Name oder Telefon>_<JJJJ-MM-TT_HH-MM Eingang, dt. Zeit>_<Originalname bzw. Art>.<Endung>“, nur ASCII.
+ */
+export function waDownloadName(o: { name?: string | null; phone?: string | null; at: string; kind: WaMediaKind; ext: string; originalName?: string | null }): string {
+  const who = fileSafe(o.name ?? "", 60) || fileSafe(o.phone ?? "", 20) || "WhatsApp";
+  const d = new Date(o.at);
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(Number.isNaN(d.getTime()) ? new Date() : d)
+      .map((p) => [p.type, p.value]),
+  );
+  const when = `${parts.year}-${parts.month}-${parts.day}_${parts.hour}-${parts.minute}`;
+  const orig = (o.originalName ?? "").replace(/\.[A-Za-z0-9]{2,5}$/, "");
+  const what = fileSafe(orig, 60) || KIND_FILE_LABEL[o.kind];
+  return `${who}_${when}_${what}.${o.ext}`;
+}

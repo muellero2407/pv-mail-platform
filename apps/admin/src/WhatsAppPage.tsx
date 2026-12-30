@@ -3,7 +3,7 @@
  * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
 import { normalizeWaIceBreakers, withWaSignature } from "@pv/shared";
 import { useMyPrefs } from "./myPrefs";
@@ -396,7 +396,15 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
               <div className={`wa-row ${m.direction}${first ? " first" : ""}`}>
                 <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}${first ? " tail" : ""}`}>
                   {first && by && <div className="wa-by">{by === "automatisch" ? "🤖 automatisch" : by}</div>}
-                  <span className="wa-body">{m.body}</span>
+                  {m.mediaKind && m.media_status === "stored" ? (
+                    <>
+                      <WaMediaView m={m} threadId={thread.id} />
+                      {mediaCaption(m.body) && mediaCaption(m.body) !== m.media_filename && <span className="wa-body">{mediaCaption(m.body)}</span>}
+                    </>
+                  ) : (
+                    <span className="wa-body">{m.body}</span>
+                  )}
+                  {m.mediaNote && <div className="wa-media-note">{m.mediaNote}</div>}
                   <span className="wa-meta">
                     {TIME.format(new Date(m.created_at))}
                     {m.direction === "out" && <Ticks status={m.status} />}
@@ -547,10 +555,15 @@ function AssignContact({ current, onPick, onClose }: { current: string | null; o
 /** Kasten im Kontaktfenster: Gespräche dieses Kontakts. */
 export function WhatsAppBox({ contactId }: { contactId: string }) {
   const [threads, setThreads] = useState<WaThread[]>([]);
+  const [files, setFiles] = useState<WaFile[]>([]);
+  const [zoom, setZoom] = useState<string | null>(null);
   useEffect(() => {
     whatsappApi
       .contact(contactId)
-      .then((r) => setThreads(r.threads))
+      .then((r) => {
+        setThreads(r.threads);
+        setFiles(r.files ?? []);
+      })
       .catch(() => setThreads([]));
   }, [contactId]);
   if (!threads.length) return null;
@@ -570,7 +583,122 @@ export function WhatsAppBox({ contactId }: { contactId: string }) {
           </li>
         ))}
       </ul>
+      {files.length > 0 && (
+        <>
+          <div className="small muted" style={{ margin: "8px 0 4px" }}>
+            Dateien aus WhatsApp ({files.length})
+          </div>
+          <div className="wa-files">
+            {files.map((f) =>
+              f.mediaKind === "image" ? (
+                <button key={f.id} type="button" className="wa-file-thumb" title={`${mediaCaption(f.body) ?? "Bild"} · ${shortTime(f.created_at)}`} onClick={() => setZoom(f.id)}>
+                  <img src={whatsappApi.mediaUrl(f.id)} alt={mediaCaption(f.body) ?? "Bild aus WhatsApp"} loading="lazy" />
+                </button>
+              ) : (
+                <a key={f.id} className="wa-file-chip" href={whatsappApi.mediaUrl(f.id, f.mediaKind === "document" && f.media_mime !== "application/pdf")} target="_blank" rel="noopener">
+                  <span>{f.mediaKind === "video" ? "🎬" : f.mediaKind === "audio" ? "🎤" : "📄"}</span>
+                  <span className="wa-file-name">{f.media_filename ?? mediaCaption(f.body) ?? KIND_LABEL[f.mediaKind ?? "document"]}</span>
+                  <span className="small muted">{shortTime(f.created_at)}</span>
+                </a>
+              ),
+            )}
+          </div>
+        </>
+      )}
+      {zoom && <Lightbox src={whatsappApi.mediaUrl(zoom)} downloadHref={whatsappApi.mediaUrl(zoom, true)} onClose={() => setZoom(null)} />}
     </>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { image: "Bild", video: "Video", audio: "Sprachnachricht", document: "Dokument" };
+
+/** Beschriftung ohne die automatische Vorsilbe („📷 Bild: …“). */
+function mediaCaption(body: string | null): string | null {
+  if (!body) return null;
+  const rest = body.replace(/^(📷 Bild|🎬 Video|🎤 Sprachnachricht|📄 Dokument|Sticker)(:\s*)?/u, "").trim();
+  return rest || null;
+}
+
+function fmtSize(n: number | null | undefined): string {
+  if (!n) return "";
+  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+function Lightbox({ src, downloadHref, onClose }: { src: string; downloadHref: string; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="wa-lightbox" role="dialog" aria-label="Bild ansehen" onClick={onClose}>
+      <img src={src} alt="" onClick={(e) => e.stopPropagation()} />
+      <div className="wa-lightbox-bar" onClick={(e) => e.stopPropagation()}>
+        <a className="button secondary" href={downloadHref}>
+          Herunterladen
+        </a>
+        <button type="button" className="secondary" onClick={onClose}>
+          Schließen
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Anhang in der Sprechblase: Bild (vergrößerbar), Video/Audio mit Abspielknopf, Dokument als Karte. */
+function WaMediaView({ m, threadId }: { m: WaMessage; threadId: string }) {
+  const [zoom, setZoom] = useState(false);
+  const [reg, setReg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const src = whatsappApi.mediaUrl(m.id);
+  if (m.mediaKind === "image")
+    return (
+      <>
+        <button type="button" className="wa-media-img" onClick={() => setZoom(true)} title="Vergrößern">
+          <img src={src} alt={mediaCaption(m.body) ?? "Bild aus WhatsApp"} loading="lazy" />
+        </button>
+        {zoom && <Lightbox src={src} downloadHref={whatsappApi.mediaUrl(m.id, true)} onClose={() => setZoom(false)} />}
+      </>
+    );
+  if (m.mediaKind === "video") return <video className="wa-media-video" src={src} controls preload="metadata" />;
+  if (m.mediaKind === "audio") return <audio className="wa-media-audio" src={src} controls preload="metadata" />;
+  const isPdf = m.media_mime === "application/pdf";
+  const name = m.media_filename ?? mediaCaption(m.body) ?? "Dokument";
+  const readReg = async () => {
+    setBusy(true);
+    setReg(null);
+    try {
+      const r = await whatsappApi.readRegistration(threadId, m.id);
+      setReg(
+        r.status === "linked"
+          ? `✓ Registrierung ${r.registration.see} eingelesen und dem Kontakt zugeordnet.`
+          : `✓ Registrierung ${r.registration.see} eingelesen – bitte unter Markt → PV-Anlagen zuordnen.`,
+      );
+    } catch (e) {
+      const code = e instanceof ApiError ? e.message : "";
+      setReg(code === "not_registration" ? "Das ist keine Registrierungsbestätigung aus dem Marktstammdatenregister." : code === "pdf_unreadable" ? "Die PDF konnte nicht gelesen werden." : "✗ Einlesen fehlgeschlagen.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="wa-media-doc">
+      <a href={whatsappApi.mediaUrl(m.id, !isPdf)} target="_blank" rel="noopener" className="wa-media-doc-main">
+        <span className="wa-media-doc-icon">{isPdf ? "PDF" : "📄"}</span>
+        <span className="wa-media-doc-text">
+          <span className="wa-media-doc-name">{name}</span>
+          <span className="small muted">
+            {fmtSize(m.media_size)} · {isPdf ? "öffnen" : "herunterladen"}
+          </span>
+        </span>
+      </a>
+      {isPdf && m.direction === "in" && (
+        <button type="button" className="link small" disabled={busy} onClick={() => void readReg()}>
+          {busy ? "Lese …" : "Als MaStR-Registrierungsbestätigung einlesen"}
+        </button>
+      )}
+      {reg && <div className="small">{reg}</div>}
+    </div>
   );
 }
 
@@ -658,6 +786,7 @@ export function WhatsAppSettings() {
           <p>Lade …</p>
         )}
       </div>
+      {status?.media && <MediaCard media={status.media} />}
       {status?.configured && <IceBreakersCard />}
       {status?.configured && <MessagingAccountCard initial={status.settings?.messagingAccountId ?? ""} />}
       <div className="card">
@@ -920,6 +1049,55 @@ function IceBreakersCard() {
         {dirty && <span className="small muted">ungespeicherte Änderungen</span>}
       </div>
       {msg && <p className={`small ${msg.ok ? "" : "msg error"}`}>{msg.text}</p>}
+    </div>
+  );
+}
+
+/** Einstellungen → WhatsApp: Dateien (Speicher, Aufbewahrung). */
+function MediaCard({ media }: { media: NonNullable<WaStatus["media"]> }) {
+  const [days, setDays] = useState(media.settings.retentionDays);
+  const [msg, setMsg] = useState<string | null>(null);
+  const save = async (d: number) => {
+    setDays(d);
+    setMsg(null);
+    try {
+      const r = await whatsappApi.saveMediaSettings(d);
+      setDays(r.settings.retentionDays);
+      setMsg("✓ Gespeichert");
+    } catch (e) {
+      setMsg(`✗ ${e instanceof ApiError && e.detail ? e.detail : "Speichern fehlgeschlagen"}`);
+    }
+  };
+  const options = [90, 180, 365, 730, 1095];
+  return (
+    <div className="card">
+      <h2>Dateien aus WhatsApp</h2>
+      {media.bucket ? (
+        <p>
+          <span className="badge ok">aktiv</span> {media.files} Datei(en) gespeichert, zusammen {fmtSize(media.bytes) || "0 KB"}.
+        </p>
+      ) : (
+        <p>
+          <span className="badge warn">Speicher fehlt</span> Der R2-Bucket <code>pv-mail-whatsapp</code> ist noch nicht angelegt.
+        </p>
+      )}
+      <p className="small muted">
+        Bilder, Videos, Sprachnachrichten und Dokumente (PDF, Word, Excel …) werden etwa eine Minute nach Eingang bei Meta abgeholt und nicht öffentlich in der EU
+        gespeichert (nur nach Anmeldung im Cockpit sichtbar). Höchstens 25 MB je Datei; Meta hält Dateien nur 7 Tage zum Abholen bereit. Wird ein Kontakt gelöscht,
+        werden seine Dateien mitgelöscht.
+      </p>
+      <label className="row" style={{ gap: 8, alignItems: "center" }}>
+        Aufbewahren für
+        <select value={days} onChange={(e) => void save(Number(e.target.value))}>
+          {(options.includes(days) ? options : [...options, days].sort((a, b) => a - b)).map((d) => (
+            <option key={d} value={d}>
+              {d % 365 === 0 ? `${d / 365} ${d === 365 ? "Jahr" : "Jahre"}` : `${d} Tage`}
+            </option>
+          ))}
+        </select>
+        {msg && <span className="small">{msg}</span>}
+      </label>
+      <p className="small muted">Danach werden die Dateien automatisch gelöscht; die Nachricht bleibt mit einem Hinweis im Verlauf.</p>
     </div>
   );
 }
