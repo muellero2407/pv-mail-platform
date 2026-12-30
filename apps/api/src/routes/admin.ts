@@ -13,6 +13,7 @@ import { segmentRoutes } from "./segments.js";
 import { customFieldRoutes } from "./custom-fields.js";
 import { crmRoutes } from "./crm.js";
 import { crmWriteRoutes } from "./crm-write.js";
+import { offerRoutes } from "./offers.js";
 import { importRoutes } from "./import.js";
 import { leadRoutes } from "./leads.js";
 import { automationRoutes } from "./automations.js";
@@ -66,6 +67,7 @@ export function adminRoutes(deps: AppDeps) {
   app.route("/suppressions", suppressionRoutes());
   app.route("/crm", crmRoutes(deps));
   app.route("/crm-write", crmWriteRoutes(deps));
+  app.route("/offers", offerRoutes(deps));
   app.route("/import", importRoutes());
   app.route("/leads", leadRoutes());
   app.route("/overview", overviewRoutes());

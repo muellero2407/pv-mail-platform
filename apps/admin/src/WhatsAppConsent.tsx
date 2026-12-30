@@ -44,7 +44,7 @@ const ERR: Record<string, string> = {
   in_use_automation: "Diese Vorlage wird in einer Automation verwendet.",
   name_taken: "Diesen Namen gibt es schon.",
 };
-const msgOf = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? errText(e)) : errText(e));
+export const msgOf = (e: unknown) => (e instanceof ApiError ? (ERR[e.message] ?? errText(e)) : errText(e));
 
 export function ConsentBadge({ status }: { status: WaThread["consent_status"] }) {
   if (!status) return <span className="badge">keine Einwilligung</span>;
@@ -264,13 +264,16 @@ function ConsentRecordModal({
 export function TemplateSendModal({
   target,
   contactId,
+  bulk,
   onClose,
   onSent,
 }: {
   target: { threadId?: string; contactId?: string };
   contactId: string | null;
+  /** Mehrere Kontakte nacheinander (alle mit Einwilligung); Vorschau zeigt den ersten. */
+  bulk?: string[];
   onClose: () => void;
-  onSent: () => void;
+  onSent: (result?: { sent: number; failed: number }) => void;
 }) {
   const [list, setList] = useState<WaTemplateInfo[] | null>(null);
   const [consentName, setConsentName] = useState("");
@@ -280,6 +283,7 @@ export function TemplateSendModal({
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   useEffect(() => {
     void Promise.all([whatsappApi.templates(), whatsappApi.consent()])
       .then(([t, c]) => {
@@ -304,6 +308,26 @@ export function TemplateSendModal({
     if (!t) return;
     setBusy(true);
     setErr(null);
+    if (bulk?.length) {
+      let sent = 0;
+      const errors: string[] = [];
+      for (const [i, cid] of bulk.entries()) {
+        setProgress(`Sendet ${i + 1} von ${bulk.length} …`);
+        try {
+          await whatsappApi.sendTemplate({ contactId: cid }, t.id, values);
+          sent++;
+        } catch (e) {
+          errors.push(msgOf(e));
+        }
+      }
+      setProgress(null);
+      onSent({ sent, failed: errors.length });
+      if (errors.length) {
+        setErr(`${sent} gesendet, ${errors.length} fehlgeschlagen: ${[...new Set(errors)].slice(0, 3).join(" · ")}`);
+        setBusy(false);
+      } else onClose();
+      return;
+    }
     try {
       await whatsappApi.sendTemplate(target, t.id, values);
       onSent();
@@ -317,6 +341,11 @@ export function TemplateSendModal({
     <div className="modal" onClick={onClose}>
       <div className="modal-box" style={{ width: "min(640px, 100%)" }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="WhatsApp-Vorlage senden">
         <h2>WhatsApp-Vorlage senden</h2>
+        {bulk && bulk.length > 0 && (
+          <p className="small muted">
+            Geht an {bulk.length} {bulk.length === 1 ? "Kontakt" : "Kontakte"} mit WhatsApp-Einwilligung. Die Vorschau zeigt den ersten; Namen setzt das Cockpit je Kontakt ein.
+          </p>
+        )}
         {!list ? (
           <p className="small muted">{err ?? "Lädt …"}</p>
         ) : !list.length ? (
@@ -369,7 +398,7 @@ export function TemplateSendModal({
               <label className="check" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
                 <span>
-                  Ich weiß: Vorlagen-Nachrichten kostet Meta je zugestellter Nachricht ({t.category === "MARKETING" ? "Marketing – teurer" : "Service – günstiger"}).
+                  Ich weiß: Vorlagen-Nachrichten berechnet Meta je zugestellter Nachricht ({t.category === "MARKETING" ? "Marketing – teurer" : "Service – günstiger"}).
                 </span>
               </label>
             )}
@@ -381,7 +410,7 @@ export function TemplateSendModal({
             Abbrechen
           </button>
           <button type="button" disabled={!t || !ok || busy || (preview?.missing.length ?? 0) > 0} onClick={() => void sendNow()}>
-            {busy ? "Sendet …" : "Senden"}
+            {busy ? (progress ?? "Sendet …") : bulk && bulk.length > 1 ? `An ${bulk.length} senden` : "Senden"}
           </button>
         </div>
       </div>

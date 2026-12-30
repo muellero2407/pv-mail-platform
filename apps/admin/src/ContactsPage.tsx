@@ -1,3 +1,4 @@
+import { OffersPage } from "./OffersPage";
 import {
   EMAIL_TYPE_LABEL,
   FIRST_CHANNEL_LABEL,
@@ -27,7 +28,7 @@ import { ContactTimeline } from "./ContactTimeline";
 import { CONTACT_STATUS, ContactsCard } from "./PhotovatePage";
 import { SuppressionsPage } from "./SuppressionsPage";
 
-export type ContactsTab = "alle" | "sperrliste";
+export type ContactsTab = "alle" | "angebote" | "sperrliste";
 
 const dateFmt = new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
 const fmt = (iso: string | null) => (iso ? dateFmt.format(new Date(iso)) : "–");
@@ -75,6 +76,8 @@ export function ContactsPage({ tab }: { tab: ContactsTab }) {
     <>
       {tab === "sperrliste" ? (
         <SuppressionsPage />
+      ) : tab === "angebote" ? (
+        <OffersPage />
       ) : (
         <>
           <h1>Kontakte</h1>

@@ -1115,3 +1115,25 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
 .wa-tpl-buttons span { background: #fff; color: #027eb5; text-align: center; border-radius: 8px; padding: 6px; font-size: .88rem; box-shadow: 0 1px .5px rgba(11,20,26,.13); }
 .wa-tpl-text { white-space: pre-wrap; }
 .wa-tpl-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Offene Angebote */
+.offer-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 20px; }
+.offer-filter-title { font-size: .78rem; font-weight: 600; color: #5b6475; text-transform: uppercase; letter-spacing: .02em; }
+.offer-filters .chips { margin-top: 6px; }
+.offer-table tr.selected td { background: #f5f8ff; }
+.offer-old { color: #b45309; font-weight: 600; }
+.badge.info { background: #eaf1fe; color: #1e3a8a; }
+.offer-selbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px; background: #1d2433; color: #fff; box-shadow: 0 -4px 16px rgba(0,0,0,.15); }
+.offer-selbar .spacer { flex: 1; }
+.offer-selbar button.secondary { background: transparent; color: #fff; border-color: #6b7280; }
+.offer-wa-btn { background: #1f9d55; padding: 6px 12px; font-size: .9rem; }
+.offer-wa-btn:disabled { background: #4b5563; }
+.offer-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 60; background: #14532d; color: #fff; padding: 10px 18px; border-radius: 10px; font-size: .92rem; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+
+.wa-msg-delete { background: none; border: 0; padding: 0 4px 0 0; font-size: .75rem; cursor: pointer; opacity: 0; transition: opacity .15s; color: inherit; }
+.wa-bubble:hover .wa-msg-delete, .wa-msg-delete:focus { opacity: .7; }
+@media (hover: none) { .wa-msg-delete { opacity: .45; } }
+button.danger:not(.secondary) { background: #b91c1c; }
+.offer-modal label:not(.check) { display: block; margin-top: 10px; font-size: .9rem; font-weight: 600; }
+.offer-modal label:not(.check) input, .offer-modal label:not(.check) textarea, .offer-modal label:not(.check) select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+.offer-modal label.check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }

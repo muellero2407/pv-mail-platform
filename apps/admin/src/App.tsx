@@ -96,7 +96,8 @@ function leadsSeenAt(): string {
   return v;
 }
 
-const contactsTabFromHash = (): ContactsTab => (window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : "alle");
+const contactsTabFromHash = (): ContactsTab =>
+  window.location.hash === "#/kontakte/sperrliste" ? "sperrliste" : window.location.hash.startsWith("#/kontakte/angebote") ? "angebote" : "alle";
 
 // Beim Öffnen ohne bestimmte Seite (z. B. Lesezeichen auf die Startadresse) gilt die persönliche Startseite.
 const OPENED_WITHOUT_PAGE = ["", "#", "#/"].includes(window.location.hash);
@@ -246,6 +247,7 @@ export function App() {
   const SUBNAV: Partial<Record<Area, { page: Page; tab?: string; label: string; href: string; badge?: number; badgeTitle?: string; show?: boolean }[]>> = {
     kontakte: [
       { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte" },
+      { page: "kontakte", tab: "angebote", label: "Offene Angebote", href: "#/kontakte/angebote" },
       { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch` },
       { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 },
       { page: "kontakte", tab: "sperrliste", label: "Sperrliste", href: "#/kontakte/sperrliste" },

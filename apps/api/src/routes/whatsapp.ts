@@ -13,7 +13,7 @@
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
  */
 import { Hono } from "hono";
-import { WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/shared";
+import { roleCan, WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/shared";
 import { newId } from "../lib/ids.js";
 import { insertEventStmt } from "../lib/events.js";
 import type { AppDeps, AppEnv } from "../types.js";
@@ -280,7 +280,55 @@ export function whatsappRoutes(deps: AppDeps) {
       })),
       mediaBucket: !!c.env.WA_MEDIA,
       configured: !!whatsAppConfig(c.env),
+      canDelete: roleCan(c.get("account").role, "settings"),
     });
+  });
+
+  // ---------------------------------------------------------------- Löschen (nur Administratoren, Recht settings)
+  // Löscht nur im Cockpit (samt Dateien im privaten Speicher). Beim Kunden bleibt der Chat erhalten;
+  // Sperrliste und Einwilligungsverlauf am Kontakt (consents) bleiben als Nachweis bestehen.
+
+  app.delete("/threads/:id/messages/:mid", async (c) => {
+    const db = c.env.DB;
+    const threadId = c.req.param("id");
+    const m = await db
+      .prepare(`SELECT id, media_key FROM wa_messages WHERE id = ? AND thread_id = ?`)
+      .bind(c.req.param("mid"), threadId)
+      .first<{ id: string; media_key: string | null }>();
+    if (!m) return c.json({ error: "not_found" }, 404);
+    if (m.media_key && c.env.WA_MEDIA) await c.env.WA_MEDIA.delete(m.media_key);
+    const last = await db
+      .prepare(`SELECT body, created_at FROM wa_messages WHERE thread_id = ? AND id <> ? ORDER BY created_at DESC LIMIT 1`)
+      .bind(threadId, m.id)
+      .first<{ body: string | null; created_at: string }>();
+    await db.batch([
+      db.prepare(`DELETE FROM wa_messages WHERE id = ?`).bind(m.id),
+      db
+        .prepare(`UPDATE wa_threads SET last_message_at = ?, last_preview = ?, updated_at = ? WHERE id = ?`)
+        .bind(last?.created_at ?? null, last?.body ? last.body.slice(0, 120) : null, new Date().toISOString(), threadId),
+      insertEventStmt(db, { type: "whatsapp.deleted", data: { threadId, messages: 1, by: c.get("user").email } }),
+    ]);
+    return c.json({ ok: true });
+  });
+
+  app.delete("/threads/:id", async (c) => {
+    const db = c.env.DB;
+    const threadId = c.req.param("id");
+    const t = await db.prepare(`SELECT id, contact_id FROM wa_threads WHERE id = ?`).bind(threadId).first<{ id: string; contact_id: string | null }>();
+    if (!t) return c.json({ error: "not_found" }, 404);
+    const files = await db
+      .prepare(`SELECT media_key FROM wa_messages WHERE thread_id = ? AND media_key IS NOT NULL`)
+      .bind(threadId)
+      .all<{ media_key: string }>();
+    const keys = files.results.map((f) => f.media_key);
+    if (keys.length && c.env.WA_MEDIA) for (let i = 0; i < keys.length; i += 1000) await c.env.WA_MEDIA.delete(keys.slice(i, i + 1000));
+    const count = await db.prepare(`SELECT count(*) AS n FROM wa_messages WHERE thread_id = ?`).bind(threadId).first<{ n: number }>();
+    await db.batch([
+      // Nachrichten fallen per ON DELETE CASCADE weg, Einwilligungsanfragen behalten ihren Eintrag ohne Gespräch.
+      db.prepare(`DELETE FROM wa_threads WHERE id = ?`).bind(threadId),
+      insertEventStmt(db, { type: "whatsapp.deleted", contactId: t.contact_id, data: { threadId, messages: count?.n ?? 0, files: keys.length, by: c.get("user").email, thread: true } }),
+    ]);
+    return c.json({ ok: true, messages: count?.n ?? 0, files: keys.length });
   });
 
   app.post("/threads/:id/reply", async (c) => {

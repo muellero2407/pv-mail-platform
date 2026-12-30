@@ -743,7 +743,12 @@ export const whatsappApi = {
       `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/registration`,
       { method: "POST", body: "{}" },
     ),
-  thread: (id: string) => request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
+  thread: (id: string) =>
+    request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean; canDelete?: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
+  deleteThread: (id: string) =>
+    request<{ ok: true; messages: number; files: number }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteMessage: (threadId: string, messageId: string) =>
+    request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`, { method: "DELETE" }),
   reply: (id: string, text: string) =>
     request<{ ok: true }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}/reply`, { method: "POST", body: JSON.stringify({ text }) }),
   update: (id: string, body: { contactId?: string | null; status?: "open" | "done"; assignedTo?: string | null }) =>

@@ -239,6 +239,8 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
   const [error, setError] = useState<string | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [assign, setAssign] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const prefs = useMyPrefs();
   const [sign, setSign] = useState<boolean | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -262,6 +264,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         .then((r) => {
           setThread(r.thread);
           setMessages(r.messages);
+          setCanDelete(!!r.canDelete);
           if (first) onChanged();
         })
         .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))),
@@ -364,7 +367,26 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             Wieder öffnen
           </button>
         )}
+        {canDelete && (
+          <button type="button" className="secondary wa-delete" title="Verlauf löschen (nur Administratoren)" onClick={() => setConfirmDelete(true)}>
+            🗑
+          </button>
+        )}
       </div>
+      {confirmDelete && (
+        <DeleteThreadModal
+          name={threadName(thread)}
+          count={messages.length}
+          granted={thread.consent_status === "granted"}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={async () => {
+            await whatsappApi.deleteThread(id);
+            setConfirmDelete(false);
+            onChanged();
+            window.location.hash = "#/whatsapp";
+          }}
+        />
+      )}
       <ConsentBar
         thread={thread}
         onChanged={() => {
@@ -414,6 +436,24 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
                   )}
                   {m.mediaNote && <div className="wa-media-note">{m.mediaNote}</div>}
                   <span className="wa-meta">
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className="wa-msg-delete"
+                        title="Nachricht im Cockpit löschen (nur Administratoren)"
+                        aria-label="Nachricht löschen"
+                        onClick={() => {
+                          if (!window.confirm("Diese Nachricht im Cockpit endgültig löschen (samt Datei)? Beim Kunden bleibt sie erhalten.")) return;
+                          whatsappApi
+                            .deleteMessage(id, m.id)
+                            .then(() => load())
+                            .then(() => onChanged())
+                            .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >
+                        🗑
+                      </button>
+                    )}
                     {TIME.format(new Date(m.created_at))}
                     {m.direction === "out" && <Ticks status={m.status} />}
                   </span>
@@ -486,6 +526,54 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         </div>
       </div>
       {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
+    </div>
+  );
+}
+
+function DeleteThreadModal({ name, count, granted, onClose, onConfirm }: { name: string; count: number; granted: boolean; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-box" style={{ width: "min(520px, 100%)" }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Verlauf löschen">
+        <h2>Verlauf mit {name} löschen?</h2>
+        <p className="small">
+          Alle {count} Nachrichten und die zugehörigen Bilder, Sprachnachrichten und Dokumente werden im Cockpit <b>endgültig gelöscht</b>. Das lässt sich nicht rückgängig
+          machen.
+        </p>
+        <ul className="small muted">
+          <li>Beim Kunden bleibt der Chat in WhatsApp erhalten.</li>
+          <li>Schreibt die Person erneut, beginnt ein neues Gespräch.</li>
+          <li>Die WhatsApp-Sperrliste und der Einwilligungsverlauf am Kontakt bleiben als Nachweis bestehen.</li>
+          {granted && <li>Die Einwilligung hängt am Gespräch: Ohne Kontakt-Zuordnung ist sie danach nur noch im Protokoll zu finden – für Vorlagen erneut vermerken.</li>}
+        </ul>
+        <label className="check">
+          <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
+          <span>Ja, Verlauf endgültig löschen.</span>
+        </label>
+        {err && <p className="msg error small">{err}</p>}
+        <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+          <button type="button" className="secondary" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={!ok || busy}
+            onClick={() => {
+              setBusy(true);
+              setErr(null);
+              onConfirm().catch((e: unknown) => {
+                setErr(e instanceof Error ? e.message : String(e));
+                setBusy(false);
+              });
+            }}
+          >
+            {busy ? "Löscht …" : "Endgültig löschen"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
