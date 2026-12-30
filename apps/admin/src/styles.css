@@ -1156,3 +1156,31 @@ button.danger:not(.secondary) { background: #b91c1c; }
 .seg button.on.lvl-edit { background: #dcf3c6; color: #2e6b0c; font-weight: 600; }
 .seg button:disabled { cursor: default; }
 @media (max-width: 640px) { .role-area { flex-direction: column; align-items: flex-start; } }
+
+/* Fenster mit fester Kopf- und Fußzeile (Nachfass-Mail) – am Handy bildschirmfüllend, nur der Inhalt rollt */
+body:has(.modal) { overflow: hidden; }
+.modal { overscroll-behavior: contain; }
+.modal-box { max-height: calc(100dvh - 40px); }
+.offer-sheet { width: min(680px, 100%); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 6px; }
+.sheet-head h2 { margin: 0; font-size: 1.2rem; }
+.sheet-close { flex: none; width: 40px; height: 40px; border-radius: 50%; padding: 0; background: #f1f5f9; color: #334155; font-size: 1.1rem; }
+.sheet-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid #e5e7eb; }
+.sheet-tabs button { flex: 1; background: none; color: #475569; border-radius: 0; padding: 10px 8px; border-bottom: 3px solid transparent; font-weight: 600; }
+.sheet-tabs button.on { color: #1d4ed8; border-bottom-color: #1d4ed8; }
+.sheet-body { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 12px 16px 16px; min-height: 0; }
+.sheet-foot { flex: none; border-top: 1px solid #e5e7eb; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; }
+.sheet-foot label.check { margin-top: 0; font-size: .9rem; }
+.sheet-foot .msg { margin: 8px 0 0; }
+.sheet-actions { display: flex; gap: 8px; margin-top: 10px; }
+.sheet-actions button { flex: 1; min-height: 44px; }
+.auto-textarea { padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-family: inherit; font-size: 1rem; line-height: 1.5; resize: none; overflow: hidden; min-height: 140px; }
+.mail-preview label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: 8px; }
+.mail-preview label select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+.mail-preview-head { background: #f8fafc; border: 1px solid #e5e7eb; border-bottom: 0; border-radius: 8px 8px 0 0; padding: 8px 12px; font-size: .9rem; display: grid; gap: 2px; word-break: break-word; }
+.mail-preview-head .muted { display: inline-block; min-width: 56px; }
+.mail-preview-frame { display: block; width: 100%; border: 1px solid #e5e7eb; border-radius: 0 0 8px 8px; background: #f4f4f4; }
+@media (max-width: 640px) {
+  .modal.sheet-modal { padding: 0; align-items: stretch; }
+  .offer-sheet { width: 100%; max-height: none; height: 100dvh; border-radius: 0; }
+}

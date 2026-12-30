@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  PLACEHOLDERS,
   DEFAULT_OFFER_MAIL,
   OFFER_MAIL_GAP_DAYS,
   OFFER_WA_BUTTON,
@@ -27,6 +28,7 @@ import { createMailProvider } from "../mail/factory.js";
  *         Projekte mit offenem Status (ohne Auftrags-/Verloren-Status) samt Kontakt, WhatsApp-Stand und letztem Schritt
  *   POST  /mail     {dealIds, subject, body, confirm:true, test?} Nachfass-Mail mit WhatsApp-Link (transaktional, je Kontakt höchstens alle 14 Tage)
  *   POST  /tasks    {dealIds, title, description?, assignedTo?, dueDays?, confirm:true} Photovate-Aufgabe je Projekt (Warteschlange)
+ *   POST  /mail/preview {dealId, subject, body} ausgefüllte Mail zum Ansehen (nichts gesendet, nichts gespeichert)
  *   POST  /actions  {dealIds, kind: record|template} nur Protokoll („Zuletzt“), wenn die Oberfläche etwas über andere Wege erledigt hat
  *
  * Die Mail geht auch an Kontakte ohne Newsletter-Einwilligung → nur Angebotsbezug, nie Werbung für anderes.
@@ -123,6 +125,13 @@ export async function renderOfferMail(
   link: string,
 ): Promise<{ subject: string; html: string; text: string }> {
   const data = await loadPersonalData(env.DB, r.contact_id, r.email);
+  // Kontakt-Platzhalter ohne eigenen Ersatztext bekommen den Standard-Ersatz (z. B. „Sehr geehrte Damen und Herren“) – sonst stünde oben nur ein Komma
+  const withDefaults = (s: string) =>
+    s.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g, (all, k: string) => {
+      const fb = PLACEHOLDERS.find((p) => p.key === k)?.fallback;
+      return fb ? `{{${k}|${fb}}}` : all;
+    });
+  text = { ...text, subject: withDefaults(text.subject), body: withDefaults(text.body) };
   const values = { projekt_nr: r.deal_number, projektart: projectTypeName, absender: sender };
   const subject = personalize(fillOfferPlaceholders(text.subject, values), data, "text").replace(/\s+/g, " ").replace(/\s+–\s+–/, " –").trim();
   const bodyText = personalize(fillOfferPlaceholders(text.body, values), data, "text");
@@ -237,6 +246,26 @@ export function offerRoutes(deps: AppDeps) {
       statusesAsOrder: statuses.asOrder ?? [],
       mail: { ...mail, defaults: DEFAULT_OFFER_MAIL, sender, link: waChatLink(consent.businessPhone, consent.linkText), linkText: consent.linkText, gapDays: OFFER_MAIL_GAP_DAYS },
     });
+  });
+
+  // Vorschau: Mail mit den Angaben eines ausgewählten Angebots ausfüllen – sendet und speichert nichts
+  app.post("/mail/preview", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const text = normalizeOfferMail(body);
+    if ("error" in text) return c.json({ error: text.error }, 400);
+    const id = typeof body.dealId === "string" ? body.dealId : "";
+    const db = c.env.DB;
+    const [rows, consent, sender, types] = await Promise.all([
+      loadRows(db, id ? [id] : []),
+      loadWaConsentSettings(db),
+      senderName(db, c.get("user").email),
+      db.prepare(`SELECT external_id AS id, name FROM crm_lookups WHERE system = 'photovate' AND kind = 'project_type'`).all<{ id: string; name: string }>(),
+    ]);
+    const r = rows[0];
+    if (!r) return c.json({ error: "not_found" }, 404);
+    const typeName = r.project_type_id ? (types.results.find((t) => t.id === r.project_type_id)?.name ?? null) : null;
+    const m = await renderOfferMail(c.env, text, r, typeName, sender, waChatLink(consent.businessPhone, consent.linkText));
+    return c.json({ subject: m.subject, html: m.html, to: r.email });
   });
 
   app.post("/mail", async (c) => {

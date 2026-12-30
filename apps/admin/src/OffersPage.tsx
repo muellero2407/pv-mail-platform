@@ -3,7 +3,7 @@
  * WhatsApp-Stand je Kunde und Nachfass-Schritte (Anrufliste, Vermerk, Photovate-Aufgabe, Mail mit WhatsApp-Link, Vorlage).
  * WhatsApp-Vorlagen gehen nur an Kunden, die eingewilligt haben – ohne Einwilligung schickt das Cockpit nie eine WhatsApp.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OFFER_PLACEHOLDERS, OFFER_WA_BUTTON, OFFER_WA_HINT, WA_CONSENT_METHOD_LABEL, WA_MANUAL_METHODS, type WaConsentMethod } from "@pv/shared";
 import { ApiError, crmWriteApi, request, whatsappApi } from "./api";
 import { ContactModal } from "./ContactsPage";
@@ -39,6 +39,8 @@ const offersApi = {
   list: (q: string) => request<OffersData>(`/api/admin/offers${q}`),
   mail: (body: Record<string, unknown>) => request<MailResult & { ok?: boolean; to?: string }>("/api/admin/offers/mail", { method: "POST", body: JSON.stringify({ ...body, confirm: true }) }),
   tasks: (body: Record<string, unknown>) => request<{ queued: number; existing: number }>("/api/admin/offers/tasks", { method: "POST", body: JSON.stringify({ ...body, confirm: true }) }),
+  preview: (body: Record<string, unknown>) =>
+    request<{ subject: string; html: string; to: string | null }>("/api/admin/offers/mail/preview", { method: "POST", body: JSON.stringify(body) }),
   actions: (dealIds: string[], kind: "record" | "template") => request<{ ok: true }>("/api/admin/offers/actions", { method: "POST", body: JSON.stringify({ dealIds, kind }) }),
 };
 
@@ -566,6 +568,7 @@ function MailModal({ offers, text, onClose, onDone }: { offers: Offer[]; text: O
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tab, setTab] = useState<"preview" | "edit">("preview");
   const gapFrom = Date.now() - text.gapDays * 86_400_000;
   const seen = new Set<string>();
   const plan = offers.map((o) => {
@@ -624,58 +627,176 @@ function MailModal({ offers, text, onClose, onDone }: { offers: Offer[]; text: O
   };
 
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-box offer-modal" style={{ width: "min(680px, 100%)" }} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Nachfass-Mail mit WhatsApp-Link">
-        <h2>Nachfass-Mail mit WhatsApp-Link</h2>
-        <p className="small muted">
-          Geht an <b>{go.length}</b> von {offers.length} ausgewählten Angeboten.
-          {skipCount.size > 0 && ` Übersprungen: ${[...skipCount].map(([r, n]) => `${n} ${SKIP_LABEL[r] ?? r}`).join(" · ")}.`} Adressen auf der Sperrliste werden immer
-          ausgelassen; jeder Kunde bekommt die Mail höchstens alle {text.gapDays} Tage.
-        </p>
-        <label>
-          Betreff
-          <input value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
-        </label>
-        <label>
-          Text
-          <textarea value={body} rows={12} maxLength={3000} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: "inherit", fontSize: ".92rem" }} />
-        </label>
-        <p className="small muted" style={{ marginTop: 4 }}>
-          {OFFER_WA_BUTTON} = WhatsApp-Knopf (genau einmal), darunter steht immer: „{OFFER_WA_HINT}“ · Platzhalter:{" "}
-          {OFFER_PLACEHOLDERS.map((p) => `{{${p.key}}} ${p.label}`).join(", ")}, dazu alle Kontakt-Platzhalter wie {"{{briefanrede}}"}.{" "}
-          <button type="button" className="linklike" onClick={() => (setSubject(text.defaults.subject), setBody(text.defaults.body))}>
-            Vorschlag wiederherstellen
-          </button>
-        </p>
-        {buttons !== 1 && <p className="msg error small">{ERR.button_required}</p>}
-        <details className="small" style={{ margin: "8px 0" }}>
-          <summary>Welche Nachricht schickt der Kunde ab?</summary>
-          <p className="muted">
-            „{text.linkText}“ – das Cockpit erkennt diesen Text und trägt die Einwilligung mit Datum und Uhrzeit ein. Ändern lässt er sich unter Einstellungen → WhatsApp →
-            Einwilligung.
-          </p>
-        </details>
-        <p className="msg warn small">
-          <b>Vor dem ersten Einsatz rechtlich prüfen lassen:</b> Die Mail geht auch an Kunden ohne Newsletter-Einwilligung. Sie muss sich deshalb wirklich um das konkrete
-          Angebot drehen – keine weiteren Werbeinhalte.
-        </p>
-        <label className="check">
-          <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
-          <span>Ich habe den Text geprüft; er bezieht sich nur auf das jeweilige Angebot.</span>
-        </label>
-        {msg && <p className={`msg small ${msg.ok ? "ok" : "error"}`}>{msg.text}</p>}
-        <div className="row" style={{ justifyContent: "flex-end", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <button type="button" className="secondary" disabled={!!busy || buttons !== 1} onClick={() => void test()}>
-            {busy === "test" ? "Sendet …" : "Testmail an mich"}
-          </button>
-          <button type="button" className="secondary" onClick={onClose} disabled={!!busy && busy !== "test"}>
-            Abbrechen
-          </button>
-          <button type="button" disabled={!ok || !!busy || !go.length || buttons !== 1} onClick={() => void send()}>
-            {busy && busy !== "test" ? busy : `An ${go.length} senden`}
+    <div className="modal sheet-modal">
+      <div className="modal-box offer-modal offer-sheet" role="dialog" aria-label="Nachfass-Mail mit WhatsApp-Link">
+        <div className="sheet-head">
+          <h2>Nachfass-Mail</h2>
+          <button type="button" className="sheet-close" onClick={onClose} disabled={!!busy && busy !== "test"} aria-label="Schließen">
+            ✕
           </button>
         </div>
+        <div className="sheet-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "preview"} className={tab === "preview" ? "on" : ""} onClick={() => setTab("preview")}>
+            Vorschau
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "edit"} className={tab === "edit" ? "on" : ""} onClick={() => setTab("edit")}>
+            Text bearbeiten
+          </button>
+        </div>
+        <div className="sheet-body">
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Geht an <b>{go.length}</b> von {offers.length} ausgewählten Angeboten.
+            {skipCount.size > 0 && ` Übersprungen: ${[...skipCount].map(([r, n]) => `${n} ${SKIP_LABEL[r] ?? r}`).join(" · ")}.`} Adressen auf der Sperrliste werden immer
+            ausgelassen; jeder Kunde bekommt die Mail höchstens alle {text.gapDays} Tage.
+          </p>
+          {buttons !== 1 && <p className="msg error small">{ERR.button_required}</p>}
+
+          {tab === "preview" ? (
+            <MailPreview offers={go.length ? go.map((p) => p.o) : offers} subject={subject} body={body} />
+          ) : (
+            <>
+              <label>
+                Betreff
+                <input value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
+              </label>
+              <label>
+                Text
+                <AutoTextarea value={body} maxLength={3000} onChange={setBody} />
+              </label>
+              <details className="small" style={{ margin: "8px 0" }}>
+                <summary>Platzhalter</summary>
+                <ul className="muted" style={{ margin: "6px 0", paddingLeft: 18 }}>
+                  <li>
+                    <code>{OFFER_WA_BUTTON}</code> WhatsApp-Knopf (genau einmal). Darunter steht immer: „{OFFER_WA_HINT}“
+                  </li>
+                  {OFFER_PLACEHOLDERS.map((p) => (
+                    <li key={p.key}>
+                      <code>{`{{${p.key}}}`}</code> {p.label}
+                    </li>
+                  ))}
+                  <li>
+                    dazu alle Kontakt-Platzhalter wie <code>{"{{briefanrede}}"}</code>, <code>{"{{vorname}}"}</code>
+                  </li>
+                </ul>
+              </details>
+              <details className="small" style={{ margin: "8px 0" }}>
+                <summary>Welche Nachricht schickt der Kunde ab?</summary>
+                <p className="muted">
+                  „{text.linkText}“ – das Cockpit erkennt diesen Text und trägt die Einwilligung mit Datum und Uhrzeit ein. Ändern lässt er sich unter Einstellungen → WhatsApp →
+                  Einwilligung.
+                </p>
+              </details>
+              <button type="button" className="linklike small" onClick={() => (setSubject(text.defaults.subject), setBody(text.defaults.body))}>
+                Vorschlag wiederherstellen
+              </button>
+            </>
+          )}
+
+          <p className="msg warn small" style={{ marginTop: 14 }}>
+            <b>Vor dem ersten Einsatz rechtlich prüfen lassen:</b> Die Mail geht auch an Kunden ohne Newsletter-Einwilligung. Sie muss sich deshalb wirklich um das konkrete
+            Angebot drehen – keine weiteren Werbeinhalte.
+          </p>
+        </div>
+        <div className="sheet-foot">
+          <label className="check">
+            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
+            <span>Text geprüft – er bezieht sich nur auf das jeweilige Angebot.</span>
+          </label>
+          {msg && <p className={`msg small ${msg.ok ? "ok" : "error"}`}>{msg.text}</p>}
+          <div className="sheet-actions">
+            <button type="button" className="secondary" disabled={!!busy || buttons !== 1} onClick={() => void test()}>
+              {busy === "test" ? "Sendet …" : "Testmail an mich"}
+            </button>
+            <button type="button" disabled={!ok || !!busy || !go.length || buttons !== 1} onClick={() => void send()}>
+              {busy && busy !== "test" ? busy : `An ${go.length} senden`}
+            </button>
+          </div>
+        </div>
       </div>
+    </div>
+  );
+}
+
+/** Textfeld, das mitwächst – kein zweiter Scrollbereich im Fenster (am Handy bleibt man sonst darin hängen). */
+function AutoTextarea({ value, onChange, maxLength }: { value: string; onChange: (v: string) => void; maxLength: number }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  return <textarea ref={ref} value={value} rows={6} maxLength={maxLength} onChange={(e) => onChange(e.target.value)} className="auto-textarea" />;
+}
+
+/** Ausgefüllte Mail so, wie der gewählte Kunde sie bekommt (der Server setzt die Platzhalter ein). */
+function MailPreview({ offers, subject, body }: { offers: Offer[]; subject: string; body: string }) {
+  const [dealId, setDealId] = useState(offers[0]?.dealId ?? "");
+  const [out, setOut] = useState<{ subject: string; html: string; to: string | null } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [height, setHeight] = useState(360);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    if (!dealId) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      offersApi
+        .preview({ dealId, subject, body })
+        .then((r) => {
+          if (!stale) (setOut(r), setErr(null));
+        })
+        .catch((e) => {
+          if (!stale) setErr(errOf(e));
+        });
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [dealId, subject, body]);
+  const fit = () => {
+    const doc = frame.current?.contentDocument;
+    if (doc) setHeight(Math.max(200, doc.documentElement.scrollHeight));
+  };
+  const current = offers.find((o) => o.dealId === dealId);
+  return (
+    <div className="mail-preview">
+      {offers.length > 1 && (
+        <label>
+          Ansehen als
+          <select value={dealId} onChange={(e) => setDealId(e.target.value)}>
+            {offers.slice(0, 200).map((o) => (
+              <option key={o.dealId} value={o.dealId}>
+                {o.contact.name}
+                {o.dealNumber ? ` · ${o.dealNumber}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {err && <p className="msg error small">{err}</p>}
+      <div className="mail-preview-head">
+        <div>
+          <span className="muted">An</span> {out?.to ?? current?.contact.email ?? "–"}
+        </div>
+        <div>
+          <span className="muted">Betreff</span> <b>{out?.subject ?? "…"}</b>
+        </div>
+      </div>
+      {out ? (
+        <iframe
+          ref={frame}
+          title="Vorschau der Mail"
+          className="mail-preview-frame"
+          sandbox="allow-same-origin"
+          srcDoc={out.html}
+          onLoad={fit}
+          style={{ height }}
+        />
+      ) : (
+        !err && <div className="muted small" style={{ padding: 20 }}>Lädt …</div>
+      )}
+      <p className="small muted" style={{ marginTop: 6 }}>Der grüne Knopf öffnet beim Kunden WhatsApp mit der vorbereiteten Nachricht.</p>
     </div>
   );
 }

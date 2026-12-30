@@ -44,6 +44,7 @@ const RULES: Rule[] = [
   [["POST"], /^\/automations\/trigger-preview$/, "automations:view"],
   [["POST"], /^\/crm\/sync\/step$/, "view"], // geöffnete Photovate-Seite treibt einen laufenden Abgleich voran
   [["POST"], /^\/whatsapp\/templates\/[^/]+\/preview$/, "view"],
+  [["POST"], /^\/offers\/mail\/preview$/, "offers:view"],
 
   // ------------------------------------------------------------------ Blog
   [["POST"], /^\/blog\/(rebuild|[^/]+\/(publish|unpublish))$/, "newsletter.send"],
