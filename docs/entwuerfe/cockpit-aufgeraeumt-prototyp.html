@@ -161,6 +161,65 @@ body.phone .page { padding: 16px 14px 24px; }
 body.phone dl.facts { grid-template-columns: 100px 1fr; }
 @media (max-width: 760px) { .settings { grid-template-columns: 1fr; } .nav { overflow-x: auto; } .search-btn { min-width: 0; } .search-btn span { display: none; } }
 .chg { display: inline-block; font-size: .7rem; background: #ecfccb; color: #365314; border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; font-weight: 600; }
+
+/* Startseite im bisherigen Stil (Begrüßung, Farben, Verläufe) */
+.start-page { --st-radius: 18px; --st-shadow: 0 1px 2px rgba(30,40,20,.05), 0 6px 20px rgba(30,40,20,.06); }
+.start-hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 24px; padding: 26px 30px; border-radius: 22px; color: #fff; margin-bottom: 18px;
+  background: radial-gradient(circle at 85% 0%, rgba(111,199,36,.35), transparent 55%), linear-gradient(135deg, #3d4a35 0%, #404040 55%, #2f3a2a 100%); box-shadow: var(--st-shadow); }
+.start-hero-text { flex: 1; min-width: 0; position: relative; z-index: 1; }
+.start-hero-date { display: inline-block; font-size: 13px; background: rgba(255,255,255,.12); padding: 3px 10px; border-radius: 999px; }
+.start-hero h1 { color: #fff; margin: 10px 0 6px; font-size: 30px; line-height: 1.15; }
+.start-hero p { margin: 0; font-size: 16px; color: rgba(255,255,255,.88); }
+.start-hero .wave { display: inline-block; transform-origin: 70% 70%; animation: st-wave 2.2s ease-in-out 1; }
+@keyframes st-wave { 0%,60%,100% { transform: rotate(0) } 10%,30% { transform: rotate(14deg) } 20% { transform: rotate(-8deg) } 40% { transform: rotate(-4deg) } 50% { transform: rotate(10deg) } }
+.start-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.start-hero-btn { display: inline-flex; align-items: center; padding: 9px 18px; border-radius: 999px; font-weight: 600; font-size: 14.5px; text-decoration: none; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); min-height: 42px; transition: background .15s, transform .15s; }
+.start-hero-btn:hover { background: rgba(255,255,255,.24); transform: translateY(-1px); }
+.start-hero-btn.primary { background: #6FC724; border-color: #6FC724; color: #1f2a14; }
+.start-hero-art { width: 210px; flex: none; margin: -6px -6px -26px 0; }
+body.phone .start-hero { padding: 22px 20px; } body.phone .start-hero h1 { font-size: 25px; }
+body.phone .start-hero-art { position: absolute; right: -30px; top: -16px; width: 150px; opacity: .35; margin: 0; }
+@media (max-width: 700px) { .start-hero { padding: 22px 20px; } .start-hero h1 { font-size: 25px; } .start-hero-art { position: absolute; right: -30px; top: -16px; width: 150px; opacity: .35; margin: 0; } }
+.start-page .card { border-radius: var(--st-radius); box-shadow: var(--st-shadow); }
+.st-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.st-head h2 { margin: 0; font-size: 18px; }
+.st-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #ffe5e2; color: #c62a1c; }
+.st-todo { list-style: none; margin: 0 -6px; padding: 0; }
+.st-todo li { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 14px; cursor: pointer; transition: background .15s, transform .15s; }
+.st-todo li:hover { background: #f5f9f0; transform: translateX(2px); }
+.st-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; flex: none; color: #fff; }
+.st-ico svg { width: 22px; height: 22px; }
+.st-ico.lead { background: linear-gradient(135deg, #8bdc45, #4f9a14); box-shadow: 0 4px 10px rgba(79,154,20,.25); }
+.st-ico.wa { background: linear-gradient(135deg, #3ccf7e, #1f9d5c); box-shadow: 0 4px 10px rgba(31,157,92,.25); }
+.st-ico.offer { background: linear-gradient(135deg, #ffbe55, #e08a0b); box-shadow: 0 4px 10px rgba(224,138,11,.25); }
+.st-ico.nps { background: linear-gradient(135deg, #ff8a8a, #d33a3a); box-shadow: 0 4px 10px rgba(211,58,58,.25); }
+.st-ico.setup { background: linear-gradient(135deg, #9aa6b8, #5f6b7d); box-shadow: 0 4px 10px rgba(95,107,125,.25); }
+.st-todo .txt { flex: 1; min-width: 0; }
+.st-todo .txt b { display: block; color: #2b2b2b; font-size: 15px; }
+.st-todo .txt span { display: block; color: #7b8190; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-faces { display: flex; flex: none; }
+.st-faces .av { width: 30px; height: 30px; font-size: .72rem; border: 2px solid #fff; margin-left: -8px; }
+.st-go { flex: none; font-size: 13px; font-weight: 600; color: #3f7d10; border: 1.5px solid #b9e293; border-radius: 999px; padding: 5px 12px; background: #fff; white-space: nowrap; }
+.st-todo li:hover .st-go { background: #eef8e4; border-color: #6FC724; }
+body.phone .st-go { display: none; } body.phone .st-faces { display: none; }
+.st-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; margin: 18px 0; }
+.st-shortcut { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 16px; padding: 14px 16px; box-shadow: var(--st-shadow); color: inherit; text-decoration: none; transition: transform .15s, box-shadow .15s; min-height: 64px; }
+.st-shortcut:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(30,40,20,.06), 0 12px 28px rgba(30,40,20,.10); }
+.st-shortcut > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.st-shortcut strong { color: #2b2b2b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.phone .st-bar { display: none; }
+.st-shortcut small { color: #7b8190; font-size: 12.5px; }
+.st-sic { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex: none; }
+.st-sic svg { width: 21px; height: 21px; }
+.st-sic.people { background: #e8f1fe; color: #2f6fdb; } .st-sic.mail { background: #fff1e0; color: #d9780a; } .st-sic.flow { background: #f1e9fe; color: #7c4ddb; }
+.st-sic.chart { background: #ffe9ee; color: #d33a5c; } .st-sic.map { background: #e3f6f3; color: #138a7a; } .st-sic.lead { background: #edf6e3; color: #3f7d10; }
+body.phone .st-shortcuts { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+body.phone .st-shortcut { padding: 12px; gap: 10px; }
+.st-sent { display: grid; gap: 4px; }
+.st-sent a { display: flex; align-items: center; gap: 12px; padding: 8px; margin: 0 -8px; border-radius: 12px; text-decoration: none; color: inherit; }
+.st-sent a:hover { background: #f5f9f0; }
+.st-bar { flex: none; width: 90px; height: 8px; background: #eef2ea; border-radius: 99px; overflow: hidden; }
+.st-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8bdc45, #4f9a14); border-radius: 99px; }
 </style>
 </head>
 <body>
@@ -267,31 +326,55 @@ function tabs(list, active) {
 }
 
 /* ---------- Seiten ---------- */
+const ICON = {
+  lead: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H5.2L4 17.2V4z"/><path d="M8 9h8M8 12h5"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4A8 8 0 1 1 20 11.5z"/></svg>',
+  offer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+  nps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
+  setup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>',
+  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+  flow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V13a3 3 0 0 0 3 3h6.5"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>',
+  map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+};
+const HERO_ART = `<svg class="start-hero-art" viewBox="0 0 220 160" aria-hidden="true"><circle cx="160" cy="52" r="26" fill="#ffd54a"/><g stroke="#ffd54a" stroke-width="4" stroke-linecap="round"><line x1="160" y1="10" x2="160" y2="18"/><line x1="160" y1="86" x2="160" y2="94"/><line x1="118" y1="52" x2="126" y2="52"/><line x1="194" y1="52" x2="202" y2="52"/><line x1="130" y1="22" x2="136" y2="28"/><line x1="184" y1="76" x2="190" y2="82"/><line x1="190" y1="22" x2="184" y2="28"/><line x1="136" y1="76" x2="130" y2="82"/></g><path d="M20 150 L60 96 L176 96 L136 150 Z" fill="#6FC724"/><g stroke="#2f3a2a" stroke-width="2.5" opacity=".55"><line x1="49" y1="111" x2="165" y2="111"/><line x1="38" y1="126" x2="154" y2="126"/><line x1="98" y1="96" x2="58" y2="150"/><line x1="137" y1="96" x2="97" y2="150"/></g><rect x="74" y="150" width="8" height="10" fill="#2f3a2a" opacity=".5"/><rect x="114" y="150" width="8" height="10" fill="#2f3a2a" opacity=".5"/></svg>`;
+
 function pageStart() {
+  const faces = (names, off) => `<span class="st-faces">${names.map((n, i) => av(n, i + off)).join("")}</span>`;
   const todos = [
-    ["blue", "📨", "2 neue Anfragen", "Jana Beispiel (Energiekonzept) · Tom Muster (Website)", "#/vertrieb/anfragen"],
-    ["green", "💬", "3 ungelesene WhatsApp-Nachrichten", "Klaus Testmann: „Passt Donnerstag 10 Uhr?“", "#/vertrieb/whatsapp"],
-    ["yellow", "📄", "3 offene Angebote ohne Nachfassen", "älter als 5 Tage – Mail mit WhatsApp-Link oder Anruf", "#/vertrieb/angebote"],
-    ["red", "⭐", "1 kritische Bewertung", "NPS 4 – „Montage hat lange gedauert“", "#/einstellungen/nps"],
-    ["gray", "🛠", "2 Einrichtungsschritte offen", "Werbe-Klick merken · Meta Lead Ads", "#/einstellungen/einrichtung"],
+    ["lead", "2 neue Anfragen", "Jana Beispiel (Energiekonzept) · Tom Muster (Website)", "#/vertrieb/anfragen", "Ansehen", faces(["Jana Beispiel", "Tom Muster"], 0)],
+    ["wa", "3 ungelesene WhatsApp-Nachrichten", "Klaus Testmann: „Passt Donnerstag 10 Uhr?“", "#/vertrieb/whatsapp", "Antworten", faces(["Klaus Testmann", "Sabine Vorlage"], 2)],
+    ["offer", "3 offene Angebote ohne Nachfassen", "älter als 5 Tage – Mail mit WhatsApp-Link oder Anruf", "#/vertrieb/angebote", "Nachfassen", ""],
+    ["nps", "1 kritische Bewertung", "NPS 4 – „Montage hat lange gedauert“", "#/einstellungen/nps", "Ansehen", ""],
+    ["setup", "2 Einrichtungsschritte offen", "Werbe-Klick merken · Meta Lead Ads", "#/einstellungen/einrichtung", "Einrichten", ""],
   ];
-  return `<div class="page">
-    <div class="hero"><h1>Guten Morgen, Christian</h1><p>Heute warten 5 Dinge auf Sie.</p></div>
-    <div class="hint"><b>B – Startseite gestrafft:</b> Statt sechs Kästen gibt es <b>eine</b> Liste „Heute zu tun“. Die WhatsApp- und Anfragen-Kacheln, „Einrichtung“ und „Auf einen Blick“ stecken jetzt als Zeilen darin – mit Vorschau, direkt antippbar.</div>
-    <div class="card"><h2>Heute zu tun</h2>
-      <ul class="todo">${todos.map(([c, i, t, s, h]) => `<li data-href="${h}"><span class="ic ${c}">${i}</span><span class="txt"><b>${t}</b><span>${s}</span></span><span class="go">›</span></li>`).join("")}</ul>
+  const today = new Date().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  const h = new Date().getHours();
+  const greet = h < 11 ? "Guten Morgen" : h < 18 ? "Guten Tag" : "Guten Abend";
+  const sc = [["lead", "#/vertrieb/anfragen", "Anfragen", "2 neu"], ["people", "#/kontakte", "Kontakte", "4.381"], ["mail", "#/marketing/newsletter", "Newsletter", "1 geplant"], ["flow", "#/marketing/automationen", "Automationen", "6 aktiv"], ["chart", "#/werbung", "Werbung", "30 Tage"], ["map", "#/markt/karte", "Karte", "PV-Anlagen"]];
+  return `<div class="page start-page">
+    <section class="start-hero">
+      <div class="start-hero-text">
+        <span class="start-hero-date">${today}</span>
+        <h1>${greet}, Christian <span class="wave">👋</span></h1>
+        <p>Es warten 2 neue Anfragen und 3 ungelesene WhatsApp-Gespräche auf Sie.</p>
+        <div class="start-hero-actions"><a class="start-hero-btn primary" href="#/marketing/newsletter">+ Neuer Newsletter</a><a class="start-hero-btn" href="#/vertrieb/anfragen">Anfragen ansehen</a></div>
+      </div>
+      ${HERO_ART}
+    </section>
+    <div class="hint"><b>B – Startseite gestrafft, im bisherigen Stil:</b> Begrüßung, Farben und Verläufe bleiben. Neu ist nur die Ordnung: <b>eine</b> Liste „Heute zu tun“ statt getrennter Kacheln für WhatsApp, Anfragen, Einrichtung und „Auf einen Blick“. Jede Zeile hat ihr farbiges Symbol und einen Knopf, der direkt hinführt.</div>
+    <div class="card">
+      <div class="st-head"><h2>Heute zu tun</h2><span class="st-pill">${todos.length}</span></div>
+      <ul class="st-todo">${todos.map(([c, t, s, href, go, f]) => `<li data-href="${href}"><span class="st-ico ${c}">${ICON[c]}</span><span class="txt"><b>${t}</b><span>${s}</span></span>${f}<span class="st-go">${go} ›</span></li>`).join("")}</ul>
     </div>
-    <h2 style="font-size:1.05rem;margin:18px 0 10px">Schnellzugriff</h2>
-    <div class="quick">
-      <a href="#/vertrieb/anfragen"><span class="ic blue">📨</span><b>Anfragen</b><span>2 neu</span></a>
-      <a href="#/vertrieb/whatsapp"><span class="ic green">💬</span><b>WhatsApp</b><span>3 ungelesen</span></a>
-      <a href="#/kontakte"><span class="ic gray">👥</span><b>Kontakte</b><span>4.381</span></a>
-      <a href="#/marketing/newsletter"><span class="ic yellow">✉️</span><b>Newsletter</b><span>1 geplant</span></a>
-      <a href="#/werbung"><span class="ic red">📈</span><b>Werbung</b><span>letzte 30 Tage</span></a>
-      <a href="#/markt/karte"><span class="ic green">🗺</span><b>Karte</b><span>PV-Anlagen</span></a>
-    </div>
-    <div class="card" style="margin-top:14px"><h2>Zuletzt versendet</h2>
-      <div class="maplist"><div><span>Winter-Tipps für Ihren Speicher</span><span class="muted">1.204 erreicht · 41 % geöffnet</span></div><div><span>EEG-Ende: So geht es weiter</span><span class="muted">980 erreicht · 38 % geöffnet</span></div></div>
+    <div class="st-shortcuts">${sc.map(([c, href, l, sub]) => `<a class="st-shortcut" href="${href}"><span class="st-sic ${c}">${ICON[c]}</span><span><strong>${l}</strong><small>${sub}</small></span></a>`).join("")}</div>
+    <div class="card">
+      <div class="st-head"><h2>Zuletzt versendet</h2></div>
+      <div class="st-sent">
+        <a href="#/marketing/newsletter"><span class="st-sic mail">${ICON.mail}</span><span style="flex:1;min-width:0"><b>Winter-Tipps für Ihren Speicher</b><br><span class="muted small">1.204 erreicht · 41 % geöffnet · 6 % geklickt</span></span><span class="st-bar"><i style="width:41%"></i></span></a>
+        <a href="#/marketing/newsletter"><span class="st-sic mail">${ICON.mail}</span><span style="flex:1;min-width:0"><b>EEG-Ende: So geht es weiter</b><br><span class="muted small">980 erreicht · 38 % geöffnet · 5 % geklickt</span></span><span class="st-bar"><i style="width:38%"></i></span></a>
+      </div>
     </div>
   </div>`;
 }
@@ -337,7 +420,7 @@ function pageMehr() {
   return `<div class="page"><div class="page-head"><h1>Mehr</h1></div>
     <div class="hint"><b>E – Handy:</b> Unten eine feste Leiste mit den vier wichtigsten Bereichen. Seltenes liegt unter „Mehr“.</div>
     <div class="card"><ul class="todo">
-      <li data-href="#/werbung"><span class="ic red">📈</span><span class="txt"><b>Werbung</b><span>Google Ads, Meta</span></span><span class="go">›</span></li>
+      <li data-href="#/werbung"><span class="st-ico nps">${ICON.chart}</span><span class="txt"><b>Werbung</b><span>Google Ads, Meta</span></span><span class="go">›</span></li>
       <li data-href="#/markt/karte"><span class="ic green">🗺</span><span class="txt"><b>Markt</b><span>Karte, PV-Anlagen, Netzbetreiber, Regionen</span></span><span class="go">›</span></li>
       <li data-href="#/einstellungen/einrichtung"><span class="ic gray">⚙</span><span class="txt"><b>Einstellungen</b><span>15 Bereiche</span></span><span class="go">›</span></li>
       <li data-act="help"><span class="ic blue">?</span><span class="txt"><b>Hilfe & Platzhalter</b><span>Was bedeutet {{briefanrede}}?</span></span><span class="go">›</span></li>
