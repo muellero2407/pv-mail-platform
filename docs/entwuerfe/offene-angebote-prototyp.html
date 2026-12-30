@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf: Offene Angebote · MC Marketing Cockpit</title>
+<style>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2433; background: #f5f6f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding-bottom: 90px; }
+  a { color: #1d4ed8; }
+  .proto { background: #fff7e0; color: #713f12; font-size: .85rem; padding: 6px 16px; text-align: center; }
+  .topbar { display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: #fff; border-bottom: 1px solid #e3e6eb; flex-wrap: wrap; }
+  .logo { display: inline-flex; width: 34px; height: 34px; border-radius: 8px; background: #404040; color: #6FC724; font-weight: 800; align-items: center; justify-content: center; font-size: .9rem; }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  .nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: #1d2433; }
+  .nav a.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+  .subnav { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid #e3e6eb; overflow-x: auto; }
+  .subnav a { padding: 10px 14px; text-decoration: none; color: #5b6475; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .subnav a.active { color: #1d4ed8; border-color: #1d4ed8; font-weight: 600; }
+  .new { background: #6FC724; color: #fff; border-radius: 999px; font-size: .7rem; padding: 1px 6px; margin-left: 4px; vertical-align: 2px; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 20px 24px; }
+  .card { background: #fff; border-radius: 12px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .muted { color: #5b6475; }
+  .small { font-size: .85rem; }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 18px; }
+  .filters label.title { display: block; font-size: .8rem; font-weight: 600; color: #5b6475; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .02em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid #c8ced8; background: #fff; border-radius: 999px; padding: 5px 11px; font-size: .88rem; cursor: pointer; color: #1d2433; }
+  .chip.on { background: #eef2ff; border-color: #1d4ed8; color: #1d4ed8; font-weight: 600; }
+  .chip .n { color: #5b6475; font-weight: 400; margin-left: 3px; }
+  select, input[type=date], textarea { padding: 7px 10px; border: 1px solid #c8ced8; border-radius: 8px; font-size: .92rem; background: #fff; font-family: inherit; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .stat b { display: block; font-size: 1.6rem; }
+  .stat span { color: #5b6475; font-size: .85rem; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  th { text-align: left; font-weight: 600; color: #5b6475; font-size: .8rem; border-bottom: 1px solid #e3e6eb; padding: 8px; white-space: nowrap; }
+  td { border-bottom: 1px solid #f0f2f5; padding: 9px 8px; vertical-align: middle; }
+  tr.sel td { background: #f5f8ff; }
+  .name { font-weight: 600; color: #1d4ed8; cursor: pointer; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; white-space: nowrap; }
+  .b-neutral { background: #eef0f4; color: #374151; }
+  .b-ok { background: #e7f6ec; color: #14532d; }
+  .b-warn { background: #fff7e0; color: #713f12; }
+  .b-error { background: #fdecec; color: #7f1d1d; }
+  .b-info { background: #eaf1fe; color: #1e3a8a; }
+  .age { white-space: nowrap; }
+  .age.old { color: #b45309; font-weight: 600; }
+  button { font-family: inherit; }
+  .btn { background: #1d4ed8; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-size: .92rem; cursor: pointer; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.sec { background: #fff; color: #1d4ed8; border: 1px solid #c8ced8; }
+  .btn.small { padding: 5px 10px; font-size: .84rem; }
+  .btn.wa { background: #1f9d55; }
+  .selbar { position: fixed; left: 0; right: 0; bottom: 0; background: #1d2433; color: #fff; padding: 12px 24px; display: none; align-items: center; gap: 10px; flex-wrap: wrap; box-shadow: 0 -4px 16px rgba(0,0,0,.15); z-index: 5; }
+  .selbar.show { display: flex; }
+  .selbar .btn.sec { background: transparent; color: #fff; border-color: #6b7280; }
+  .selbar .spacer { flex: 1; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; z-index: 10; }
+  .modal-bg.show { display: flex; }
+  .modal { background: #fff; border-radius: 14px; max-width: 620px; width: 100%; padding: 22px 24px; }
+  .modal h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  .msg { padding: 10px 12px; border-radius: 8px; font-size: .88rem; margin: 10px 0; }
+  .msg.warn { background: #fff7e0; color: #713f12; }
+  .msg.info { background: #eaf1fe; color: #1e3a8a; }
+  .msg.ok { background: #e7f6ec; color: #14532d; }
+  .mail { border: 1px solid #e3e6eb; border-radius: 10px; overflow: hidden; margin: 12px 0; font-size: .9rem; }
+  .mail .head { background: #f5f6f8; padding: 8px 12px; color: #5b6475; font-size: .82rem; }
+  .mail .body { padding: 14px 16px; line-height: 1.5; }
+  .wa-btn { display: inline-block; background: #1f9d55; color: #fff; padding: 9px 16px; border-radius: 22px; text-decoration: none; font-weight: 600; margin: 6px 0; }
+  .ph { background: #eef2ff; color: #1d4ed8; border-radius: 4px; padding: 0 4px; font-size: .85em; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .split { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+  .skip li { margin: 3px 0; }
+  .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #14532d; color: #fff; padding: 10px 18px; border-radius: 10px; display: none; z-index: 20; font-size: .92rem; }
+  .why { font-size: .85rem; color: #5b6475; }
+  details summary { cursor: pointer; color: #1d4ed8; font-size: .88rem; }
+  @media (max-width: 700px) { .hide-sm { display: none; } .page { padding: 14px; } }
+</style>
+</head>
+<body>
+<div class="proto">Klickbarer Entwurf mit erfundenen Beispieldaten – es wird nichts gespeichert oder versendet.</div>
+
+<div class="topbar">
+  <span class="logo">MC</span><b>Marketing Cockpit</b>
+  <nav class="nav"><a>Start</a><a class="active">Kontakte</a><a>Marketing</a><a>Werbung</a><a>Markt</a></nav>
+</div>
+<div class="subnav">
+  <a>Kontakte</a><a>Anfragen</a><a class="active">Offene Angebote<span class="new">neu</span></a><a>WhatsApp</a><a>Sperrliste</a>
+</div>
+
+<div class="page">
+  <h1>Offene Angebote</h1>
+  <p class="muted small" style="margin-top:0">Kunden mit verschicktem Angebot ohne Auftrag – aus Photovate, beim Abgleich alle 15 Minuten aktualisiert. Hier sehen Sie, wer schon per WhatsApp erreichbar ist, und können nachfassen.</p>
+
+  <div class="card">
+    <div class="filters">
+      <div>
+        <label class="title">Projektstatus</label>
+        <div class="chips" id="f-status"></div>
+      </div>
+      <div>
+        <label class="title">Zeitraum</label>
+        <div class="row">
+          <select id="f-range">
+            <option value="all">Alle</option>
+            <option value="14">Letzte 2 Wochen</option>
+            <option value="28">Letzte 4 Wochen</option>
+            <option value="dec" selected>Dezember 2026</option>
+            <option value="custom">Eigener Zeitraum …</option>
+          </select>
+          <select id="f-basis" title="Worauf sich der Zeitraum bezieht">
+            <option value="status">Status seit</option>
+            <option value="created">Projekt angelegt</option>
+          </select>
+        </div>
+        <div class="row" id="f-custom" style="display:none;margin-top:6px"><input type="date" value="2026-12-01"> bis <input type="date" value="2026-12-31"></div>
+      </div>
+      <div>
+        <label class="title">Telefon</label>
+        <div class="chips" id="f-phone"></div>
+      </div>
+      <div>
+        <label class="title">WhatsApp</label>
+        <div class="chips" id="f-wa"></div>
+      </div>
+    </div>
+    <details style="margin-top:12px"><summary>Hinweis zu „Status seit“</summary>
+      <p class="why">Wann ein Projekt den Status erreicht hat, kennt das Cockpit erst seit dem ersten Abgleich am 09.12.2026. Für ältere Projekte wird ersatzweise das Anlagedatum in Photovate verwendet und mit „ca.“ gekennzeichnet.</p>
+    </details>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card" style="padding:8px 8px 4px">
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th><input type="checkbox" id="all" title="Alle auswählen"></th>
+          <th>Kunde</th><th class="hide-sm">Projekt</th><th class="hide-sm">Summe</th><th>Angebot seit</th>
+          <th>Telefon</th><th>WhatsApp</th><th class="hide-sm">Zuletzt</th><th></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted small" id="empty" style="display:none;padding:12px">Keine Kunden für diese Auswahl.</p>
+  </div>
+
+  <div class="card">
+    <b>Automatisch für neue Angebote</b>
+    <p class="muted small" style="margin:6px 0 10px">Damit niemand vergessen wird: Sobald ein Projekt auf „Angebot verschickt an Kunde“ springt, legt eine Automation nach 3 Werktagen eine Photovate-Aufgabe für den Vertrieb an („Angebot nachfassen – WhatsApp-Einwilligung erfragen“).</p>
+    <button class="btn sec small" onclick="toast('Im echten Cockpit: Automation aus Vorlage „Angebot nachfassen“ als Entwurf anlegen')">Automation „Angebot nachfassen“ anlegen</button>
+  </div>
+</div>
+
+<div class="selbar" id="selbar">
+  <b id="selcount">0 ausgewählt</b>
+  <span class="spacer"></span>
+  <button class="btn sec small" onclick="downloadCsv()">⬇ Anrufliste</button>
+  <button class="btn sec small" onclick="openTask()">✓ Photovate-Aufgabe</button>
+  <button class="btn sec small" onclick="openMail()">✉ Nachfass-Mail mit WhatsApp-Link</button>
+  <button class="btn wa small" id="tplbtn" onclick="openTpl()">💬 WhatsApp-Vorlage</button>
+  <button class="btn sec small" onclick="clearSel()">✕</button>
+</div>
+
+<!-- Vermerken -->
+<div class="modal-bg" id="m-record"><div class="modal">
+  <h2>WhatsApp-Einwilligung vermerken</h2>
+  <p class="muted small" id="rec-who"></p>
+  <label class="title small"><b>Antwort des Kunden</b></label>
+  <div class="chips" style="margin:6px 0 12px" id="rec-answer">
+    <button class="chip on" data-v="yes">✓ Ja, per WhatsApp gerne</button>
+    <button class="chip" data-v="no">✕ Nein, bitte nicht</button>
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class="small"><b>Wie gefragt?</b></label>
+    <select id="rec-how"><option>Telefon</option><option>Persönlich</option><option>E-Mail</option><option>Papier / Formular</option></select>
+  </div>
+  <label class="small"><b>Notiz</b> (Pflicht, wird als Nachweis gespeichert)</label>
+  <textarea id="rec-note" rows="2" style="width:100%;margin-top:4px" placeholder="z. B. Nachfass-Anruf, Kunde möchte Rückfragen und Termin per WhatsApp"></textarea>
+  <p class="why">Gespeichert werden Datum, Uhrzeit, Ihre E-Mail-Adresse, Art und Notiz. „Nein“ setzt die Nummer auf die WhatsApp-Sperrliste.</p>
+  <div class="split"><button class="btn sec" onclick="closeM()">Abbrechen</button><button class="btn" onclick="saveRecord()">Speichern</button></div>
+</div></div>
+
+<!-- Nachfass-Mail -->
+<div class="modal-bg" id="m-mail"><div class="modal">
+  <h2>Nachfass-Mail mit WhatsApp-Link</h2>
+  <p class="muted small" id="mail-who"></p>
+  <div class="mail">
+    <div class="head">Betreff: Ihr Angebot <span class="ph">{{projekt_nr}}</span> – Fragen? Gern auch per WhatsApp</div>
+    <div class="body">
+      <span class="ph">{{briefanrede}}</span>,<br><br>
+      vor einigen Tagen haben wir Ihnen Ihr Angebot für <span class="ph">{{projektart}}</span> geschickt. Haben Sie Fragen dazu, oder sollen wir etwas anpassen?<br><br>
+      Wenn es Ihnen lieber ist, erreichen Sie uns jetzt auch per WhatsApp – für Rückfragen, Fotos (z. B. vom Zählerschrank) und Terminabsprachen:<br>
+      <a class="wa-btn">💬 Per WhatsApp schreiben</a><br>
+      <span class="small muted">Ein Tipp öffnet WhatsApp mit einer vorbereiteten Nachricht. Mit dem Absenden willigen Sie ein, dass wir Sie per WhatsApp kontaktieren. Sie können das jederzeit mit „Stopp“ beenden.</span><br><br>
+      Viele Grüße<br><span class="ph">{{zustaendig}}</span><br>Müller systems GmbH
+    </div>
+  </div>
+  <div class="msg info" id="mail-skip"></div>
+  <div class="msg warn"><b>Vor dem ersten Einsatz rechtlich prüfen lassen:</b> Die Mail geht auch an Kunden ohne Newsletter-Einwilligung. Sie muss sich deshalb wirklich um das konkrete Angebot drehen – keine weiteren Werbeinhalte.</div>
+  <label class="row small"><input type="checkbox" id="mail-ok" onchange="document.getElementById('mail-send').disabled=!this.checked"> Ich habe den Text geprüft; er bezieht sich nur auf das jeweilige Angebot.</label>
+  <div class="split"><button class="btn sec" onclick="toast('Im echten Cockpit: Testmail an Sie')">Testmail an mich</button><button class="btn sec" onclick="closeM()">Abbrechen</button><button class="btn" id="mail-send" disabled onclick="sendMail()">Senden</button></div>
+</div></div>
+
+<!-- Aufgabe -->
+<div class="modal-bg" id="m-task"><div class="modal">
+  <h2>Aufgabe in Photovate anlegen</h2>
+  <p class="muted small" id="task-who"></p>
+  <div class="row" style="margin:10px 0"><label class="small"><b>Titel</b></label><input style="flex:1;padding:7px 10px;border:1px solid #c8ced8;border-radius:8px" value="Angebot nachfassen – WhatsApp-Einwilligung erfragen"></div>
+  <div class="row" style="margin-bottom:10px">
+    <label class="small"><b>Verantwortlich</b></label>
+    <select><option>Zuständiger aus dem Projekt</option><option>Max Beispiel</option><option>Erika Muster</option></select>
+    <label class="small"><b>Fällig</b></label>
+    <select><option>morgen</option><option>in 2 Werktagen</option><option>in 1 Woche</option></select>
+  </div>
+  <p class="why">Je Kunde eine Aufgabe am Projekt, mit Telefonnummer und Angebotssumme in der Beschreibung.</p>
+  <div class="split"><button class="btn sec" onclick="closeM()">Abbrechen</button><button class="btn" onclick="closeM();toast('Aufgaben angelegt (Entwurf: nichts gespeichert)')">Aufgaben anlegen</button></div>
+</div></div>
+
+<!-- Vorlage -->
+<div class="modal-bg" id="m-tpl"><div class="modal">
+  <h2>WhatsApp-Vorlage senden</h2>
+  <p class="muted small" id="tpl-who"></p>
+  <div class="row" style="margin:10px 0"><label class="small"><b>Vorlage</b></label>
+    <select><option>angebot_rueckfrage – „Haben Sie Fragen zu Ihrem Angebot?“ (Service)</option><option>terminvorschlag – Terminvorschlag (Service)</option></select></div>
+  <div class="mail"><div class="body">Hallo <span class="ph">{{vorname}}</span>, hier ist <span class="ph">{{zustaendig}}</span> von Müller systems. Haben Sie noch Fragen zu Ihrem Angebot <span class="ph">{{projekt_nr}}</span>? Gern können wir auch einen Termin vereinbaren.<br><br>
+    <span class="badge b-neutral">Termin vereinbaren</span> <span class="badge b-neutral">Rückruf bitte</span> <span class="badge b-neutral">Kein Bedarf</span></div></div>
+  <div class="msg info" id="tpl-skip"></div>
+  <div class="msg warn">Kosten: Meta berechnet jede Vorlagen-Nachricht einzeln (Service-Vorlagen günstiger als Marketing).</div>
+  <label class="row small"><input type="checkbox" onchange="document.getElementById('tpl-send').disabled=!this.checked"> Mir ist bewusst, dass Kosten entstehen.</label>
+  <div class="split"><button class="btn sec" onclick="closeM()">Abbrechen</button><button class="btn wa" id="tpl-send" disabled onclick="sendTpl()">Senden</button></div>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STATUSES = ["Angebot verschickt an Kunde", "Standby", "Übergeben an Vertrieb"];
+const WA = { none: ["noch nicht gefragt", "b-neutral"], requested: ["angefragt", "b-info"], granted: ["eingewilligt", "b-ok"], declined: ["abgelehnt", "b-error"] };
+const people = [
+  ["Anna Beispiel", "P-2412", "PV + Speicher", 24850, "Angebot verschickt an Kunde", 3, "mobile", "granted", "Einwilligung per Telefon, 12.12."],
+  ["Bernd Muster", "P-2409", "Photovoltaik", 15900, "Angebot verschickt an Kunde", 6, "mobile", "none", "Angebot per Mail, 24.12."],
+  ["Clara Probe", "P-2405", "Wärmepumpe", 31200, "Angebot verschickt an Kunde", 9, "mobile", "requested", "Nachfass-Mail, 27.12."],
+  ["Dieter Fiktiv", "P-2398", "Stromspeicher", 9800, "Angebot verschickt an Kunde", 13, "landline", "none", "Angebot per Mail, 17.12."],
+  ["Eva Testfrau", "P-2391", "PV + Wallbox", 21400, "Angebot verschickt an Kunde", 17, "mobile", "none", "Anruf, nicht erreicht 22.12."],
+  ["Frank Platzhalter", "P-2388", "Photovoltaik", 18750, "Standby", 21, "mobile", "declined", "Möchte nur Mail, 15.12."],
+  ["Gisela Demo", "P-2380", "PV + Speicher", 27300, "Angebot verschickt an Kunde", 26, "mobile", "none", "Angebot per Mail, 04.12."],
+  ["Hans Exempel", "P-2377", "Notstrom", 6400, "Übergeben an Vertrieb", 28, "none", "none", "—"],
+  ["Ines Musterfrau", "P-2369", "Wärmepumpe", 29900, "Angebot verschickt an Kunde", 34, "mobile", "granted", "WhatsApp-Link, 20.12."],
+  ["Jonas Beispielmann", "P-2361", "PV + Speicher", 22100, "Standby", 41, "mobile", "none", "Angebot per Mail, 19.11."],
+].map((p, i) => ({ id: i, name: p[0], nr: p[1], type: p[2], amount: p[3], status: p[4], days: p[5], phone: p[6], wa: p[7], last: p[8], email: i !== 7 }));
+
+const f = { status: new Set(["Angebot verschickt an Kunde"]), phone: "all", wa: "all", range: "dec" };
+const sel = new Set();
+
+function chips(el, items, isOn, onClick) {
+  el.innerHTML = "";
+  for (const [v, label, n] of items) {
+    const b = document.createElement("button");
+    b.className = "chip" + (isOn(v) ? " on" : "");
+    b.innerHTML = label + (n !== undefined ? `<span class="n">${n}</span>` : "");
+    b.onclick = () => { onClick(v); render(); };
+    el.appendChild(b);
+  }
+}
+function inRange(p) {
+  if (f.range === "all" || f.range === "custom") return true;
+  if (f.range === "dec") return p.days <= 30;
+  return p.days <= Number(f.range);
+}
+function base() { return people.filter((p) => f.status.has(p.status) && inRange(p)); }
+function visible() {
+  return base().filter((p) => (f.phone === "all" || (f.phone === "mobile" ? p.phone === "mobile" : p.phone !== "mobile")) && (f.wa === "all" || p.wa === f.wa));
+}
+function eur(n) { return n.toLocaleString("de-DE") + " €"; }
+function render() {
+  chips(document.getElementById("f-status"), STATUSES.map((s) => [s, s.replace(" an Kunde", ""), people.filter((p) => p.status === s && inRange(p)).length]),
+    (v) => f.status.has(v), (v) => (f.status.has(v) ? f.status.delete(v) : f.status.add(v)));
+  const b = base();
+  chips(document.getElementById("f-phone"), [["all", "Alle"], ["mobile", "Handy", b.filter((p) => p.phone === "mobile").length], ["other", "Festnetz / keine"]],
+    (v) => f.phone === v, (v) => (f.phone = v));
+  chips(document.getElementById("f-wa"), [["all", "Alle"], ...Object.entries(WA).map(([k, [l]]) => [k, l, b.filter((p) => p.wa === k).length])],
+    (v) => f.wa === v, (v) => (f.wa = v));
+  const v = visible();
+  for (const id of [...sel]) if (!v.some((p) => p.id === id)) sel.delete(id);
+  document.getElementById("stats").innerHTML = [
+    [b.length, "Kunden mit offenem Angebot"],
+    [eur(b.reduce((s, p) => s + p.amount, 0)), "Angebotssumme"],
+    [b.filter((p) => p.phone === "mobile").length, "mit Handynummer"],
+    [b.filter((p) => p.wa === "granted").length, "per WhatsApp erreichbar"],
+    [b.filter((p) => p.wa === "none" && p.phone === "mobile").length, "noch nicht gefragt (Handy)"],
+  ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  const rows = document.getElementById("rows");
+  rows.innerHTML = v.map((p) => {
+    const [wl, wc] = WA[p.wa];
+    const phone = p.phone === "mobile" ? '<span class="badge b-neutral">📱 Handy</span>' : p.phone === "landline" ? '<span class="badge b-neutral">☎ Festnetz</span>' : '<span class="muted small">keine</span>';
+    const canRecord = p.phone === "mobile" && p.wa !== "granted";
+    return `<tr class="${sel.has(p.id) ? "sel" : ""}">
+      <td><input type="checkbox" ${sel.has(p.id) ? "checked" : ""} onchange="toggle(${p.id})"></td>
+      <td><span class="name" onclick="toast('Im echten Cockpit: Kontaktfenster öffnet sich')">${p.name}</span></td>
+      <td class="hide-sm">${p.nr}<div class="muted small">${p.type}</div></td>
+      <td class="hide-sm nowrap">${eur(p.amount)}</td>
+      <td class="age ${p.days > 14 ? "old" : ""}">${p.days} Tage</td>
+      <td>${phone}</td>
+      <td><span class="badge ${wc}">${wl}</span></td>
+      <td class="hide-sm small muted">${p.last}</td>
+      <td class="nowrap">${canRecord ? `<button class="btn sec small" onclick="openRecord(${p.id})">Vermerken</button>` : ""}
+        ${p.wa === "granted" ? `<button class="btn sec small" onclick="toast('Im echten Cockpit: WhatsApp-Gespräch öffnet sich')">💬 Chat</button>` : ""}</td>
+    </tr>`;
+  }).join("");
+  document.getElementById("empty").style.display = v.length ? "none" : "block";
+  document.getElementById("all").checked = v.length > 0 && v.every((p) => sel.has(p.id));
+  const bar = document.getElementById("selbar");
+  bar.classList.toggle("show", sel.size > 0);
+  document.getElementById("selcount").textContent = `${sel.size} ausgewählt`;
+  const granted = selected().filter((p) => p.wa === "granted").length;
+  const tb = document.getElementById("tplbtn");
+  tb.disabled = granted === 0;
+  tb.title = granted ? "" : "Nur an Kunden mit WhatsApp-Einwilligung";
+  tb.textContent = `💬 WhatsApp-Vorlage (${granted})`;
+}
+function selected() { return people.filter((p) => sel.has(p.id)); }
+function toggle(id) { sel.has(id) ? sel.delete(id) : sel.add(id); render(); }
+function clearSel() { sel.clear(); render(); }
+document.getElementById("all").onchange = (e) => { for (const p of visible()) e.target.checked ? sel.add(p.id) : sel.delete(p.id); render(); };
+document.getElementById("f-range").onchange = (e) => { f.range = e.target.value; document.getElementById("f-custom").style.display = f.range === "custom" ? "flex" : "none"; render(); };
+
+function show(id) { document.getElementById(id).classList.add("show"); }
+function closeM() { document.querySelectorAll(".modal-bg").forEach((m) => m.classList.remove("show")); }
+document.querySelectorAll(".modal-bg").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) closeM(); }));
+function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => (el.style.display = "none"), 2600); }
+
+let recId = null, recAnswer = "yes";
+function openRecord(id) {
+  recId = id; recAnswer = "yes";
+  const p = people[id];
+  document.getElementById("rec-who").textContent = `${p.name} · Angebot ${p.nr}`;
+  document.getElementById("rec-note").value = "";
+  document.querySelectorAll("#rec-answer .chip").forEach((c) => c.classList.toggle("on", c.dataset.v === "yes"));
+  show("m-record");
+}
+document.querySelectorAll("#rec-answer .chip").forEach((c) => (c.onclick = () => { recAnswer = c.dataset.v; document.querySelectorAll("#rec-answer .chip").forEach((x) => x.classList.toggle("on", x === c)); }));
+function saveRecord() {
+  const note = document.getElementById("rec-note").value.trim();
+  if (note.length < 5) { toast("Bitte eine kurze Notiz eintragen (mind. 5 Zeichen)"); return; }
+  const p = people[recId];
+  p.wa = recAnswer === "yes" ? "granted" : "declined";
+  p.last = (recAnswer === "yes" ? "Einwilligung per " : "Abgelehnt per ") + document.getElementById("rec-how").value + ", heute";
+  closeM(); render(); toast(recAnswer === "yes" ? `${p.name}: WhatsApp-Einwilligung gespeichert` : `${p.name}: abgelehnt, Nummer auf WhatsApp-Sperrliste`);
+}
+
+function openMail() {
+  const s = selected();
+  const send = s.filter((p) => p.email && p.wa !== "granted" && p.wa !== "declined");
+  const skip = [];
+  const noMail = s.filter((p) => !p.email).length, has = s.filter((p) => p.wa === "granted").length, dec = s.filter((p) => p.wa === "declined").length;
+  if (has) skip.push(`${has} bereits per WhatsApp erreichbar`);
+  if (dec) skip.push(`${dec} hat WhatsApp abgelehnt`);
+  if (noMail) skip.push(`${noMail} ohne E-Mail-Adresse`);
+  document.getElementById("mail-who").textContent = `Geht an ${send.length} von ${s.length} ausgewählten Kunden.`;
+  document.getElementById("mail-skip").innerHTML = skip.length ? "Übersprungen: " + skip.join(" · ") + ". Kontakte auf der Sperrliste werden immer ausgelassen." : "Kontakte auf der Sperrliste werden immer ausgelassen.";
+  document.getElementById("mail-ok").checked = false;
+  document.getElementById("mail-send").disabled = true;
+  document.getElementById("mail-send").dataset.n = send.length;
+  show("m-mail");
+}
+function sendMail() {
+  for (const p of selected()) if (p.email && p.wa === "none") { p.wa = "requested"; p.last = "Nachfass-Mail, heute"; }
+  closeM(); toast(`${document.getElementById("mail-send").dataset.n} Mails werden versendet (Entwurf: nichts gesendet)`); clearSel();
+}
+function openTask() { document.getElementById("task-who").textContent = `${sel.size} Kunden ausgewählt`; show("m-task"); }
+function openTpl() {
+  const s = selected(), ok = s.filter((p) => p.wa === "granted");
+  document.getElementById("tpl-who").textContent = `Geht an ${ok.length} von ${s.length} ausgewählten Kunden.`;
+  document.getElementById("tpl-skip").textContent = s.length - ok.length ? `${s.length - ok.length} ohne WhatsApp-Einwilligung werden übersprungen – ohne Einwilligung schickt das Cockpit nie eine Vorlage.` : "Alle ausgewählten Kunden haben eingewilligt.";
+  show("m-tpl");
+}
+function sendTpl() { closeM(); toast("Vorlage wird gesendet (Entwurf: nichts gesendet)"); clearSel(); }
+function downloadCsv() {
+  const rows = [["Name", "Projekt", "Projektart", "Summe", "Angebot seit (Tage)", "Telefon", "WhatsApp"]].concat(selected().map((p) => [p.name, p.nr, p.type, p.amount, p.days, p.phone === "mobile" ? "Handy" : p.phone === "landline" ? "Festnetz" : "", WA[p.wa][0]]));
+  const csv = "\ufeff" + rows.map((r) => r.join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "anrufliste-offene-angebote.csv"; a.click();
+}
+render();
+</script>
+</body>
+</html>
