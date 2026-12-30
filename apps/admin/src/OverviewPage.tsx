@@ -134,24 +134,65 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
   const firstName = (account.name ?? "").split(" ")[0];
   const today = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" }).format(new Date());
 
+  const waUnread = tiles?.whatsapp.unread ?? 0;
+  const newLeads = tiles?.leadsNew ?? 0;
+  const parts = [
+    newLeads > 0 ? `${newLeads} ${newLeads === 1 ? "neue Anfrage" : "neue Anfragen"}` : "",
+    waUnread > 0 ? `${waUnread} ${waUnread === 1 ? "ungelesenes WhatsApp-Gespräch" : "ungelesene WhatsApp-Gespräche"}` : "",
+  ].filter(Boolean);
+  const summary = !tiles
+    ? "Schön, dass Sie da sind."
+    : parts.length
+      ? `Es ${newLeads + waUnread === 1 && parts.length === 1 ? "wartet" : "warten"} ${parts.join(" und ")} auf Sie.`
+      : "Alles ruhig – keine neuen Anfragen oder Nachrichten.";
+
   return (
-    <>
-      <div className="row" style={{ alignItems: "baseline", gap: 12 }}>
-        <h1 style={{ marginBottom: 4 }}>
-          {greeting()}
-          {firstName ? `, ${firstName}` : ""}
-        </h1>
-        <span className="muted">{today}</span>
-        <span style={{ flex: 1 }} />
-        {perms.includes("content.edit") && (
-          <a className="button send-button" href="#/newsletter?neu=1">
-            + Neuer Newsletter
-          </a>
-        )}
-      </div>
+    <div className="start-page">
+      <section className="start-hero">
+        <div className="start-hero-text">
+          <span className="start-hero-date">{today}</span>
+          <h1>
+            {greeting()}
+            {firstName ? `, ${firstName}` : ""} <span className="wave" aria-hidden="true">👋</span>
+          </h1>
+          <p>{summary}</p>
+          <div className="start-hero-actions">
+            {perms.includes("content.edit") && (
+              <a className="start-hero-btn primary" href="#/newsletter?neu=1">
+                + Neuer Newsletter
+              </a>
+            )}
+            <a className="start-hero-btn" href="#/leads">
+              Anfragen ansehen
+            </a>
+          </div>
+        </div>
+        <svg className="start-hero-art" viewBox="0 0 220 160" aria-hidden="true">
+          <circle cx="160" cy="52" r="26" fill="#ffd54a" />
+          <g stroke="#ffd54a" strokeWidth="4" strokeLinecap="round">
+            <line x1="160" y1="10" x2="160" y2="18" />
+            <line x1="160" y1="86" x2="160" y2="94" />
+            <line x1="118" y1="52" x2="126" y2="52" />
+            <line x1="194" y1="52" x2="202" y2="52" />
+            <line x1="130" y1="22" x2="136" y2="28" />
+            <line x1="184" y1="76" x2="190" y2="82" />
+            <line x1="190" y1="22" x2="184" y2="28" />
+            <line x1="136" y1="76" x2="130" y2="82" />
+          </g>
+          <path d="M20 150 L60 96 L176 96 L136 150 Z" fill="#6FC724" />
+          <g stroke="#2f3a2a" strokeWidth="2.5" opacity=".55">
+            <line x1="49" y1="111" x2="165" y2="111" />
+            <line x1="38" y1="126" x2="154" y2="126" />
+            <line x1="98" y1="96" x2="58" y2="150" />
+            <line x1="137" y1="96" x2="97" y2="150" />
+          </g>
+          <rect x="74" y="150" width="8" height="10" fill="#2f3a2a" opacity=".5" />
+          <rect x="114" y="150" width="8" height="10" fill="#2f3a2a" opacity=".5" />
+        </svg>
+      </section>
       {error && <p className="msg error">Fehler: {error}</p>}
       <StartTilesView tiles={tiles} data={data} perms={perms} />
-      <div className="start-grid" style={{ marginTop: 12 }}>
+      <div className={`start-grid${(isAdmin && setupOpen.length > 0) || (data && data.campaigns.recent.length > 0 && perms.includes("content.edit")) ? "" : " one"}`} style={{ marginTop: 12 }}>
         <div>
           <section className="card">
             <h2>
@@ -286,7 +327,7 @@ export function OverviewPage({ account, leadsSince }: { account: Account; leadsS
           </p>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -303,6 +344,14 @@ function shortWhen(iso: string): string {
   return dayFmt.format(d);
 }
 
+const AVATAR_TONES = ["#dff5e8:#1f8f57", "#e8f1fe:#2f6fdb", "#fff1e0:#c46a06", "#f1e9fe:#7c4ddb", "#ffe9ee:#c7364f", "#e3f6f3:#138a7a"];
+function avatarStyle(key: string): { background: string; color: string } {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const [background = "#eee", color = "#333"] = (AVATAR_TONES[h % AVATAR_TONES.length] ?? "").split(":");
+  return { background, color };
+}
+
 function initials(name: string): string {
   if (/^\+?[\d\s/-]+$/.test(name.trim())) return "📱";
   const parts = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
@@ -316,17 +365,17 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
   const wa = tiles?.whatsapp;
   const showWa = !!wa && (wa.configured || wa.open > 0 || wa.threads.length > 0);
   const shortcuts: { href: string; icon: string; label: string; sub: string; show: boolean }[] = [
-    { href: "#/kontakte", icon: "👥", label: "Kontakte", sub: data ? `${num.format(data.contacts.subscribed)} Abonnenten` : "", show: true },
+    { href: "#/kontakte", icon: "people", label: "Kontakte", sub: data ? `${num.format(data.contacts.subscribed)} Abonnenten` : "", show: true },
     {
       href: "#/newsletter",
-      icon: "✉️",
+      icon: "mail",
       label: "Newsletter",
       sub: data ? `${num.format(data.campaigns.drafts)} Entwürfe${data.campaigns.scheduled.length ? ` · ${data.campaigns.scheduled.length} geplant` : ""}` : "",
       show: marketing,
     },
-    { href: "#/automationen", icon: "⚙️", label: "Automationen", sub: tiles ? `${tiles.automationsActive} aktiv` : "", show: marketing },
-    { href: "#/werbung", icon: "📈", label: "Werbung", sub: "Google & Meta", show: marketing },
-    { href: "#/karte", icon: "🗺️", label: "Karte", sub: "PV-Anlagen", show: true },
+    { href: "#/automationen", icon: "flow", label: "Automationen", sub: tiles ? `${tiles.automationsActive} aktiv` : "", show: marketing },
+    { href: "#/werbung", icon: "chart", label: "Werbung", sub: "Google & Meta", show: marketing },
+    { href: "#/karte", icon: "map", label: "Karte", sub: "PV-Anlagen", show: true },
   ];
   return (
     <>
@@ -344,7 +393,7 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
               </span>
               <span className="start-tile-title">WhatsApp</span>
               {wa.unread > 0 && <span className="start-pill red">{wa.unread} ungelesen</span>}
-              <span className="start-tile-more">Postfach öffnen ›</span>
+              <span className="start-tile-more"><span className="txt">Postfach öffnen</span> ›</span>
             </a>
             <div className="start-tile-stats">
               <a href="#/whatsapp" onClick={() => sessionStorage.setItem("pv.waFilter", "open")}>
@@ -361,7 +410,7 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
                 {wa.threads.map((t) => (
                   <li key={t.id}>
                     <a href={`#/whatsapp/${t.id}`} className={t.unread ? "unread" : ""}>
-                      <span className="start-avatar">{initials(t.name)}</span>
+                      <span className="start-avatar" style={avatarStyle(t.id)}>{initials(t.name)}</span>
                       <span className="start-list-main">
                         <span className="start-list-name">
                           {t.name}
@@ -382,10 +431,12 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
         )}
         <section className="start-tile lead-tile">
           <a className="start-tile-head" href="#/leads">
-            <span className="start-tile-icon lead">📥</span>
+            <span className="start-tile-icon lead">
+              <Icon name="inbox" />
+            </span>
             <span className="start-tile-title">Neueste Anfragen</span>
             {tiles && tiles.leadsNew > 0 && <span className="start-pill red">{tiles.leadsNew} neu</span>}
-            <span className="start-tile-more">Alle Anfragen ›</span>
+            <span className="start-tile-more"><span className="txt">Alle Anfragen</span> ›</span>
           </a>
           <div className="start-tile-stats">
             <a href="#/leads">
@@ -401,7 +452,7 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
               {tiles.leads.map((l) => (
                 <li key={l.id}>
                   <a href={`#/leads?anfrage=${l.id}`} className={l.isNew ? "unread" : ""}>
-                    <span className="start-avatar lead">{initials(l.name || "?")}</span>
+                    <span className="start-avatar" style={avatarStyle(l.id)}>{initials(l.name || "?")}</span>
                     <span className="start-list-main">
                       <span className="start-list-name">
                         {l.name || "(ohne Namen)"}
@@ -426,7 +477,9 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
           .filter((s) => s.show)
           .map((s) => (
             <a key={s.href} className="start-shortcut" href={s.href}>
-              <span className="start-shortcut-icon">{s.icon}</span>
+              <span className={`start-shortcut-icon ${s.icon}`}>
+                <Icon name={s.icon} />
+              </span>
               <span>
                 <strong>{s.label}</strong>
                 {s.sub && <span className="small muted">{s.sub}</span>}
@@ -435,5 +488,21 @@ function StartTilesView({ tiles, data, perms }: { tiles: StartTiles | null; data
           ))}
       </div>
     </>
+  );
+}
+
+const ICON_PATHS: Record<string, string> = {
+  people: "M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 2c-2.7 0-6 1.3-6 3.5V19h12v-2.5C14 14.3 10.7 13 8 13Zm8 0c-.4 0-.8 0-1.3.1 1.4.9 2.3 2 2.3 3.4V19h5v-2.5c0-2.2-3.3-3.5-6-3.5Z",
+  mail: "M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Zm2 .9V17h14V7.4l-7 5-7-5ZM6.6 7l5.4 3.9L17.4 7H6.6Z",
+  flow: "M5 3h5v5H5V3Zm9 13h5v5h-5v-5ZM5 16h5v5H5v-5Zm2.5-6v4h2v2h-4v-6h2Zm4-4.5h3.5A2.5 2.5 0 0 1 17.5 8v6h-2V8a.5.5 0 0 0-.5-.5h-3.5v-2Z",
+  chart: "M4 19h16v2H2V3h2v16Zm3-3V10h3v6H7Zm5 0V6h3v10h-3Zm5 0v-4h3v4h-3Z",
+  map: "M9 3 3 5.5v15.5l6-2.5 6 2.5 6-2.5V3l-6 2.5L9 3Zm1 2.6 4 1.7v11.1l-4-1.7V5.6ZM5 6.8l3-1.2v11.1l-3 1.2V6.8Zm11 .5 3-1.2v11.1l-3 1.2V7.3Z",
+  inbox: "M5 3h14l2 9v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7l2-9Zm1.6 2-1.4 6H9a3 3 0 0 0 6 0h3.8l-1.4-6H6.6ZM5 13v6h14v-6h-2.3a5 5 0 0 1-9.4 0H5Z",
+};
+function Icon({ name }: { name: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path fill="currentColor" d={ICON_PATHS[name] ?? ""} />
+    </svg>
   );
 }
