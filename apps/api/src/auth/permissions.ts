@@ -25,6 +25,7 @@ const RULES: Rule[] = [
   ["GET", /^\/whatsapp\/threads(\/|$)/, "whatsapp:view"],
   ["GET", /^\/whatsapp\/(contacts|media)\//, ["contacts:view", "whatsapp:view"]],
   ["GET", /^\/offers(\/|$)/, "offers:view"],
+  ["GET", /^\/appointments(\/|$)/, "offers:view"],
   ["GET", /^\/campaigns\/attribution$/, ["newsletter:view", "settings:view"]],
   ["GET", /^\/campaigns(\/(insights|send-time))?$/, "newsletter:view"],
   ["GET", /^\/campaigns\//, ["newsletter:view", "automations:view"]], // Automations-Mails sind Kampagnen
@@ -82,6 +83,7 @@ const RULES: Rule[] = [
   ["WRITE", /^\/whatsapp\/threads\//, "whatsapp:edit"], // antworten, zuordnen, erledigt, Vorlage senden, Einwilligung
   ["WRITE", /^\/whatsapp\/contacts\//, ["contacts:edit", "whatsapp:edit", "offers:edit"]], // Kontaktfenster/Angebote: Einwilligung vermerken, Vorlage senden
   ["WRITE", /^\/offers\/(mail|tasks|actions)$/, "offers:edit"],
+  ["WRITE", /^\/appointments\/(notices\/[^/]+\/(send|skip|preview)|sync)$/, "offers:edit"],
 
   // ------------------------------------------------------------------ Markt
   [["POST"], /^\/mastr\/match-step$/, "market:edit"],

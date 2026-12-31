@@ -69,6 +69,12 @@ export async function loadTodos(db: D1Database, raw = "", now = Date.now(), opts
         .bind(...statuses.map((s) => s.id), new Date(now - 60 * DAY).toISOString(), new Date(now - OFFER_FOLLOWUP_DAYS * DAY).toISOString())
         .first<{ n: number }>()
     : null;
+  // Terminnachrichten zur Freigabe (Photovate-Kalender) – Teilindex über status
+  const appts = await db
+    .prepare(`SELECT COUNT(*) AS n, min(start_at) AS next FROM appointment_notices WHERE status = 'pending' AND start_at > ?`)
+    .bind(new Date(now).toISOString())
+    .first<{ n: number; next: string | null }>()
+    .catch(() => null);
   const backupProblem =
     backup.enabled && backup.lastError && (!backup.last || backup.lastError.at > backup.last.finishedAt) ? backup.lastError : null;
   const lastSync = (sync?.results[0] as { status: string; finished_at: string | null; started_at: string } | undefined) ?? null;
@@ -96,6 +102,7 @@ export async function loadTodos(db: D1Database, raw = "", now = Date.now(), opts
     backupProblem,
     adAccountErrors: ads?.results ?? [],
     offersToFollowUp: Number(offers?.n ?? 0),
+    appointmentsPending: { count: Number(appts?.n ?? 0), next: appts?.next ?? null },
     // Offene Status, die unter „Was zählt als Auftrag?“ angehakt sind – meist ein Versehen
     orderStatusSuspicious: (statuses as { asOrder?: string[] }).asOrder ?? [],
   };

@@ -31,3 +31,4 @@ export * from "./blog.js";
 export * from "./ai-text.js";
 export * from "./wa-consent.js";
 export * from "./offers.js";
+export * from "./appointments.js";

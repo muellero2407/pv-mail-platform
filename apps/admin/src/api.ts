@@ -852,6 +852,7 @@ export interface Todos {
   backupProblem: { at: string; message: string } | null;
   adAccountErrors: { platform: string; name: string | null; last_error: string }[];
   offersToFollowUp: number;
+  appointmentsPending?: { count: number; next: string | null };
   orderStatusSuspicious: string[];
 }
 export type SetupState = "ok" | "wait" | "missing" | "manual";

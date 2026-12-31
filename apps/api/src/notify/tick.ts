@@ -284,6 +284,7 @@ export function digestLines(t: Todos, m: TeamMember, mineUnread: number): string
   if (view && t.newLeads.count) lines.push(`${t.newLeads.count} neue Anfrage(n) seit gestern`);
   if (mineUnread) lines.push(`${mineUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten, die Ihnen zugewiesen sind`);
   else if (view && t.whatsappUnread) lines.push(`${t.whatsappUnread} WhatsApp-Gespräch(e) mit ungelesenen Nachrichten`);
+  if (m.permissions.includes("offers:view") && t.appointmentsPending.count) lines.push(`${t.appointmentsPending.count} Terminnachricht(en) zur Freigabe`);
   if (m.permissions.includes("offers:view") && t.offersToFollowUp) lines.push(`${t.offersToFollowUp} offene(s) Angebot(e) noch nicht nachgefasst`);
   if (view && t.hotContacts) lines.push(`${t.hotContacts} Kontakt(e) in den letzten 7 Tagen „heiß“ geworden`);
   if (view && t.detractors) lines.push(`${t.detractors} kritische Bewertung(en) in den letzten 14 Tagen`);

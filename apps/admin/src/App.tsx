@@ -21,8 +21,9 @@ import { PlantsSettings } from "./PlantsSettings";
 import { loadCustomPlaceholders } from "./newsletter/customPlaceholders";
 import { SearchPalette } from "./SearchPalette";
 import { HelpDrawer } from "./HelpDrawer";
+import { AppointmentsPage, appointmentsPending } from "./AppointmentsPage";
 
-type Page = "start" | "mehr" | "angebote" | "newsletter" | "blog" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
+type Page = "start" | "mehr" | "angebote" | "termine" | "newsletter" | "blog" | "automationen" | "zielgruppen" | "kontakte" | "leads" | "whatsapp" | "werbung" | "karte" | "markt" | "einstellungen";
 type Area = "start" | "vertrieb" | "kontakte" | "marketing" | "werbung" | "markt" | "einstellungen";
 type MarketTab = "anlagen" | "netzbetreiber" | "regionen";
 const AREA_OF: Record<Page, Area> = {
@@ -32,6 +33,7 @@ const AREA_OF: Record<Page, Area> = {
   leads: "vertrieb",
   whatsapp: "vertrieb",
   angebote: "vertrieb",
+  termine: "vertrieb",
   newsletter: "marketing",
   blog: "marketing",
   automationen: "marketing",
@@ -79,6 +81,7 @@ const pageFromHash = (): Page => {
   if (h.startsWith("#/automationen")) return "automationen";
   if (h.startsWith("#/zielgruppen")) return "zielgruppen";
   if (h.startsWith("#/angebote")) return "angebote";
+  if (h.startsWith("#/termine")) return "termine";
   if (h.startsWith("#/kontakte")) return "kontakte";
   if (h.startsWith("#/leads")) return "leads";
   if (h.startsWith("#/whatsapp")) return "whatsapp";
@@ -126,6 +129,7 @@ export function App() {
   const [contactsTab, setContactsTab] = useState<ContactsTab>(contactsTabFromHash);
   const [marketTab, setMarketTab] = useState<MarketTab>(marketTabFromHash);
   const [newLeads, setNewLeads] = useState(0);
+  const [apptPending, setApptPending] = useState(0);
   const [help, setHelp] = useState(false);
 
   // Persönliche Startseite (Einstellungen → Meine Benachrichtigungen → Bedienung), nur beim ersten Öffnen.
@@ -155,6 +159,15 @@ export function App() {
       .then((o) => setNewLeads(o.newLeads ?? 0))
       .catch(() => undefined);
   }, [page, me]);
+
+  // Terminnachrichten zur Freigabe (Zahl am Menüpunkt), alle 2 Minuten.
+  useEffect(() => {
+    if (!me || !me.permissions.includes("offers:view")) return;
+    const load = () => appointmentsPending().then(setApptPending).catch(() => undefined);
+    void load();
+    const iv = setInterval(load, 120_000);
+    return () => clearInterval(iv);
+  }, [me, page]);
 
   // Ungelesene WhatsApp-Gespräche (Zahl am Menüpunkt), jede Minute.
   useEffect(() => {
@@ -245,6 +258,7 @@ export function App() {
       { page: "leads", label: "Anfragen", href: "#/leads", badge: newLeads, badgeTitle: `${newLeads} neue Anfrage(n) seit Ihrem letzten Besuch`, show: can("leads:view") },
       { page: "whatsapp", label: "WhatsApp", href: "#/whatsapp", badge: waUnread, badgeTitle: `${waUnread} Gespräch(e) mit ungelesenen Nachrichten`, show: waUnread >= 0 && can("whatsapp:view") },
       { page: "angebote", label: "Offene Angebote", href: "#/angebote", show: can("offers:view") },
+      { page: "termine", label: "Termine", href: "#/termine", badge: apptPending, badgeTitle: `${apptPending} Terminnachricht(en) zur Freigabe`, show: can("offers:view") },
     ],
     kontakte: [
       { page: "kontakte", tab: "alle", label: "Kontakte", href: "#/kontakte", show: can("contacts:view") },
@@ -265,7 +279,7 @@ export function App() {
     ],
   };
   const firstHref = (a: Area) => SUBNAV[a]?.find((t) => t.show !== false)?.href;
-  const vertriebBadge = (can("leads:view") ? newLeads : 0) + (can("whatsapp:view") ? Math.max(0, waUnread) : 0);
+  const vertriebBadge = (can("leads:view") ? newLeads : 0) + (can("whatsapp:view") ? Math.max(0, waUnread) : 0) + (can("offers:view") ? apptPending : 0);
   const AREAS: { id: Area; label: string; href: string; show: boolean; badge: number; badgeTitle?: string }[] = [
     { id: "start", label: "Start", href: "#/", show: true, badge: 0 },
     {
@@ -274,7 +288,7 @@ export function App() {
       href: firstHref("vertrieb") ?? "#/leads",
       show: !!firstHref("vertrieb"),
       badge: vertriebBadge,
-      badgeTitle: "Neue Anfragen und ungelesene WhatsApp-Gespräche",
+      badgeTitle: "Neue Anfragen, ungelesene WhatsApp-Gespräche und Terminnachrichten zur Freigabe",
     },
     { id: "kontakte", label: "Kontakte", href: firstHref("kontakte") ?? "#/kontakte", show: !!firstHref("kontakte"), badge: 0 },
     { id: "marketing", label: "Marketing", href: firstHref("marketing") ?? "#/newsletter", show: !!firstHref("marketing"), badge: 0 },
@@ -289,6 +303,7 @@ export function App() {
     zielgruppen: "segments:view",
     kontakte: "contacts:view",
     angebote: "offers:view",
+    termine: "offers:view",
     leads: "leads:view",
     whatsapp: "whatsapp:view",
     werbung: "ads:view",
@@ -350,7 +365,7 @@ export function App() {
           ))}
         </SubNav>
       )}
-      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "angebote" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
+      <main className={`page ${(page === "newsletter" && newsletterId) || (page === "automationen" && automationId) ? "page-wide" : ""} ${page === "einstellungen" ? "page-settings" : ""} ${page === "kontakte" || page === "angebote" || page === "termine" || page === "leads" || page === "whatsapp" ? "page-list" : ""} ${page === "markt" ? "page-settings" : ""} ${page === "karte" ? "page-map" : ""} ${page === "blog" ? "page-settings" : ""}`}>
         {pageHidden ? (
           <div className="card">
             <h1>Kein Zugriff</h1>
@@ -376,6 +391,8 @@ export function App() {
           <SegmentsPage id={segmentId} />
         ) : page === "kontakte" ? (
           <ContactsPage tab={contactsTab} canImport={can("settings:view")} />
+        ) : page === "termine" ? (
+          <AppointmentsPage canSettings={can("settings:view")} />
         ) : page === "angebote" ? (
           <ContactsPage tab="angebote" />
         ) : page === "leads" ? (

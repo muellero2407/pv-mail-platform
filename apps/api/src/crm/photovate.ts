@@ -77,6 +77,22 @@ export interface RegistrationDocument {
   createdAt: string;
 }
 
+export interface PhotovateAppointment {
+  id: string;
+  typeId: string | null;
+  typeName: string | null;
+  statusId: string | null;
+  startAt: string;
+  endAt: string | null;
+  allDay: boolean;
+  dealId: string | null;
+  orderId: string | null;
+  number: string | null;
+  /** Photovate-Kontakt (über Auftrag, sonst Projekt) */
+  contactExternalId: string | null;
+  updatedAt: string;
+}
+
 export class PhotovateApiError extends Error {
   constructor(
     readonly status: number,
@@ -162,6 +178,74 @@ export class PhotovateAdapter implements CrmAdapter {
       dealId: typeof r.deal_id === "string" ? r.deal_id : null,
       createdAt: String(r.created_at),
     }));
+  }
+
+  /** Terminarten des Kalenders (appointment_types, dokumentiert). */
+  async listAppointmentTypes(): Promise<{ id: string; name: string; deleted: boolean }[]> {
+    const rows = await this.get("appointment_types", { select: "id,name,is_deleted", order: "sort_order.asc" });
+    return rows.map((r) => ({ id: String(r.id), name: String(r.name ?? "").trim(), deleted: r.is_deleted === true }));
+  }
+
+  /** Terminstatus (appointment_statuses, dokumentiert): live Planned, Preliminary, Completed, Delivered, RequiresRework. */
+  async listAppointmentStatuses(): Promise<{ id: string; status: string }[]> {
+    const rows = await this.get("appointment_statuses", { select: "id,status" });
+    return rows.map((r) => ({ id: String(r.id), status: String(r.status ?? "").trim() }));
+  }
+
+  /**
+   * Termine (View enhanced_appointments, dokumentiert) der genannten Arten – nur Zeit, Status, Verknüpfung und Kontakt-ID,
+   * KEINE Titel/Beschreibungen/Notizen. Aufsteigend nach updated_at (Lesemarke).
+   */
+  async listAppointments(o: { typeIds: string[]; updatedSince?: string | null; startFrom?: string | null; limit: number }): Promise<PhotovateAppointment[]> {
+    const ids = o.typeIds.filter((x) => UUID_RE.test(x));
+    if (!ids.length) return [];
+    const query: Record<string, string> = {
+      select: "id,type_id,appointment_type,status_id,start_date,end_date,is_all_day,deal_id,order_id,deal_number,order_number,deal_contact_id,order_contact_id,updated_at",
+      type_id: `in.(${ids.join(",")})`,
+      order: "updated_at.asc,id.asc",
+      limit: String(Math.min(Math.max(o.limit, 1), MAX_LIMIT)),
+    };
+    const and: string[] = [];
+    if (o.updatedSince) and.push(`updated_at.gte.${new Date(o.updatedSince).toISOString()}`);
+    if (o.startFrom) and.push(`start_date.gte.${new Date(o.startFrom).toISOString()}`);
+    if (and.length) query.and = `(${and.join(",")})`;
+    const rows = await this.get("enhanced_appointments", query);
+    return rows.map((r) => ({
+      id: String(r.id),
+      typeId: text(r.type_id),
+      typeName: text(r.appointment_type),
+      statusId: text(r.status_id),
+      startAt: toUtcIso(r.start_date) ?? "",
+      endAt: toUtcIso(r.end_date),
+      allDay: r.is_all_day === true,
+      dealId: text(r.deal_id),
+      orderId: text(r.order_id),
+      number: text(r.order_number) ?? text(r.deal_number),
+      contactExternalId: text(r.order_contact_id) ?? text(r.deal_contact_id),
+      updatedAt: toUtcIso(r.updated_at) ?? "",
+    })).filter((a) => a.startAt);
+  }
+
+  /** Ort je Termin (appointments.location, dokumentiert – fehlt in der View). */
+  async appointmentLocations(ids: string[]): Promise<Map<string, string | null>> {
+    const ok = ids.filter((x) => UUID_RE.test(x));
+    const out = new Map<string, string | null>();
+    for (let i = 0; i < ok.length; i += 100) {
+      const rows = await this.get("appointments", { select: "id,location", id: `in.(${ok.slice(i, i + 100).join(",")})` });
+      for (const r of rows) out.set(String(r.id), text(r.location));
+    }
+    return out;
+  }
+
+  /** Welche der Termine gibt es noch? (gelöschte Termine fehlen) */
+  async existingAppointmentIds(ids: string[]): Promise<Set<string>> {
+    const ok = ids.filter((x) => UUID_RE.test(x));
+    const out = new Set<string>();
+    for (let i = 0; i < ok.length; i += 100) {
+      const rows = await this.get("appointments", { select: "id", id: `in.(${ok.slice(i, i + 100).join(",")})` });
+      for (const r of rows) out.add(String(r.id));
+    }
+    return out;
   }
 
   /** Photovate-Kontakt eines Auftrags bzw. Projekts (orders.contact_id / deals.contact_id). */

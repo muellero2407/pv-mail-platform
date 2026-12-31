@@ -16,6 +16,7 @@ import { runWhatsAppNotifyTick } from "./whatsapp/notify.js";
 import { runWhatsAppMediaTick } from "./whatsapp/media.js";
 import { runWhatsAppConsentTick } from "./whatsapp/consent.js";
 import { runTeamNotifyTick } from "./notify/tick.js";
+import { runAppointmentTick } from "./appointments/sync.js";
 import type { Env, SendJob } from "./env.js";
 
 const app = createApp();
@@ -77,6 +78,10 @@ export default {
         // Alte Website-Besuche löschen (Aufbewahrungsfrist aus den Einstellungen).
         await runWebVisitCleanupTick(env).catch((e: unknown) => {
           console.error("Website-Besuche aufräumen fehlgeschlagen:", e instanceof Error ? e.message : String(e));
+        });
+        // Terminbestätigungen: Photovate-Kalender lesen (alle 5 Minuten), Vorschläge zur Freigabe – sendet nie selbst.
+        await runAppointmentTick(env).catch((e: unknown) => {
+          console.error("Termin-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));
         });
         await runCrmTick(env).catch((e: unknown) => {
           console.error("Photovate-Abgleich fehlgeschlagen:", e instanceof Error ? e.message : String(e));

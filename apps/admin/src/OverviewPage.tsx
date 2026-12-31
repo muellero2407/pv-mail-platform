@@ -67,6 +67,19 @@ function buildTodos(t: Todos, perms: Permission[], tiles: StartTiles | null, set
       faces: unread.slice(0, 3).map((x) => ({ id: x.id, name: x.name })),
     });
   }
+  if (t.appointmentsPending?.count)
+    out.push({
+      key: "appointments",
+      tone: "offer",
+      icon: "doc",
+      title: s(t.appointmentsPending.count, "Terminnachricht zur Freigabe", "Terminnachrichten zur Freigabe"),
+      detail: t.appointmentsPending.next
+        ? `Nächster Termin ${new Date(t.appointmentsPending.next).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })} Uhr`
+        : undefined,
+      action: "Prüfen",
+      href: "#/termine",
+      perm: "offers:view",
+    });
   if (t.offersToFollowUp)
     out.push({
       key: "offers",
