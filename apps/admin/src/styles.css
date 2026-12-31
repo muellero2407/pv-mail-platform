@@ -1329,3 +1329,26 @@ body:has(.drawer-backdrop) { overflow: hidden; }
   .wa-pickbar { padding: 8px 10px; }
   .wa-pickbar .row button { font-size: .85rem; padding: 8px 6px; }
 }
+
+/* ---------- WhatsApp am Handy (2026-12-31): Zusätze eingeklappt, mehr Platz für den Verlauf ---------- */
+.wa-head-actions { display: contents; }
+.wa-chat-head button.wa-details-toggle, .wa-head-sub, .wa-window-template { display: none; }
+@media (max-width: 800px) {
+  .wa-chat-head { padding: 6px 8px; }
+  .wa-chat-head .wa-head-main { flex: 1 1 0; }
+  .wa-chat-head .wa-avatar { width: 36px !important; height: 36px !important; }
+  .wa-head-sub { display: block; font-size: .78rem; color: #667781; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wa-chat-head button.wa-details-toggle { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.2rem; }
+  .wa-head-actions { display: none; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
+  .wa-head-actions > button.secondary, .wa-head-actions > a.button { display: inline-flex; align-items: center; padding: 6px 12px; font-size: .85rem; min-height: 40px; }
+  .wa-head-actions .wa-assignee { padding-left: 0; }
+  .details-open .wa-head-actions { display: flex; }
+  .details-open .wa-head-sub { display: none; }
+  .wa-chat-inner:not(.details-open) :is(.wa-head-contact, .wa-consent-bar, .wa-msg-delete) { display: none; }
+  .wa-compose { padding: 6px 10px 8px; }
+  .wa-window { margin-bottom: 4px; }
+  /* Fenster zu: Das gesperrte Eingabefeld nützt nichts, stattdessen direkt die Vorlage anbieten. */
+  .window-closed .wa-compose-row { display: none; }
+  .window-closed .wa-window { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 4px; margin: 0; }
+  .window-closed .wa-window-template { display: inline-flex; align-items: center; min-height: 40px; margin-left: auto; font-size: .82rem; }
+}

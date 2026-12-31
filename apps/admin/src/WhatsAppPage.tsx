@@ -2,7 +2,7 @@
  * WhatsApp-Postfach (Phase 7, Etappe 1): Gespräche links, Verlauf rechts, Antworten im 24-Stunden-Fenster.
  * Außerdem: Einrichtungsseite (Einstellungen → WhatsApp) und Kasten im Kontaktfenster.
  */
-import { ConsentBar, ConsentSettingsCard, ContactConsent, TemplatesCard } from "./WhatsAppConsent";
+import { ConsentBar, ConsentSettingsCard, ContactConsent, TemplatesCard, TemplateSendModal } from "./WhatsAppConsent";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaCrmState, type WaDeal, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
@@ -268,6 +268,9 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
   const [quickOpen, setQuickOpen] = useState(false);
   const signature = prefs?.waSignature ?? "";
   const signOn = Boolean(signature) && (sign ?? prefs?.waSignatureAuto ?? false);
+  /** Am Handy sind Kontakt, Zuständigkeit, Einwilligung und Aktionen eingeklappt, damit mehr vom Verlauf zu sehen ist. */
+  const [details, setDetails] = useState(false);
+  const [template, setTemplate] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const count = useRef(0);
@@ -399,7 +402,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
 
   let lastDay = "";
   return (
-    <div className="wa-chat-inner">
+    <div className={`wa-chat-inner${details ? " details-open" : ""}${thread.windowOpen ? "" : " window-closed"}`}>
       <div className="wa-chat-head">
         <a href="#/whatsapp" className="wa-back" aria-label="Zurück zur Liste">
           ‹
@@ -407,11 +410,16 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         <Avatar seed={thread.id} name={threadName(thread)} size={42} />
         <div className="wa-head-main">
           <h2>{threadName(thread)}</h2>
+          <div className="wa-head-sub">
+            {thread.consent_status === "granted" ? "✓ eingewilligt" : thread.consent_status === "requested" ? "Einwilligung angefragt" : thread.consent_status ? "Einwilligung widerrufen" : "keine Einwilligung"}
+            {" · "}
+            {thread.contact_id ? (thread.assigned_to ? memberLabel(thread.assigned_to, team) : "niemand zuständig") : "kein Kontakt"}
+          </div>
           <div className="small muted">
             {thread.wa_phone ?? "ohne Telefonnummer"}
             {thread.profile_name && thread.profile_name !== threadName(thread) ? ` · WhatsApp-Name: ${thread.profile_name}` : ""}
           </div>
-          <div className="small">
+          <div className="small wa-head-contact">
             {thread.contact_id ? (
               <>
                 Kontakt:{" "}
@@ -433,6 +441,16 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             )}
           </div>
         </div>
+        <button
+          type="button"
+          className="secondary wa-details-toggle"
+          aria-expanded={details}
+          aria-label={details ? "Details ausblenden" : "Details und Aktionen anzeigen"}
+          onClick={() => setDetails((o) => !o)}
+        >
+          {details ? "✕" : "⋯"}
+        </button>
+        <div className="wa-head-actions">
         <AssignPicker current={thread.assigned_to ?? null} team={team} me={me} onPick={(to) => void assignTo(to)} />
         {crm?.enabled && crm.configured && (
           <button
@@ -449,6 +467,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             onClick={() => {
               setCrmMsg(null);
               setPick((p) => (p ? null : new Set()));
+              setDetails(false);
             }}
           >
             ↗ Photovate
@@ -473,6 +492,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             🗑
           </button>
         )}
+        </div>
       </div>
       {confirmDelete && (
         <DeleteThreadModal
@@ -666,6 +686,11 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         <div className={`wa-window${thread.windowOpen ? "" : " closed"}`}>
           {thread.windowOpen ? "🕒 " : "🔒 "}
           {windowLabel(thread)}
+          {!thread.windowOpen && thread.consent_status === "granted" && (
+            <button type="button" className="linklike wa-window-template" onClick={() => setTemplate(true)}>
+              📨 Vorlage senden
+            </button>
+          )}
         </div>
         {error && <p className="msg error small" style={{ margin: "0 0 8px" }}>{error}</p>}
         {quickOpen && (prefs?.waQuickReplies.length ?? 0) > 0 && (
@@ -723,7 +748,18 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         </div>
       </div>
       )}
-            {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
+      {template && (
+        <TemplateSendModal
+          target={{ threadId: thread.id }}
+          contactId={thread.contact_id}
+          onClose={() => setTemplate(false)}
+          onSent={() => {
+            void load();
+            onChanged();
+          }}
+        />
+      )}
+      {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
     </div>
   );
 }
