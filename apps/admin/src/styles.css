@@ -965,6 +965,7 @@ a.button.secondary-link { background: #fff; color: #1d4ed8; border: 1px solid #c
 .blog-draft-text h3 { font-size: 1rem; margin: 12px 0 4px; color: inherit; text-transform: none; letter-spacing: 0; }
 .nl-ideas { margin: 4px 0 14px; }
 .nl-ideas > button { width: 100%; }
+.nl-idea button[aria-pressed="true"] { background: #e7f5ec; border-color: #2e7d4f; color: #1f5f3a; }
 .nl-idea { border: 1px solid #c8ced8; border-radius: 8px; padding: 10px; margin-top: 10px; display: grid; gap: 6px; overflow-wrap: anywhere; }
 /* Newsletter am Handy: erst der Newsletter, dann Betreff und Empfänger, zuletzt die Bausteine */
 @media (max-width: 900px) {

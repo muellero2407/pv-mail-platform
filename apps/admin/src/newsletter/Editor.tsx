@@ -1910,6 +1910,8 @@ function NewsletterSettings({
             setup={ai}
             subject={subject}
             text={() => toText({ ...design, blocks: design.blocks.filter((b) => b.type !== "quote") }, ctx)}
+            isUsed={(x) => x.subject === subject && x.preheader === design.preheader}
+            isUsedB={(x) => x.subject === ab?.subjectB && x.preheader === ab.preheaderB}
             onUse={(x) => {
               setSubject(x.subject);
               update((d) => ({ ...d, preheader: x.preheader }));

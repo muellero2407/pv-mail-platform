@@ -186,7 +186,7 @@ export function AiDraftDialog({ setup, design, onClose, onUse }: { setup: AiSetu
   );
 }
 
-export function SubjectIdeas({ setup, subject, text, onUse, onUseB }: { setup: AiSetup; subject: string; text: () => string; onUse: (x: Idea) => void; onUseB?: (x: Idea) => void }) {
+export function SubjectIdeas({ setup, subject, text, isUsed, isUsedB, onUse, onUseB }: { setup: AiSetup; subject: string; text: () => string; isUsed: (x: Idea) => boolean; isUsedB?: (x: Idea) => boolean; onUse: (x: Idea) => void; onUseB?: (x: Idea) => void }) {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Result<Idea[]>[]>([]);
   async function load() {
@@ -211,12 +211,12 @@ export function SubjectIdeas({ setup, subject, text, onUse, onUseB }: { setup: A
               <strong>{x.subject}</strong>
               <span className="muted small">{x.preheader}</span>
               <div className="row wrap">
-                <button type="button" className="secondary small-button" onClick={() => onUse(x)}>
-                  Als Betreff
+                <button type="button" className="secondary small-button" aria-pressed={isUsed(x)} onClick={() => onUse(x)}>
+                  {isUsed(x) ? "✓ Als Betreff übernommen" : "Als Betreff"}
                 </button>
                 {onUseB && (
-                  <button type="button" className="secondary small-button" onClick={() => onUseB(x)}>
-                    Als Betreff B testen
+                  <button type="button" className="secondary small-button" aria-pressed={!!isUsedB?.(x)} onClick={() => onUseB(x)}>
+                    {isUsedB?.(x) ? "✓ Als Betreff B übernommen" : "Als Betreff B testen"}
                   </button>
                 )}
               </div>
