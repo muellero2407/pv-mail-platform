@@ -4,7 +4,7 @@
  */
 import { ConsentBar, ConsentSettingsCard, ContactConsent, TemplatesCard } from "./WhatsAppConsent";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaCrmState, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
 import { normalizeWaIceBreakers, withWaSignature } from "@pv/shared";
 import { useMyPrefs } from "./myPrefs";
@@ -20,6 +20,15 @@ const dayLabel = (iso: string): string => {
   return DAY.format(new Date(iso));
 };
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+
+const CRM_ERROR_TEXT: Record<string, string> = {
+  disabled: "Die Übertragung ist ausgeschaltet (Einstellungen → Photovate → „WhatsApp-Nachrichten als Notiz“).",
+  not_configured: "Photovate ist nicht verbunden.",
+  no_contact: "Diesem Gespräch ist kein Kontakt zugeordnet.",
+  not_in_crm: "Der zugeordnete Kontakt ist nicht in Photovate.",
+  nothing_new: "Die ausgewählten Nachrichten sind schon in Photovate.",
+  too_long: "Zu viele Nachrichten auf einmal – bitte weniger auswählen.",
+};
 
 const ERROR_TEXT: Record<string, string> = {
   window_closed: "Das 24-Stunden-Fenster ist geschlossen. Freie Antworten sind erst wieder möglich, wenn die Person schreibt (Vorlagen folgen in der nächsten Ausbaustufe).",
@@ -241,6 +250,11 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
   const [assign, setAssign] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [crm, setCrm] = useState<WaCrmState | null>(null);
+  /** Auswahl für „Nach Photovate“ (null = Auswahl nicht aktiv). */
+  const [pick, setPick] = useState<Set<string> | null>(null);
+  const [crmBusy, setCrmBusy] = useState(false);
+  const [crmMsg, setCrmMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const prefs = useMyPrefs();
   const [sign, setSign] = useState<boolean | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -265,11 +279,17 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           setThread(r.thread);
           setMessages(r.messages);
           setCanDelete(!!r.canDelete);
+          setCrm(r.crm ?? null);
           if (first) onChanged();
         })
         .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))),
     [id, onChanged],
   );
+
+  useEffect(() => {
+    setPick(null);
+    setCrmMsg(null);
+  }, [id]);
 
   useEffect(() => {
     void load(true);
@@ -319,6 +339,38 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
     onChanged();
   };
 
+  const transferable = (m: WaMessage) => m.crm_status !== "done" && m.crm_status !== "pending";
+  const togglePick = (mid: string) =>
+    setPick((p) => {
+      if (!p) return p;
+      const n = new Set(p);
+      if (n.has(mid)) n.delete(mid);
+      else n.add(mid);
+      return n;
+    });
+  const transfer = async () => {
+    if (!pick?.size) return;
+    setCrmBusy(true);
+    setCrmMsg(null);
+    try {
+      const r = await whatsappApi.crmNote(id, [...pick]);
+      const notes = r.writes.length;
+      setCrmMsg(
+        r.ok
+          ? { kind: "ok", text: `✓ ${r.messages} Nachricht(en) als ${notes === 1 ? "Notiz" : `${notes} Notizen`} in Photovate gespeichert.` }
+          : { kind: "error", text: `Photovate hat nicht alles angenommen: ${r.writes.find((w) => w.status !== "done")?.last_error ?? "unbekannter Fehler"}. Sie können es gleich noch einmal versuchen.` },
+      );
+      setPick(null);
+      await load();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.message : "";
+      setCrmMsg({ kind: "error", text: CRM_ERROR_TEXT[code] ?? (e instanceof Error ? e.message : String(e)) });
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+  const hasFiles = messages.some((m) => m.mediaKind && m.media_status === "stored");
+
   if (!thread) return error ? <p className="msg error">{error}</p> : <p>Lade …</p>;
 
   let lastDay = "";
@@ -329,7 +381,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           ‹
         </a>
         <Avatar seed={thread.id} name={threadName(thread)} size={42} />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="wa-head-main">
           <h2>{threadName(thread)}</h2>
           <div className="small muted">
             {thread.wa_phone ?? "ohne Telefonnummer"}
@@ -358,6 +410,31 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           </div>
         </div>
         <AssignPicker current={thread.assigned_to ?? null} team={team} me={me} onPick={(to) => void assignTo(to)} />
+        {crm?.enabled && crm.configured && (
+          <button
+            type="button"
+            className={`secondary${pick ? " on" : ""}`}
+            disabled={!crm.target}
+            title={
+              crm.target
+                ? "Nachrichten auswählen und als Notiz am Photovate-Kontakt speichern"
+                : thread.contact_id
+                  ? "Der zugeordnete Kontakt ist nicht in Photovate."
+                  : "Zuerst einen Kontakt zuordnen."
+            }
+            onClick={() => {
+              setCrmMsg(null);
+              setPick((p) => (p ? null : new Set()));
+            }}
+          >
+            ↗ Photovate
+          </button>
+        )}
+        {hasFiles && (
+          <a className="button secondary-link wa-zip" href={whatsappApi.filesZipUrl(thread.id)} title="Alle Dateien dieses Gesprächs als ZIP herunterladen (Dateinamen mit Name, Datum und Uhrzeit)">
+            ⤓ Dateien
+          </a>
+        )}
         {thread.status === "open" ? (
           <button type="button" className="secondary" onClick={() => void setStatus("done")}>
             ✓ Erledigt
@@ -423,7 +500,21 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
                   <span>{dayLabel(m.created_at)}</span>
                 </div>
               )}
-              <div className={`wa-row ${m.direction}${first ? " first" : ""}`}>
+              <div
+                className={`wa-row ${m.direction}${first ? " first" : ""}${pick ? " picking" : ""}${pick?.has(m.id) ? " picked" : ""}`}
+                onClick={pick && transferable(m) ? () => togglePick(m.id) : undefined}
+              >
+                {pick && (
+                  <label className="wa-pick" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={pick.has(m.id)}
+                      disabled={!transferable(m)}
+                      onChange={() => togglePick(m.id)}
+                      aria-label="Nachricht für Photovate auswählen"
+                    />
+                  </label>
+                )}
                 <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}${first ? " tail" : ""}`}>
                   {first && by && <div className="wa-by">{by === "automatisch" ? "🤖 automatisch" : by}</div>}
                   {m.mediaKind && m.media_status === "stored" ? (
@@ -454,6 +545,20 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
                         🗑
                       </button>
                     )}
+                    {m.crm_status && m.crm_status !== "cancelled" && m.crm_status !== "skipped" && (
+                      <span
+                        className={`wa-crm-mark ${m.crm_status}`}
+                        title={
+                          m.crm_status === "done"
+                            ? `In Photovate als Notiz gespeichert${m.crm_done_at ? ` (${new Date(m.crm_done_at).toLocaleString("de-DE")})` : ""}`
+                            : m.crm_status === "pending"
+                              ? "Wird nach Photovate übertragen …"
+                              : "Übertragung nach Photovate fehlgeschlagen – erneut auswählen"
+                        }
+                      >
+                        {m.crm_status === "done" ? "P✓" : m.crm_status === "pending" ? "P…" : "P!"}
+                      </span>
+                    )}
                     {TIME.format(new Date(m.created_at))}
                     {m.direction === "out" && <Ticks status={m.status} />}
                   </span>
@@ -465,6 +570,38 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         })}
         <div ref={bottom} />
       </div>
+      {crmMsg && !pick && (
+        <div className={`wa-crm-msg ${crmMsg.kind}`}>
+          {crmMsg.text}
+          <button type="button" className="linklike" onClick={() => setCrmMsg(null)} aria-label="Hinweis schließen">
+            ✕
+          </button>
+        </div>
+      )}
+      {pick ? (
+        <div className="wa-pickbar">
+          <div className="wa-pickbar-text">
+            <strong>{pick.size}</strong> ausgewählt
+            <span className="small muted wa-pick-hint"> · Nachrichten antippen; schon übertragene sind mit „P✓“ markiert</span>
+          </div>
+          <div className="row" style={{ margin: 0 }}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setPick(new Set(messages.filter(transferable).map((m) => m.id)))}
+              disabled={!messages.some(transferable)}
+            >
+              Alle noch nicht übertragenen
+            </button>
+            <button type="button" className="secondary" onClick={() => setPick(null)}>
+              Abbrechen
+            </button>
+            <button type="button" onClick={() => void transfer()} disabled={!pick.size || crmBusy}>
+              {crmBusy ? "Wird übertragen …" : "Als Notiz nach Photovate"}
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="wa-compose">
         <div className={`wa-window${thread.windowOpen ? "" : " closed"}`}>
           {thread.windowOpen ? "🕒 " : "🔒 "}
@@ -525,7 +662,8 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           )}
         </div>
       </div>
-      {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
+      )}
+            {contactOpen && thread.contact_id && <ContactModal id={thread.contact_id} onClose={() => setContactOpen(false)} />}
     </div>
   );
 }

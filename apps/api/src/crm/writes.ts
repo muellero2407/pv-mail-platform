@@ -431,7 +431,7 @@ async function writeFlag(env: Env, writer: PhotovateWriter, row: CrmWriteRow, no
 // ---------------------------------------------------------------------------
 
 /** Wohin eine Notiz gehört: Photovate-Kontakt, sonst der Photovate-Lead des Kontakts. */
-async function noteTarget(db: D1Database, contactId: string | null): Promise<{ table: "contacts" | "leads"; id: string } | null> {
+export async function noteTarget(db: D1Database, contactId: string | null): Promise<{ table: "contacts" | "leads"; id: string } | null> {
   if (!contactId) return null;
   const c = await db.prepare(`SELECT photovate_id FROM contacts WHERE id = ?`).bind(contactId).first<{ photovate_id: string | null }>();
   if (c?.photovate_id) return { table: "contacts", id: c.photovate_id };

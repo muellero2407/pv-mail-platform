@@ -75,6 +75,8 @@ describe("Auslöser Stichtag", () => {
     const cfg = { date: { source: "eeg_end", amount: 12, unit: "months", direction: "before" } };
     expect((await call(`/automations/${id}`, "PUT", { trigger_config: cfg, definition: { steps } })).status).toBe(200);
     expect((await call(`/automations/${id}/activate`, "POST", {})).status).toBe(200);
+    // Eingeschaltet vor dem simulierten Tag (sonst hängt der Test vom echten Datum ab).
+    await env.DB.prepare(`UPDATE automations SET activated_at = '2026-12-01T00:00:00.000Z' WHERE id = ?`).bind(id).run();
     await onlyThis(id);
 
     const sub = await contact("subscribed", { plant_commissioned: "2007-05-14" });

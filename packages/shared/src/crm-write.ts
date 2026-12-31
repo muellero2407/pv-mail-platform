@@ -25,6 +25,8 @@ export interface CrmWriteSettings {
   newsletter: { enabled: boolean };
   notes: { enabled: boolean };
   tasks: { enabled: boolean };
+  /** WhatsApp-Nachrichten von Hand als Notiz nach Photovate übertragen (Knopf im Postfach). */
+  whatsapp: { enabled: boolean };
 }
 
 export const DEFAULT_CRM_WRITE_SETTINGS: CrmWriteSettings = {
@@ -32,6 +34,7 @@ export const DEFAULT_CRM_WRITE_SETTINGS: CrmWriteSettings = {
   newsletter: { enabled: false },
   notes: { enabled: false },
   tasks: { enabled: false },
+  whatsapp: { enabled: false },
 };
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,5 +54,6 @@ export function normalizeCrmWriteSettings(raw: unknown): CrmWriteSettings {
     newsletter: { enabled: on(r.newsletter) },
     notes: { enabled: on(r.notes) },
     tasks: { enabled: on(r.tasks) },
+    whatsapp: { enabled: on(r.whatsapp) },
   };
 }

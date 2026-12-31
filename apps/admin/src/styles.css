@@ -1294,3 +1294,32 @@ body:has(.drawer-backdrop) { overflow: hidden; }
 .nav a { white-space: nowrap; display: inline-flex; align-items: center; }
 .topbar { gap: 12px; }
 @media (max-width: 1440px) { .topbar > .muted { display: none; } }
+
+/* ---------- WhatsApp → Photovate (2026-12-31): Auswahl, Kennzeichen, Leiste ---------- */
+.wa-head-main { flex: 1; min-width: 0; }
+.wa-chat-head .button.wa-zip { border-radius: 20px; background: #fff; text-decoration: none; white-space: nowrap; }
+.wa-chat-head button.secondary.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.wa-row.picking { cursor: pointer; align-items: center; gap: 8px; }
+.wa-row.picking.out { flex-direction: row; }
+.wa-row.picked .wa-bubble { outline: 2px solid #1d4ed8; outline-offset: 1px; }
+.wa-pick { display: flex; align-items: center; padding: 0 2px; }
+.wa-pick input { width: 20px; height: 20px; margin: 0; }
+.wa-row.picking.out .wa-pick { margin-right: auto; }
+.wa-crm-mark { font-weight: 700; font-size: .62rem; padding: 1px 4px; border-radius: 4px; background: #e0e7ff; color: #1d4ed8; margin-right: 3px; }
+.wa-crm-mark.pending { background: #fef3c7; color: #92400e; }
+.wa-crm-mark.failed { background: #fee2e2; color: #b91c1c; }
+.wa-pickbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 16px; background: #eef2ff; border-top: 1px solid #c7d2fe; }
+.wa-pickbar .row button { min-height: 40px; }
+.wa-crm-msg { display: flex; gap: 10px; justify-content: space-between; align-items: center; padding: 8px 16px; font-size: .88rem; background: #ecfdf5; color: #065f46; border-top: 1px solid #a7f3d0; }
+.wa-crm-msg.error { background: #fef2f2; color: #991b1b; border-top-color: #fecaca; }
+@media (max-width: 640px) {
+  .wa-pickbar .row { width: 100%; }
+  .wa-pickbar .row button { flex: 1; }
+}
+@media (max-width: 640px) {
+  .wa-chat-head .wa-head-main { flex: 1 1 calc(100% - 110px); }
+  .wa-chat-head > button.secondary, .wa-chat-head > a.button { padding: 6px 10px; font-size: .85rem; }
+  .wa-pick-hint { display: none; }
+  .wa-pickbar { padding: 8px 10px; }
+  .wa-pickbar .row button { font-size: .85rem; padding: 8px 6px; }
+}

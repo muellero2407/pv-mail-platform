@@ -11,6 +11,8 @@
  *  POST /threads/:id/reply      {text} – nur im 24-Stunden-Fenster
  *  PUT  /threads/:id            {contactId?|null, status?, assignedTo?|null} (Zuweisung → E-Mail an die Person, außer an sich selbst und wenn abbestellt)
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
+ *  POST /threads/:id/crm-note   {messageIds?|since?, confirm:true} Nachrichten als Notiz nach Photovate (Schalter unter Einstellungen → Photovate)
+ *  GET  /threads/:id/files.zip  alle gespeicherten Dateien des Gesprächs als ZIP (Dateinamen wie beim Einzel-Download)
  */
 import { Hono } from "hono";
 import { WA_ERROR_HINT, WA_TEXT_MAX, waWindowEndsAt, waWindowOpen } from "@pv/shared";
@@ -29,6 +31,11 @@ import { WA_MEDIA_MIME, WA_MEDIA_STATUS_LABEL, normalizeWaMediaSettings, parseRe
 import { loadWaMediaSettings, saveWaMediaSettings } from "../whatsapp/media.js";
 import { registerWhatsAppConsentRoutes } from "./whatsapp-consent.js";
 import { MAX_PDF_BYTES, pdfTextItems, processRegistration } from "../mastr/registration.js";
+import { createPhotovateWriter } from "../crm/photovate-write.js";
+import { photovateConfigured } from "../crm/run.js";
+import { loadCrmWriteSettings, noteTarget } from "../crm/writes.js";
+import { transferWaMessages } from "../whatsapp/crm-note.js";
+import { zipStream } from "../lib/zip.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
 const THREAD_COLUMNS = `t.id, t.wa_phone, t.profile_name, t.contact_id, t.contact_manual, t.last_inbound_at, t.last_message_at, t.last_preview,
@@ -250,9 +257,11 @@ export function whatsappRoutes(deps: AppDeps) {
     if (!thread) return c.json({ error: "not_found" }, 404);
     const msgs = await db
       .prepare(
-        `SELECT id, direction, wamid, type, body, status, error_code, error_title, sent_by, created_at, status_at,
-                media_mime, media_filename, media_size, media_status, template_name
-         FROM wa_messages WHERE thread_id = ? ORDER BY created_at DESC LIMIT 300`,
+        `SELECT m.id, m.direction, m.wamid, m.type, m.body, m.status, m.error_code, m.error_title, m.sent_by, m.created_at, m.status_at,
+                m.media_mime, m.media_filename, m.media_size, m.media_status, m.template_name,
+                w.status AS crm_status, w.done_at AS crm_done_at
+         FROM wa_messages m LEFT JOIN crm_writes w ON w.id = m.crm_write_id
+         WHERE m.thread_id = ? ORDER BY m.created_at DESC LIMIT 300`,
       )
       .bind(id)
       .all<{ direction: string; wamid: string | null; status: string; error_code: number | null; media_status: string | null; media_mime: string | null }>();
@@ -281,6 +290,75 @@ export function whatsappRoutes(deps: AppDeps) {
       mediaBucket: !!c.env.WA_MEDIA,
       configured: !!whatsAppConfig(c.env),
       canDelete: c.get("account").permissions.includes("delete"),
+      crm: {
+        enabled: (await loadCrmWriteSettings(db)).whatsapp.enabled,
+        configured: !!deps.crmFetch || photovateConfigured(c.env),
+        target: !!(await noteTarget(db, (thread.contact_id as string | null) ?? null)),
+      },
+    });
+  });
+
+  // ---------------------------------------------------------------- Nach Photovate (Notiz) und Dateien als ZIP
+
+  app.post("/threads/:id/crm-note", async (c) => {
+    if (!deps.crmFetch && !photovateConfigured(c.env)) return c.json({ error: "not_configured" }, 503);
+    const body = (await c.req.json().catch(() => ({}))) as { messageIds?: unknown; since?: unknown; confirm?: unknown };
+    if (body.confirm !== true) return c.json({ error: "confirm_required" }, 400);
+    const messageIds = Array.isArray(body.messageIds) ? body.messageIds.filter((x): x is string => typeof x === "string" && /^[0-9A-Za-z]{10,40}$/.test(x)) : undefined;
+    const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? new Date(body.since).toISOString() : null;
+    if (!messageIds && !since) return c.json({ error: "selection_required" }, 400);
+    const r = await transferWaMessages(c.env, () => createPhotovateWriter(c.env, deps.crmFetch), {
+      threadId: c.req.param("id"),
+      ...(messageIds ? { messageIds } : { since }),
+      by: c.get("user").email,
+    });
+    if ("error" in r) return c.json({ error: r.error }, r.error === "not_found" ? 404 : r.error === "disabled" ? 409 : 400);
+    return c.json({
+      ok: r.writes.every((w) => w.status === "done"),
+      messages: r.messages,
+      skipped: r.skipped,
+      writes: r.writes.map((w) => ({ id: w.id, status: w.status, last_error: w.last_error })),
+    });
+  });
+
+  app.get("/threads/:id/files.zip", async (c) => {
+    const bucket = c.env.WA_MEDIA;
+    if (!bucket) return c.json({ error: "no_bucket" }, 503);
+    const db = c.env.DB;
+    const t = await db
+      .prepare(
+        `SELECT t.id, t.wa_phone, t.profile_name, trim(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) AS contact_name, c.company
+         FROM wa_threads t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.id = ?`,
+      )
+      .bind(c.req.param("id"))
+      .first<{ id: string; wa_phone: string | null; profile_name: string | null; contact_name: string | null; company: string | null }>();
+    if (!t) return c.json({ error: "not_found" }, 404);
+    const files = await db
+      .prepare(`SELECT id, media_key, media_mime, media_filename, created_at FROM wa_messages WHERE thread_id = ? AND media_status = 'stored' AND media_key IS NOT NULL ORDER BY created_at, id LIMIT 500`)
+      .bind(t.id)
+      .all<{ id: string; media_key: string; media_mime: string; media_filename: string | null; created_at: string }>();
+    if (!files.results.length) return c.json({ error: "no_files" }, 404);
+    const person = t.contact_name || t.company || t.profile_name;
+    const used = new Set<string>();
+    const entries = files.results.flatMap((f) => {
+      const info = WA_MEDIA_MIME[f.media_mime];
+      if (!info) return [];
+      let name = waDownloadName({ name: person, phone: t.wa_phone, at: f.created_at, kind: info.kind, ext: info.ext, originalName: f.media_filename });
+      // Gleicher Name (z. B. zwei Bilder in derselben Minute) → Nummer anhängen.
+      const base = name.replace(/\.[^.]+$/, "");
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}_${n}.${info.ext}`;
+      used.add(name.toLowerCase());
+      return [{ name, date: new Date(f.created_at), open: async () => (await bucket.get(f.media_key))?.body ?? null }];
+    });
+    const zipName = waDownloadName({ name: person, phone: t.wa_phone, at: new Date().toISOString(), kind: "document", ext: "zip", originalName: "WhatsApp-Dateien" });
+    await insertEventStmt(db, { type: "whatsapp.files_downloaded", data: { threadId: t.id, files: entries.length, by: c.get("user").email } }).run();
+    return new Response(zipStream(entries), {
+      headers: {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${zipName}"; filename*=UTF-8''${encodeURIComponent(zipName)}`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      },
     });
   });
 

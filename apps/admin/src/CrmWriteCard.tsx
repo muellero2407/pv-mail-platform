@@ -165,6 +165,20 @@ export function CrmWriteCard() {
         <fieldset className="crm-write-box">
           <legend>
             <label className="check">
+              <input type="checkbox" checked={draft.whatsapp.enabled} onChange={(e) => set((d) => ((d.whatsapp.enabled = e.target.checked), d))} />
+              WhatsApp-Nachrichten als Notiz (von Hand)
+            </label>
+          </legend>
+          <p className="hint">
+            Im WhatsApp-Postfach erscheint der Knopf „↗ Photovate“: Nachrichten auswählen → sie landen als Notiz am Photovate-Kontakt (mit Datum,
+            Uhrzeit und wer geschrieben hat). Nur auf Klick, nie automatisch; schon übertragene Nachrichten sind markiert und kommen nicht doppelt.
+            Bilder und Dokumente stehen mit ihrem Dateinamen in der Notiz – die Dateien selbst lädt „⤓ Dateien“ als ZIP herunter.
+          </p>
+        </fieldset>
+
+        <fieldset className="crm-write-box">
+          <legend>
+            <label className="check">
               <input type="checkbox" checked={draft.tasks.enabled} onChange={(e) => set((d) => ((d.tasks.enabled = e.target.checked), d))} />
               Aufgaben aus Automationen
             </label>

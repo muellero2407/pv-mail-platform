@@ -701,6 +701,16 @@ export interface WaMessage {
   media_status?: string | null;
   mediaKind?: "image" | "video" | "audio" | "document" | null;
   mediaNote?: string | null;
+  /** Stand der Übertragung nach Photovate (Notiz), null = nicht übertragen. */
+  crm_status?: "pending" | "done" | "failed" | "skipped" | "cancelled" | null;
+  crm_done_at?: string | null;
+}
+export interface WaCrmState {
+  /** Schalter unter Einstellungen → Photovate. */
+  enabled: boolean;
+  configured: boolean;
+  /** Kontakt ist in Photovate (oder hat einen Photovate-Lead). */
+  target: boolean;
 }
 export interface WaFile {
   id: string;
@@ -745,7 +755,15 @@ export const whatsappApi = {
       { method: "POST", body: "{}" },
     ),
   thread: (id: string) =>
-    request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean; canDelete?: boolean }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`),
+    request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean; canDelete?: boolean; crm?: WaCrmState }>(
+      `/api/admin/whatsapp/threads/${encodeURIComponent(id)}`,
+    ),
+  crmNote: (threadId: string, messageIds: string[]) =>
+    request<{ ok: boolean; messages: number; skipped: number; writes: { id: string; status: string; last_error: string | null }[] }>(
+      `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/crm-note`,
+      { method: "POST", body: JSON.stringify({ messageIds, confirm: true }) },
+    ),
+  filesZipUrl: (threadId: string) => `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/files.zip`,
   deleteThread: (id: string) =>
     request<{ ok: true; messages: number; files: number }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteMessage: (threadId: string, messageId: string) =>
