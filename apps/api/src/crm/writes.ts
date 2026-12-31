@@ -95,7 +95,7 @@ export async function saveCrmWriteSettings(db: D1Database, raw: unknown, by: str
 }
 
 /** Mandant und Land werden einmal gelesen und gemerkt. */
-async function meta(db: D1Database, writer: PhotovateWriter): Promise<{ tenantId: string; countryId: string | null }> {
+export async function crmWriteMeta(db: D1Database, writer: PhotovateWriter): Promise<{ tenantId: string; countryId: string | null }> {
   const row = await db.prepare(`SELECT value FROM settings WHERE key = ?`).bind(META_KEY).first<{ value: string }>();
   const m = parse(row?.value);
   if (isUuid(m.tenantId)) return { tenantId: m.tenantId, countryId: isUuid(m.countryId) ? m.countryId : null };
@@ -181,7 +181,7 @@ export async function processCrmWrite(env: Env, writer: PhotovateWriter, id: str
     let out: Outcome;
     if (row.created_by === "auto" && !autoAllowed(settings, row.kind)) out = { status: "skipped", note: "Bereich inzwischen ausgeschaltet", result };
     else {
-      const m = await meta(db, writer);
+      const m = await crmWriteMeta(db, writer);
       out =
         row.kind === "lead"
           ? await writeLead(env, writer, m, row, settings, result, progress)

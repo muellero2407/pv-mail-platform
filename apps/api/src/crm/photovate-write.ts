@@ -137,6 +137,101 @@ export class PhotovateWriter {
   }
 
   /** Aufräumen, wenn ein mehrteiliger Vorgang abbricht (Fehler werden ignoriert). */
+  /** Mitarbeiter des API-Tokens (rpc/get_current_employee_id, dokumentiert) – Photovate zeigt ihn als Ersteller. */
+  async currentEmployeeId(): Promise<string | null> {
+    const body = await this.call("rpc/get_current_employee_id", {}).catch(() => null);
+    const v = Array.isArray(body) ? body[0] : body;
+    return isUuid(v) ? v : null;
+  }
+
+  /** Dokumentart nach Name (Tabelle document_types, z. B. „Bilder“). */
+  async documentTypeId(title: string): Promise<string | null> {
+    const rows = await this.request("GET", "document_types", { select: "id", title: `eq.${title}`, limit: "1" });
+    return isUuid(rows[0]?.id) ? (rows[0]!.id as string) : null;
+  }
+
+  /**
+   * Datei als Photovate-Dokument ablegen – so, wie Photovate selbst (und der SLD Designer) es tut:
+   * Speicher-Bucket = Mandant, Objekt `dms/<Dokument-ID>`, dazu eine Zeile in `dms` (dokumentiert).
+   * Der Speicher-Upload selbst steht NICHT in der API-Doku (Standard-Supabase-Storage); geprüft an
+   * Photovates eigenen Einträgen (file_url …/storage/v1/object/public/<Mandant>/dms/<id>, file_path dms/<id>).
+   * Idempotent: gleiche Dokument-ID überschreibt die Datei (x-upsert), eine schon vorhandene dms-Zeile gilt als erledigt.
+   */
+  async uploadDocument(v: {
+    tenantId: string;
+    dmsId: string;
+    fileName: string;
+    mime: string;
+    bytes: Uint8Array | ArrayBuffer;
+    dealId: string;
+    documentTypeId: string;
+    createdBy: string | null;
+  }): Promise<void> {
+    if (!isUuid(v.tenantId) || !isUuid(v.dmsId) || !isUuid(v.dealId) || !isUuid(v.documentTypeId)) {
+      throw new PhotovateApiError(0, "Photovate-Dokument: ungültige ID", false);
+    }
+    const base = this.storageBase();
+    const path = `dms/${v.dmsId}`;
+    const objectUrl = `${base}/storage/v1/object/${v.tenantId}/${path}`;
+    const size = v.bytes instanceof ArrayBuffer ? v.bytes.byteLength : v.bytes.byteLength;
+    this.calls++;
+    let up: Response;
+    try {
+      up = await this.fetchImpl(objectUrl, {
+        method: "POST",
+        headers: {
+          apikey: this.config.anonKey,
+          authorization: `Bearer ${this.config.apiToken}`,
+          "content-type": v.mime,
+          "x-upsert": "true",
+          "cache-control": "3600",
+        },
+        body: v.bytes,
+        redirect: "manual",
+      });
+    } catch (e) {
+      throw new PhotovateApiError(0, `Photovate-Speicher: ${e instanceof Error ? e.message : String(e)}`, true);
+    }
+    if (!up.ok) {
+      const text = (await up.text().catch(() => "")).slice(0, 200);
+      throw new PhotovateApiError(up.status, `Photovate-Speicher nimmt die Datei nicht an: HTTP ${up.status} ${text}`.trim(), up.status === 429 || up.status >= 500);
+    }
+    const now = new Date().toISOString();
+    try {
+      await this.request("POST", "dms", { select: "id" }, {
+        id: v.dmsId,
+        tenant_id: v.tenantId,
+        file_name: v.fileName,
+        file_size: size,
+        mime_type: v.mime,
+        document_type_id: v.documentTypeId,
+        file_url: `${base}/storage/v1/object/public/${v.tenantId}/${path}`,
+        file_path: path,
+        deal_id: v.dealId,
+        created_by: v.createdBy,
+        created_at: now,
+        updated_at: now,
+      });
+    } catch (e) {
+      // Zeile gibt es schon (Wiederholung nach Abbruch) → erledigt.
+      if (e instanceof PhotovateApiError && e.status === 409) return;
+      // Keine verwaiste Datei zurücklassen.
+      this.calls++;
+      await this.fetchImpl(objectUrl, {
+        method: "DELETE",
+        headers: { apikey: this.config.anonKey, authorization: `Bearer ${this.config.apiToken}` },
+        redirect: "manual",
+      }).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  private storageBase(): string {
+    const rest = this.config.restUrl.replace(/\/+$/, "");
+    if (!rest.endsWith("/rest/v1")) throw new PhotovateApiError(0, "PHOTOVATE_REST_URL endet nicht auf /rest/v1", false);
+    return rest.slice(0, -"/rest/v1".length);
+  }
+
   async deleteQuietly(table: "persons" | "addresses", id: string): Promise<void> {
     if (!isUuid(id)) return;
     await this.request("DELETE", table, { id: `eq.${id}` }).catch(() => undefined);

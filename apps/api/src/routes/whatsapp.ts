@@ -11,7 +11,8 @@
  *  POST /threads/:id/reply      {text} – nur im 24-Stunden-Fenster
  *  PUT  /threads/:id            {contactId?|null, status?, assignedTo?|null} (Zuweisung → E-Mail an die Person, außer an sich selbst und wenn abbestellt)
  *  GET  /contacts/:id           Gespräche eines Kontakts (Kontaktfenster)
- *  POST /threads/:id/crm-note   {messageIds?|since?, confirm:true} Nachrichten als Notiz nach Photovate (Schalter unter Einstellungen → Photovate)
+ *  POST /threads/:id/crm-note   {messageIds?|since?, dealId?, confirm:true} Nachrichten als Notiz nach Photovate, mit dealId
+ *                               zusätzlich die Dateien als Dokument „Bilder“ ans Photovate-Projekt (Schalter unter Einstellungen → Photovate)
  *  GET  /threads/:id/files.zip  alle gespeicherten Dateien des Gesprächs als ZIP (Dateinamen wie beim Einzel-Download)
  */
 import { Hono } from "hono";
@@ -35,6 +36,7 @@ import { createPhotovateWriter } from "../crm/photovate-write.js";
 import { photovateConfigured } from "../crm/run.js";
 import { loadCrmWriteSettings, noteTarget } from "../crm/writes.js";
 import { transferWaMessages } from "../whatsapp/crm-note.js";
+import { WA_DOC_TYPE, loadContactDeals, transferWaFiles } from "../whatsapp/crm-files.js";
 import { zipStream } from "../lib/zip.js";
 import { WhatsAppClient, WhatsAppError, loadWhatsAppSettings, normalizeMessagingAccountId, saveWhatsAppSettings, whatsAppConfig } from "../whatsapp/client.js";
 
@@ -259,7 +261,7 @@ export function whatsappRoutes(deps: AppDeps) {
       .prepare(
         `SELECT m.id, m.direction, m.wamid, m.type, m.body, m.status, m.error_code, m.error_title, m.sent_by, m.created_at, m.status_at,
                 m.media_mime, m.media_filename, m.media_size, m.media_status, m.template_name,
-                w.status AS crm_status, w.done_at AS crm_done_at
+                w.status AS crm_status, w.done_at AS crm_done_at, m.crm_doc_status, m.crm_doc_error
          FROM wa_messages m LEFT JOIN crm_writes w ON w.id = m.crm_write_id
          WHERE m.thread_id = ? ORDER BY m.created_at DESC LIMIT 300`,
       )
@@ -294,6 +296,8 @@ export function whatsappRoutes(deps: AppDeps) {
         enabled: (await loadCrmWriteSettings(db)).whatsapp.enabled,
         configured: !!deps.crmFetch || photovateConfigured(c.env),
         target: !!(await noteTarget(db, (thread.contact_id as string | null) ?? null)),
+        deals: await loadContactDeals(db, (thread.contact_id as string | null) ?? null),
+        docType: WA_DOC_TYPE,
       },
     });
   });
@@ -302,22 +306,45 @@ export function whatsappRoutes(deps: AppDeps) {
 
   app.post("/threads/:id/crm-note", async (c) => {
     if (!deps.crmFetch && !photovateConfigured(c.env)) return c.json({ error: "not_configured" }, 503);
-    const body = (await c.req.json().catch(() => ({}))) as { messageIds?: unknown; since?: unknown; confirm?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { messageIds?: unknown; since?: unknown; dealId?: unknown; confirm?: unknown };
     if (body.confirm !== true) return c.json({ error: "confirm_required" }, 400);
     const messageIds = Array.isArray(body.messageIds) ? body.messageIds.filter((x): x is string => typeof x === "string" && /^[0-9A-Za-z]{10,40}$/.test(x)) : undefined;
     const since = typeof body.since === "string" && !Number.isNaN(Date.parse(body.since)) ? new Date(body.since).toISOString() : null;
     if (!messageIds && !since) return c.json({ error: "selection_required" }, 400);
-    const r = await transferWaMessages(c.env, () => createPhotovateWriter(c.env, deps.crmFetch), {
-      threadId: c.req.param("id"),
-      ...(messageIds ? { messageIds } : { since }),
-      by: c.get("user").email,
-    });
-    if ("error" in r) return c.json({ error: r.error }, r.error === "not_found" ? 404 : r.error === "disabled" ? 409 : 400);
+    const dealId = typeof body.dealId === "string" && body.dealId ? body.dealId : null;
+    const threadId = c.req.param("id");
+    const by = c.get("user").email;
+    const writer = () => createPhotovateWriter(c.env, deps.crmFetch);
+    const selection = messageIds ? { messageIds } : { since };
+
+    // Erst die Dateien (ans Projekt), damit die Notiz den Ablageort nennen kann.
+    let files: Awaited<ReturnType<typeof transferWaFiles>> | null = null;
+    if (dealId) {
+      try {
+        files = await transferWaFiles(c.env, writer, { threadId, ...selection, dealId, by });
+      } catch (e) {
+        return c.json({ error: "files_failed", message: e instanceof Error ? e.message.slice(0, 300) : "" }, 502);
+      }
+      if ("error" in files) return c.json({ error: files.error }, files.error === "not_found" ? 404 : files.error === "disabled" ? 409 : files.error === "no_bucket" ? 503 : 400);
+    }
+    const r = await transferWaMessages(c.env, writer, { threadId, ...selection, by });
+    const filesOut =
+      files && !("error" in files)
+        ? { done: files.done, failed: files.failed, skipped: files.skipped, remaining: files.remaining, deal: files.deal }
+        : null;
+    if ("error" in r) {
+      // Notiz gab es schon, aber Dateien wurden (neu) abgelegt → kein Fehler.
+      if (r.error === "nothing_new" && filesOut && (filesOut.done || filesOut.failed.length)) {
+        return c.json({ ok: !filesOut.failed.length, messages: 0, skipped: 0, writes: [], files: filesOut });
+      }
+      return c.json({ error: r.error, files: filesOut }, r.error === "not_found" ? 404 : r.error === "disabled" ? 409 : 400);
+    }
     return c.json({
-      ok: r.writes.every((w) => w.status === "done"),
+      ok: r.writes.every((w) => w.status === "done") && !(filesOut?.failed.length),
       messages: r.messages,
       skipped: r.skipped,
       writes: r.writes.map((w) => ({ id: w.id, status: w.status, last_error: w.last_error })),
+      files: filesOut,
     });
   });
 

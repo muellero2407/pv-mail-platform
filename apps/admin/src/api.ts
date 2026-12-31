@@ -704,6 +704,17 @@ export interface WaMessage {
   /** Stand der Übertragung nach Photovate (Notiz), null = nicht übertragen. */
   crm_status?: "pending" | "done" | "failed" | "skipped" | "cancelled" | null;
   crm_done_at?: string | null;
+  /** Datei als Photovate-Dokument am Projekt. */
+  crm_doc_status?: "pending" | "done" | "failed" | null;
+  crm_doc_error?: string | null;
+}
+export interface WaDeal {
+  id: string;
+  number: string | null;
+  status: string | null;
+  projectType: string | null;
+  archived: boolean;
+  updatedAt: string | null;
 }
 export interface WaCrmState {
   /** Schalter unter Einstellungen → Photovate. */
@@ -711,6 +722,9 @@ export interface WaCrmState {
   configured: boolean;
   /** Kontakt ist in Photovate (oder hat einen Photovate-Lead). */
   target: boolean;
+  /** Photovate-Projekte des Kontakts (Ziel für Dateien). */
+  deals?: WaDeal[];
+  docType?: string;
 }
 export interface WaFile {
   id: string;
@@ -758,11 +772,17 @@ export const whatsappApi = {
     request<{ thread: WaThread; messages: WaMessage[]; configured: boolean; mediaBucket?: boolean; canDelete?: boolean; crm?: WaCrmState }>(
       `/api/admin/whatsapp/threads/${encodeURIComponent(id)}`,
     ),
-  crmNote: (threadId: string, messageIds: string[]) =>
-    request<{ ok: boolean; messages: number; skipped: number; writes: { id: string; status: string; last_error: string | null }[] }>(
-      `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/crm-note`,
-      { method: "POST", body: JSON.stringify({ messageIds, confirm: true }) },
-    ),
+  crmNote: (threadId: string, messageIds: string[], dealId?: string | null) =>
+    request<{
+      ok: boolean;
+      messages: number;
+      skipped: number;
+      writes: { id: string; status: string; last_error: string | null }[];
+      files: { done: number; failed: { id: string; error: string }[]; skipped: number; remaining: number; deal: WaDeal } | null;
+    }>(`/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/crm-note`, {
+      method: "POST",
+      body: JSON.stringify({ messageIds, confirm: true, ...(dealId ? { dealId } : {}) }),
+    }),
   filesZipUrl: (threadId: string) => `/api/admin/whatsapp/threads/${encodeURIComponent(threadId)}/files.zip`,
   deleteThread: (id: string) =>
     request<{ ok: true; messages: number; files: number }>(`/api/admin/whatsapp/threads/${encodeURIComponent(id)}`, { method: "DELETE" }),

@@ -4,7 +4,7 @@
  */
 import { ConsentBar, ConsentSettingsCard, ContactConsent, TemplatesCard } from "./WhatsAppConsent";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaCrmState, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
+import { ApiError, crmApi, whatsappApi, type CrmContactRow, type WaIceBreakerData, type WaIceBreakerItem, type WaFile, type WaCrmState, type WaDeal, type WaMessage, type WaStatus, type WaTeamMember, type WaThread } from "./api";
 import { ContactModal } from "./ContactsPage";
 import { normalizeWaIceBreakers, withWaSignature } from "@pv/shared";
 import { useMyPrefs } from "./myPrefs";
@@ -28,7 +28,14 @@ const CRM_ERROR_TEXT: Record<string, string> = {
   not_in_crm: "Der zugeordnete Kontakt ist nicht in Photovate.",
   nothing_new: "Die ausgewählten Nachrichten sind schon in Photovate.",
   too_long: "Zu viele Nachrichten auf einmal – bitte weniger auswählen.",
+  deal_invalid: "Das gewählte Projekt gehört nicht (mehr) zu diesem Kontakt – bitte neu laden.",
+  no_doc_type: "In Photovate gibt es die Dokumentart „Bilder“ nicht.",
+  no_bucket: "Der Dateispeicher des Cockpits ist nicht eingerichtet.",
+  files_failed: "Die Dateien konnten nicht nach Photovate übertragen werden.",
 };
+
+const dealText = (d: WaDeal) =>
+  [`Projekt ${d.number ?? "ohne Nummer"}`, d.projectType, d.status, d.archived ? "archiviert" : null].filter(Boolean).join(" · ");
 
 const ERROR_TEXT: Record<string, string> = {
   window_closed: "Das 24-Stunden-Fenster ist geschlossen. Freie Antworten sind erst wieder möglich, wenn die Person schreibt (Vorlagen folgen in der nächsten Ausbaustufe).",
@@ -255,6 +262,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
   const [pick, setPick] = useState<Set<string> | null>(null);
   const [crmBusy, setCrmBusy] = useState(false);
   const [crmMsg, setCrmMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [dealId, setDealId] = useState("");
   const prefs = useMyPrefs();
   const [sign, setSign] = useState<boolean | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -280,6 +288,8 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           setMessages(r.messages);
           setCanDelete(!!r.canDelete);
           setCrm(r.crm ?? null);
+          const active = (r.crm?.deals ?? []).filter((d) => !d.archived);
+          setDealId((cur) => (cur && r.crm?.deals?.some((d) => d.id === cur) ? cur : active.length === 1 ? active[0]!.id : ""));
           if (first) onChanged();
         })
         .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))),
@@ -339,7 +349,8 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
     onChanged();
   };
 
-  const transferable = (m: WaMessage) => m.crm_status !== "done" && m.crm_status !== "pending";
+  const fileOpen = (m: WaMessage) => !!m.mediaKind && m.media_status === "stored" && m.crm_doc_status !== "done" && m.crm_doc_status !== "pending";
+  const transferable = (m: WaMessage) => (m.crm_status !== "done" && m.crm_status !== "pending") || (fileOpen(m) && !!crm?.deals?.length);
   const togglePick = (mid: string) =>
     setPick((p) => {
       if (!p) return p;
@@ -353,12 +364,23 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
     setCrmBusy(true);
     setCrmMsg(null);
     try {
-      const r = await whatsappApi.crmNote(id, [...pick]);
+      const r = await whatsappApi.crmNote(id, [...pick], pickedFiles ? dealId || null : null);
       const notes = r.writes.length;
+      const parts: string[] = [];
+      if (r.messages) parts.push(`${r.messages} Nachricht(en) als ${notes === 1 ? "Notiz" : `${notes} Notizen`}`);
+      if (r.files?.done) parts.push(`${r.files.done} Datei(en) unter „${crm?.docType ?? "Bilder"}“ an ${dealText(r.files.deal)}`);
+      const noteErr = r.writes.find((w) => w.status !== "done")?.last_error;
+      const fileErr = r.files?.failed[0]?.error;
       setCrmMsg(
         r.ok
-          ? { kind: "ok", text: `✓ ${r.messages} Nachricht(en) als ${notes === 1 ? "Notiz" : `${notes} Notizen`} in Photovate gespeichert.` }
-          : { kind: "error", text: `Photovate hat nicht alles angenommen: ${r.writes.find((w) => w.status !== "done")?.last_error ?? "unbekannter Fehler"}. Sie können es gleich noch einmal versuchen.` },
+          ? {
+              kind: "ok",
+              text: `✓ In Photovate gespeichert: ${parts.join(" und ") || "nichts Neues"}.${r.files?.remaining ? ` ${r.files.remaining} weitere Datei(en) bitte noch einmal übertragen.` : ""}`,
+            }
+          : {
+              kind: "error",
+              text: `Photovate hat nicht alles angenommen: ${fileErr ?? noteErr ?? "unbekannter Fehler"}.${parts.length ? ` Gespeichert: ${parts.join(" und ")}.` : ""} Sie können es gleich noch einmal versuchen.`,
+            },
       );
       setPick(null);
       await load();
@@ -370,6 +392,8 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
     }
   };
   const hasFiles = messages.some((m) => m.mediaKind && m.media_status === "stored");
+  const pickedFiles = pick ? messages.filter((m) => pick.has(m.id) && fileOpen(m)).length : 0;
+  const deals = crm?.deals ?? [];
 
   if (!thread) return error ? <p className="msg error">{error}</p> : <p>Lade …</p>;
 
@@ -417,7 +441,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
             disabled={!crm.target}
             title={
               crm.target
-                ? "Nachrichten auswählen und als Notiz am Photovate-Kontakt speichern"
+                ? "Nachrichten auswählen und als Notiz am Photovate-Kontakt speichern, Bilder und Dateien am Projekt ablegen"
                 : thread.contact_id
                   ? "Der zugeordnete Kontakt ist nicht in Photovate."
                   : "Zuerst einen Kontakt zuordnen."
@@ -545,6 +569,20 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
                         🗑
                       </button>
                     )}
+                    {m.crm_doc_status && (
+                      <span
+                        className={`wa-crm-mark ${m.crm_doc_status}`}
+                        title={
+                          m.crm_doc_status === "done"
+                            ? "Datei liegt in Photovate am Projekt"
+                            : m.crm_doc_status === "pending"
+                              ? "Datei wird nach Photovate übertragen …"
+                              : `Datei nicht in Photovate abgelegt${m.crm_doc_error ? `: ${m.crm_doc_error}` : ""} – erneut auswählen`
+                        }
+                      >
+                        {m.crm_doc_status === "done" ? "📎✓" : m.crm_doc_status === "pending" ? "📎…" : "📎!"}
+                      </span>
+                    )}
                     {m.crm_status && m.crm_status !== "cancelled" && m.crm_status !== "skipped" && (
                       <span
                         className={`wa-crm-mark ${m.crm_status}`}
@@ -582,8 +620,30 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
         <div className="wa-pickbar">
           <div className="wa-pickbar-text">
             <strong>{pick.size}</strong> ausgewählt
-            <span className="small muted wa-pick-hint"> · Nachrichten antippen; schon übertragene sind mit „P✓“ markiert</span>
+            <span className="small muted wa-pick-hint"> · Nachrichten antippen; schon übertragene sind mit „P✓“ bzw. „📎✓“ markiert</span>
           </div>
+          {pickedFiles > 0 && (
+            <div className="wa-pick-deal">
+              {deals.length ? (
+                <label>
+                  <span className="small">
+                    {pickedFiles} Datei(en) ablegen unter „{crm?.docType ?? "Bilder"}“ am Projekt:
+                  </span>
+                  <select value={dealId} onChange={(e) => setDealId(e.target.value)}>
+                    <option value="">– nicht ablegen, nur in der Notiz nennen –</option>
+                    {deals.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {dealText(d)}
+                      </option>
+                    ))}
+                  </select>
+                  {!dealId && deals.length > 1 && <span className="small wa-pick-warn">Bitte Projekt wählen, sonst bleiben die Dateien nur im Cockpit.</span>}
+                </label>
+              ) : (
+                <span className="small muted">Kein Photovate-Projekt zu diesem Kontakt – Dateien bleiben im Cockpit (⤓ Dateien) und werden in der Notiz genannt.</span>
+              )}
+            </div>
+          )}
           <div className="row" style={{ margin: 0 }}>
             <button
               type="button"
@@ -597,7 +657,7 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
               Abbrechen
             </button>
             <button type="button" onClick={() => void transfer()} disabled={!pick.size || crmBusy}>
-              {crmBusy ? "Wird übertragen …" : "Als Notiz nach Photovate"}
+              {crmBusy ? "Wird übertragen …" : pickedFiles && dealId ? "Nach Photovate übertragen" : "Als Notiz nach Photovate"}
             </button>
           </div>
         </div>

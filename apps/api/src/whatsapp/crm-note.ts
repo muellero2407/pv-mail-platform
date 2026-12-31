@@ -1,13 +1,14 @@
 /**
  * WhatsApp → Photovate (von Hand): ausgewählte Nachrichten eines Gesprächs als Notiz am Photovate-Kontakt
- * (sonst am Photovate-Lead des Kontakts). Dateien selbst werden NICHT übertragen (Datei-Upload bei Photovate
- * undokumentiert) – die Notiz nennt sie mit dem gleichen Dateinamen wie beim Herunterladen aus dem Cockpit.
+ * (sonst am Photovate-Lead des Kontakts). Dateien gehen getrennt als Dokument ans Projekt (crm-files.ts); die Notiz
+ * nennt sie mit Ablageort bzw. dem Dateinamen wie beim Herunterladen aus dem Cockpit.
  */
 import { WA_MEDIA_MIME, waDownloadName } from "@pv/shared";
 import type { Env } from "../env.js";
 import { enqueueCrmWrite, loadCrmWriteSettings, noteTarget, processCrmWrite, type CrmWriteRow } from "../crm/writes.js";
 import type { PhotovateWriter } from "../crm/photovate-write.js";
 import { insertEventStmt } from "../lib/events.js";
+import { WA_DOC_TYPE, dealLabel } from "./crm-files.js";
 
 /** Höchstlänge je Notiz (Notizen werden auf 6.000 Zeichen gekürzt – etwas Luft für den Kopf). */
 export const WA_NOTE_MAX = 5800;
@@ -26,6 +27,8 @@ export interface WaNoteMessage {
   media_mime: string | null;
   media_filename: string | null;
   media_status: string | null;
+  /** Datei liegt als Photovate-Dokument vor: „Projekt 1234 (PV-Anlage)“. */
+  doc_label?: string | null;
 }
 
 export interface WaNoteThread {
@@ -56,7 +59,9 @@ export function waNoteLine(m: WaNoteMessage, thread: WaNoteThread, names: Record
   const info = m.media_mime ? WA_MEDIA_MIME[m.media_mime] : undefined;
   if (info && m.media_status === "stored") {
     const file = waDownloadName({ name: thread.name, phone: thread.phone, at: m.created_at, kind: info.kind, ext: info.ext, originalName: m.media_filename });
-    text = `${text || "Datei"} – Datei im Cockpit: ${file}`;
+    text = m.doc_label
+      ? `${text || "Datei"} – in Photovate: ${m.doc_label} → ${WA_DOC_TYPE}: ${file}`
+      : `${text || "Datei"} – Datei im Cockpit: ${file}`;
   } else if (info && m.media_status && m.media_status !== "stored") {
     text = `${text || "Datei"} (Datei nicht im Cockpit gespeichert)`;
   }
@@ -113,8 +118,9 @@ export async function transferWaMessages(
   if (!(await noteTarget(db, t.contact_id))) return { error: "not_in_crm" };
 
   const cols = `m.id, m.direction, m.type, m.body, m.sent_by, m.created_at, m.media_mime, m.media_filename, m.media_status,
-    (SELECT w.status FROM crm_writes w WHERE w.id = m.crm_write_id) AS crm_status`;
-  let rows: (WaNoteMessage & { crm_status: string | null })[];
+    (SELECT w.status FROM crm_writes w WHERE w.id = m.crm_write_id) AS crm_status,
+    CASE WHEN m.crm_doc_status = 'done' THEN m.crm_doc_deal_id END AS doc_deal`;
+  let rows: (WaNoteMessage & { crm_status: string | null; doc_deal: string | null })[];
   if (o.messageIds) {
     const ids = [...new Set(o.messageIds)].slice(0, WA_NOTE_MAX_MESSAGES);
     if (!ids.length) return { error: "nothing_new" };
@@ -122,18 +128,31 @@ export async function transferWaMessages(
       await db
         .prepare(`SELECT ${cols} FROM wa_messages m WHERE m.thread_id = ? AND m.id IN (${ids.map(() => "?").join(",")}) ORDER BY m.created_at, m.id`)
         .bind(o.threadId, ...ids)
-        .all<WaNoteMessage & { crm_status: string | null }>()
+        .all<WaNoteMessage & { crm_status: string | null; doc_deal: string | null }>()
     ).results;
   } else {
     rows = (
       await db
         .prepare(`SELECT ${cols} FROM wa_messages m WHERE m.thread_id = ? AND m.created_at >= ? ORDER BY m.created_at, m.id LIMIT ${WA_NOTE_MAX_MESSAGES}`)
         .bind(o.threadId, o.since ?? "")
-        .all<WaNoteMessage & { crm_status: string | null }>()
+        .all<WaNoteMessage & { crm_status: string | null; doc_deal: string | null }>()
     ).results;
   }
   const fresh = rows.filter((r) => r.crm_status !== "done" && r.crm_status !== "pending");
   if (!fresh.length) return { error: "nothing_new" };
+  const dealIds = [...new Set(fresh.map((r) => r.doc_deal).filter((x): x is string => !!x))];
+  if (dealIds.length) {
+    const deals = await db
+      .prepare(
+        `SELECT d.photovate_id, d.deal_number, p.name AS project_type FROM crm_deals d
+         LEFT JOIN crm_lookups p ON p.system = 'photovate' AND p.kind = 'project_type' AND p.external_id = d.project_type_id
+         WHERE d.photovate_id IN (${dealIds.map(() => "?").join(",")})`,
+      )
+      .bind(...dealIds)
+      .all<{ photovate_id: string; deal_number: string | null; project_type: string | null }>();
+    const label = new Map(deals.results.map((d) => [d.photovate_id, dealLabel({ number: d.deal_number, projectType: d.project_type })]));
+    for (const r of fresh) if (r.doc_deal) r.doc_label = label.get(r.doc_deal) ?? "Projekt";
+  }
 
   const users = await db.prepare(`SELECT email, name FROM admin_users WHERE name IS NOT NULL AND name <> ''`).all<{ email: string; name: string }>();
   const names = Object.fromEntries(users.results.map((u) => [u.email.toLowerCase(), u.name]));
