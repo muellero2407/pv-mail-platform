@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf: Terminbestätigungen · MC Marketing Cockpit</title>
+<style>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2433; background: #f5f6f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding-bottom: 60px; }
+  .proto { background: #fff7e0; color: #713f12; font-size: .85rem; padding: 6px 16px; text-align: center; }
+  .topbar { display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: #fff; border-bottom: 1px solid #e3e6eb; flex-wrap: wrap; }
+  .logo { display: inline-flex; width: 34px; height: 34px; border-radius: 8px; background: #404040; color: #6FC724; font-weight: 800; align-items: center; justify-content: center; font-size: .9rem; }
+  .nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  .nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: #1d2433; }
+  .nav a.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+  .subnav { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid #e3e6eb; overflow-x: auto; }
+  .subnav a { padding: 10px 14px; text-decoration: none; color: #5b6475; border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; }
+  .subnav a.active { color: #1d4ed8; border-color: #1d4ed8; font-weight: 600; }
+  .cnt { background: #dc2626; color: #fff; border-radius: 999px; font-size: .7rem; padding: 1px 6px; margin-left: 4px; vertical-align: 2px; }
+  .page { max-width: 1100px; margin: 0 auto; padding: 20px 24px; }
+  .card { background: #fff; border-radius: 12px; padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  .muted { color: #5b6475; }
+  .small { font-size: .85rem; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); cursor: pointer; border: 2px solid transparent; }
+  .stat.on { border-color: #1d4ed8; }
+  .stat b { display: block; font-size: 1.6rem; }
+  .stat span { color: #5b6475; font-size: .85rem; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .appt { display: grid; grid-template-columns: 74px 1fr auto; gap: 14px; align-items: center; background: #fff; border-radius: 12px; padding: 12px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); cursor: pointer; border-left: 4px solid transparent; }
+  .appt:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .appt.pending { border-left-color: #f59e0b; }
+  .appt.sent { border-left-color: #6FC724; }
+  .appt.skipped { border-left-color: #c8ced8; opacity: .8; }
+  .cal { text-align: center; border: 1px solid #e3e6eb; border-radius: 10px; overflow: hidden; }
+  .cal .m { background: #404040; color: #fff; font-size: .7rem; padding: 2px 0; text-transform: uppercase; }
+  .cal .d { font-size: 1.4rem; font-weight: 700; padding: 2px 0 0; }
+  .cal .t { font-size: .78rem; color: #5b6475; padding-bottom: 4px; }
+  .who { font-weight: 600; }
+  .meta { color: #5b6475; font-size: .88rem; margin-top: 2px; }
+  .badge { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .b-type { background: #eef2ff; color: #1d4ed8; }
+  .b-new { background: #ecfdf3; color: #166534; }
+  .b-move { background: #fff7e0; color: #92400e; }
+  .b-cancel { background: #fee2e2; color: #991b1b; }
+  .b-remind { background: #f3e8ff; color: #6b21a8; }
+  .b-wa { background: #dcfce7; color: #166534; }
+  .b-mail { background: #e0f2fe; color: #075985; }
+  .b-none { background: #f1f3f6; color: #5b6475; }
+  .right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .btn { border: 1px solid #c8ced8; background: #fff; border-radius: 999px; padding: 8px 16px; font-size: .92rem; cursor: pointer; min-height: 40px; font-family: inherit; }
+  .btn.primary { background: #4f9a14; border-color: #4f9a14; color: #fff; font-weight: 600; }
+  .btn.primary:disabled { background: #a7c98a; border-color: #a7c98a; cursor: not-allowed; }
+  .btn.ghost { border-color: transparent; color: #5b6475; }
+  .empty { text-align: center; padding: 40px; color: #5b6475; }
+  .hint { background: #f5f8ff; border: 1px solid #dbe4ff; border-radius: 10px; padding: 10px 14px; font-size: .88rem; color: #1e3a8a; margin-bottom: 14px; }
+  .warn { background: #fff7e0; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 14px; font-size: .88rem; color: #713f12; }
+  /* Fenster */
+  .overlay { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; align-items: flex-start; justify-content: center; padding: 30px 16px; overflow-y: auto; z-index: 10; }
+  .overlay.open { display: flex; }
+  .sheet { background: #fff; border-radius: 14px; width: 100%; max-width: 760px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #e3e6eb; position: sticky; top: 0; background: #fff; border-radius: 14px 14px 0 0; }
+  .sheet-close { width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e3e6eb; background: #fff; cursor: pointer; font-size: 1.1rem; }
+  .sheet-body { padding: 18px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .sheet-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid #e3e6eb; flex-wrap: wrap; }
+  dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 0; font-size: .92rem; }
+  dt { color: #5b6475; }
+  dd { margin: 0; }
+  .chan { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .chan label { display: flex; gap: 8px; align-items: flex-start; border: 1px solid #e3e6eb; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: .92rem; }
+  .chan label.off { opacity: .5; cursor: not-allowed; }
+  .chan small { display: block; color: #5b6475; }
+  .preview-wa { background: #efeae2; border-radius: 12px; padding: 14px; min-height: 200px; }
+  .bubble { background: #fff; border-radius: 0 10px 10px 10px; padding: 8px 10px; font-size: .92rem; white-space: pre-wrap; box-shadow: 0 1px 1px rgba(0,0,0,.1); max-width: 95%; }
+  .bubble .foot { color: #8696a0; font-size: .75rem; margin-top: 4px; }
+  .preview-mail { border: 1px solid #e3e6eb; border-radius: 12px; overflow: hidden; }
+  .preview-mail .subj { background: #f5f6f8; padding: 8px 12px; font-size: .88rem; }
+  .preview-mail .body { padding: 12px; font-size: .92rem; white-space: pre-wrap; }
+  textarea { width: 100%; min-height: 170px; padding: 9px 11px; border: 1px solid #c8ced8; border-radius: 10px; font-size: .92rem; font-family: inherit; resize: vertical; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .tabs button { border: none; background: none; padding: 6px 10px; border-radius: 8px; cursor: pointer; color: #5b6475; font-family: inherit; }
+  .tabs button.on { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2433; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .92rem; display: none; z-index: 20; }
+  /* Einstellungen */
+  .typegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .typegrid label { display: flex; gap: 8px; align-items: center; border: 1px solid #e3e6eb; border-radius: 10px; padding: 8px 10px; font-size: .92rem; }
+  .typegrid label.on { border-color: #4f9a14; background: #f3faec; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .tpl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .ph { display: inline-block; background: #eef2ff; color: #1d4ed8; border-radius: 6px; padding: 1px 6px; font-size: .8rem; margin: 2px; font-family: ui-monospace, monospace; cursor: pointer; }
+  @media (max-width: 700px) {
+    .page { padding: 14px; }
+    .appt { grid-template-columns: 60px 1fr; }
+    .appt .right { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
+    .overlay { padding: 0; }
+    .sheet { border-radius: 0; min-height: 100vh; }
+    .sheet-body, .tpl { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="proto">Klickbarer Entwurf – erfundene Beispieldaten, nichts wird gesendet</div>
+<div class="topbar">
+  <span class="logo">MC</span>
+  <nav class="nav">
+    <a href="#">Start</a><a href="#" class="active">Vertrieb</a><a href="#">Kontakte</a><a href="#">Marketing</a><a href="#">Werbung</a><a href="#">Markt</a>
+  </nav>
+</div>
+<div class="subnav">
+  <a>Anfragen</a><a>WhatsApp</a><a>Offene Angebote</a>
+  <a class="active">Termine <span class="cnt" id="navCnt">0</span></a>
+</div>
+
+<div class="page">
+  <div class="head">
+    <div>
+      <h1>Terminbestätigungen</h1>
+      <div class="muted small">Neue und geänderte Termine aus dem Photovate-Kalender. Nichts geht automatisch raus – jede Nachricht wird hier geprüft und freigegeben.</div>
+    </div>
+    <div class="tabs" style="margin:0">
+      <button class="on" data-view="list">Termine</button>
+      <button data-view="settings">Einstellungen</button>
+    </div>
+  </div>
+
+  <div id="viewList">
+    <div class="stats" id="stats"></div>
+    <div class="list" id="list"></div>
+  </div>
+
+  <div id="viewSettings" style="display:none">
+    <div class="card">
+      <h2>Welche Termine?</h2>
+      <p class="muted small" style="margin-top:0">Nur Termine dieser Arten mit Status „geplant“ und verknüpftem Projekt bzw. Auftrag. Vorläufige Termine erscheinen erst, wenn sie in Photovate auf „geplant“ stehen.</p>
+      <div class="typegrid" id="types"></div>
+    </div>
+    <div class="card">
+      <h2>Wann erscheint ein Vorschlag?</h2>
+      <label class="check"><input type="checkbox" checked disabled> <span><b>Neuer Termin</b> – Bestätigung an den Kunden</span></label>
+      <label class="check" style="margin-top:6px"><input type="checkbox" checked> <span><b>Termin verschoben</b> – Hinweis mit neuer Zeit (nur wenn die alte Bestätigung schon raus ist)</span></label>
+      <label class="check" style="margin-top:6px"><input type="checkbox" checked> <span><b>Termin abgesagt / gelöscht</b> – Absage (nur wenn die Bestätigung schon raus ist)</span></label>
+      <label class="check" style="margin-top:6px"><input type="checkbox" id="remindOn" checked> <span><b>Erinnerung am Vortag</b> – erscheint am Vortag um 8 Uhr in der Liste, ebenfalls nur nach Freigabe</span></label>
+      <p class="muted small">Nicht freigegebene Vorschläge verfallen, sobald der Termin vorbei ist.</p>
+    </div>
+    <div class="card">
+      <h2>Texte</h2>
+      <div class="row" style="margin-bottom:10px">
+        <select id="tplType"><option value="Besichtigungstermin">Besichtigungstermin</option><option value="Angebotsbesprechung">Angebotsbesprechung</option></select>
+        <select id="tplKind"><option value="new">Bestätigung</option><option value="move">Verschiebung</option><option value="cancel">Absage</option><option value="remind">Erinnerung</option></select>
+      </div>
+      <div class="tpl">
+        <div>
+          <div class="small muted" style="margin-bottom:4px">E-Mail-Betreff</div>
+          <input id="tplSubject" style="width:100%;padding:8px 10px;border:1px solid #c8ced8;border-radius:10px;margin-bottom:8px;font-family:inherit">
+          <div class="small muted" style="margin-bottom:4px">Text (E-Mail und WhatsApp)</div>
+          <textarea id="tplBody"></textarea>
+          <div class="small muted">Platzhalter (anklicken zum Einfügen):</div>
+          <div id="phs"></div>
+        </div>
+        <div>
+          <div class="small muted" style="margin-bottom:4px">Vorschau mit Beispieldaten</div>
+          <div class="preview-wa"><div class="bubble" id="tplPreview"></div></div>
+          <div class="warn small" style="margin-top:10px">WhatsApp: Der Text wird als Vorlage der Art „Dienstprogramm“ bei Meta eingereicht und muss dort freigegeben werden. Änderungen am Text = neue Freigabe. Gesendet wird nur an Kunden mit WhatsApp-Einwilligung; sonst per E-Mail.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="ov">
+  <div class="sheet">
+    <div class="sheet-head"><b id="shTitle"></b><button class="sheet-close" onclick="closeSheet()">✕</button></div>
+    <div class="sheet-body">
+      <div>
+        <div class="small muted" style="margin-bottom:6px">Termin in Photovate</div>
+        <dl id="shInfo"></dl>
+        <div class="chan" id="shChan"></div>
+      </div>
+      <div>
+        <div class="tabs"><button class="on" data-pv="preview">Vorschau</button><button data-pv="edit">Text anpassen</button></div>
+        <div id="pvPreview"></div>
+        <div id="pvEdit" style="display:none">
+          <input id="shSubject" style="width:100%;padding:8px 10px;border:1px solid #c8ced8;border-radius:10px;margin-bottom:8px;font-family:inherit">
+          <textarea id="shBody"></textarea>
+          <div class="small muted">Änderung gilt nur für diese Nachricht. Bei WhatsApp lassen sich nur die Werte (Datum, Uhrzeit, Ort) ändern, nicht der Vorlagentext.</div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn ghost" onclick="skip()">Nicht senden</button>
+      <div class="row">
+        <label class="check" id="costBox"><input type="checkbox" id="costOk"> <span class="small">WhatsApp-Vorlage kostet ca. 2–5 Cent</span></label>
+        <button class="btn primary" id="sendBtn" onclick="send()">Freigeben &amp; senden</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TYPES = ["Besichtigungstermin","Angebotsbesprechung","Dach","Gerüst","Wärmepumpe","Service","EVU","Sonstiges","Kilian","David","Dominik","Elias","Nico","Patrick"];
+let enabled = new Set(["Besichtigungstermin","Angebotsbesprechung"]);
+const KIND = { new: ["Neuer Termin","b-new"], move: ["Verschoben","b-move"], cancel: ["Abgesagt","b-cancel"], remind: ["Erinnerung morgen","b-remind"] };
+const TPL = {
+  Besichtigungstermin: {
+    new: ["Ihr Besichtigungstermin am {{termin_datum}}", "{{briefanrede}},\n\nvielen Dank für Ihr Interesse. Wir bestätigen Ihren Besichtigungstermin:\n\n📅 {{termin_tag}}, {{termin_datum}}\n🕘 {{termin_zeit}}\n📍 {{termin_ort}}\n\nWir schauen uns Dach, Zählerschrank und Ihre Wünsche vor Ort an. Bitte halten Sie, wenn möglich, eine aktuelle Stromrechnung bereit.\n\nFalls der Termin nicht passt, antworten Sie einfach auf diese Nachricht.\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    move: ["Neuer Termin für Ihre Besichtigung", "{{briefanrede}},\n\nIhr Besichtigungstermin hat sich geändert. Neu:\n\n📅 {{termin_tag}}, {{termin_datum}}\n🕘 {{termin_zeit}}\n\nFalls das nicht passt, melden Sie sich gerne.\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    cancel: ["Ihr Besichtigungstermin am {{termin_datum}} entfällt", "{{briefanrede}},\n\nleider müssen wir den Besichtigungstermin am {{termin_datum}} absagen. Wir melden uns in Kürze mit einem neuen Vorschlag.\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    remind: ["Erinnerung: Besichtigung morgen", "{{briefanrede}},\n\nkurze Erinnerung: Morgen, {{termin_datum}}, {{termin_zeit}}, kommen wir zur Besichtigung zu Ihnen.\n\nBis morgen!\n{{absender}}\nMüller systems GmbH"]
+  },
+  Angebotsbesprechung: {
+    new: ["Ihre Angebotsbesprechung am {{termin_datum}}", "{{briefanrede}},\n\nwir bestätigen den Termin für die Besprechung Ihres Angebots:\n\n📅 {{termin_tag}}, {{termin_datum}}\n🕘 {{termin_zeit}}\n📍 {{termin_ort}}\n\nNotieren Sie sich gerne vorab Ihre Fragen – wir nehmen uns Zeit dafür.\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    move: ["Neuer Termin für Ihre Angebotsbesprechung", "{{briefanrede}},\n\nder Termin für Ihre Angebotsbesprechung hat sich geändert. Neu:\n\n📅 {{termin_tag}}, {{termin_datum}}\n🕘 {{termin_zeit}}\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    cancel: ["Ihre Angebotsbesprechung am {{termin_datum}} entfällt", "{{briefanrede}},\n\nleider müssen wir die Angebotsbesprechung am {{termin_datum}} absagen. Wir melden uns mit einem neuen Vorschlag.\n\nViele Grüße\n{{absender}}\nMüller systems GmbH"],
+    remind: ["Erinnerung: Angebotsbesprechung morgen", "{{briefanrede}},\n\nkurze Erinnerung an unsere Angebotsbesprechung morgen, {{termin_datum}}, {{termin_zeit}}.\n\nBis morgen!\n{{absender}}\nMüller systems GmbH"]
+  }
+};
+const PHS = ["briefanrede","vorname","nachname","termin_tag","termin_datum","termin_zeit","termin_ort","projekt_nr","absender"];
+const DAYS = ["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+const MON = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+function d(offset, h, m) { const x = new Date(); x.setDate(x.getDate() + offset); x.setHours(h, m, 0, 0); return x; }
+let items = [
+  { id: 1, type: "Besichtigungstermin", kind: "new", start: d(3, 10, 0), end: d(3, 11, 0), name: "Familie Beispiel", salutation: "Sehr geehrte Familie Beispiel", first: "Anna", place: "Musterstraße 4, 97631 Bad Königshofen", project: "P-2027-0142", employee: "Christian Müller", wa: "granted", mail: true, status: "pending", seen: "vor 12 Min." },
+  { id: 2, type: "Angebotsbesprechung", kind: "new", start: d(5, 16, 30), end: d(5, 17, 30), name: "Thomas Muster", salutation: "Sehr geehrter Herr Muster", first: "Thomas", place: "bei uns im Büro, Hoher Markstein 8, Bad Königshofen", project: "P-2026-0987", employee: "Christian Müller", wa: "none", mail: true, status: "pending", seen: "vor 1 Std." },
+  { id: 3, type: "Besichtigungstermin", kind: "move", start: d(6, 14, 0), end: d(6, 15, 0), old: d(4, 9, 0), name: "Sabine Probe", salutation: "Sehr geehrte Frau Probe", first: "Sabine", place: "Am Anger 12, 97616 Bad Neustadt", project: "P-2027-0139", employee: "Christian Müller", wa: "granted", mail: true, status: "pending", seen: "vor 2 Std." },
+  { id: 4, type: "Besichtigungstermin", kind: "remind", start: d(1, 9, 0), end: d(1, 10, 0), name: "Markus Test", salutation: "Sehr geehrter Herr Test", first: "Markus", place: "Lindenweg 3, 98646 Hildburghausen", project: "P-2027-0131", employee: "Christian Müller", wa: "none", mail: true, status: "pending", seen: "heute 8:00" },
+  { id: 5, type: "Angebotsbesprechung", kind: "new", start: d(8, 11, 0), end: d(8, 12, 0), name: "Petra Leer", salutation: "Sehr geehrte Frau Leer", first: "Petra", place: "Hauptstraße 20, 97633 Saal", project: "P-2026-0950", employee: "Christian Müller", wa: "none", mail: false, status: "pending", seen: "gestern" },
+  { id: 6, type: "Besichtigungstermin", kind: "new", start: d(2, 13, 0), end: d(2, 14, 0), name: "Jonas Vorbild", salutation: "Sehr geehrter Herr Vorbild", first: "Jonas", place: "Bergstraße 7, 97640 Stockheim", project: "P-2027-0128", employee: "Christian Müller", wa: "granted", mail: true, status: "sent", channel: "wa", sentAt: "gestern 15:42 · Christian Müller", seen: "gestern" },
+  { id: 7, type: "Angebotsbesprechung", kind: "new", start: d(4, 10, 0), end: d(4, 11, 0), name: "Lena Entwurf", salutation: "Sehr geehrte Frau Entwurf", first: "Lena", place: "Schulweg 1, 97631 Bad Königshofen", project: "P-2026-0912", employee: "Christian Müller", wa: "none", mail: true, status: "skipped", seen: "vor 2 Tagen", note: "Kunde hat telefonisch zugesagt" }
+];
+let filter = "pending", cur = null, pv = "preview";
+const fmtDate = x => x.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+const fmtTime = x => x.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr";
+function fill(t, it) {
+  const v = { briefanrede: it.salutation, vorname: it.first, nachname: it.name.split(" ").pop(), termin_tag: DAYS[it.start.getDay()], termin_datum: fmtDate(it.start), termin_zeit: fmtTime(it.start), termin_ort: it.place, projekt_nr: it.project, absender: it.employee };
+  return t.replace(/\{\{(\w+)\}\}/g, (m, k) => v[k] ?? m);
+}
+function defChannel(it) { return it.wa === "granted" ? "wa" : it.mail ? "mail" : "none"; }
+function render() {
+  const n = s => items.filter(i => i.status === s && enabled.has(i.type)).length;
+  document.getElementById("navCnt").textContent = n("pending");
+  const noCh = items.filter(i => i.status === "pending" && enabled.has(i.type) && defChannel(i) === "none").length;
+  document.getElementById("stats").innerHTML = [["pending", n("pending"), "zur Freigabe"], ["sent", n("sent"), "gesendet (30 Tage)"], ["skipped", n("skipped"), "nicht gesendet"], ["nochan", noCh, "ohne E-Mail und WhatsApp"]]
+    .map(([k, c, l]) => `<div class="stat ${filter === k ? "on" : ""}" onclick="setFilter('${k}')"><b>${c}</b><span>${l}</span></div>`).join("");
+  const rows = items.filter(i => enabled.has(i.type) && (filter === "nochan" ? i.status === "pending" && defChannel(i) === "none" : i.status === filter)).sort((a, b) => a.start - b.start);
+  document.getElementById("list").innerHTML = rows.length ? rows.map(it => {
+    const ch = it.status === "sent" ? it.channel : defChannel(it);
+    const chB = ch === "wa" ? '<span class="badge b-wa">WhatsApp</span>' : ch === "mail" ? '<span class="badge b-mail">E-Mail</span>' : '<span class="badge b-none">kein Kanal</span>';
+    const k = KIND[it.kind];
+    const action = it.status === "pending" ? '<button class="btn primary" onclick="event.stopPropagation();openSheet(' + it.id + ')">Prüfen</button>' : it.status === "sent" ? `<span class="small muted">✓ ${it.sentAt}</span>` : `<span class="small muted">${it.note || "nicht gesendet"}</span>`;
+    return `<div class="appt ${it.status}" onclick="openSheet(${it.id})">
+      <div class="cal"><div class="m">${MON[it.start.getMonth()]}</div><div class="d">${it.start.getDate()}</div><div class="t">${it.start.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</div></div>
+      <div><div class="row" style="gap:6px"><span class="who">${it.name}</span><span class="badge b-type">${it.type}</span><span class="badge ${k[1]}">${k[0]}</span></div>
+      <div class="meta">${DAYS[it.start.getDay()]}, ${fmtDate(it.start)} · ${fmtTime(it.start)}${it.old ? ` <s>(vorher ${fmtDate(it.old)}, ${fmtTime(it.old)})</s>` : ""} · Projekt ${it.project}</div>
+      <div class="meta small">im Kalender seit ${it.seen}</div></div>
+      <div class="right">${chB}${action}</div></div>`;
+  }).join("") : `<div class="empty card">${filter === "pending" ? "✓ Nichts zur Freigabe. Neue Termine aus Photovate erscheinen hier binnen 15 Minuten." : "Keine Einträge."}</div>`;
+}
+function setFilter(f) { filter = f; render(); }
+function openSheet(id) {
+  cur = items.find(i => i.id === id); cur.ch = cur.ch || (cur.status === "sent" ? cur.channel : defChannel(cur));
+  const t = TPL[cur.type][cur.kind];
+  cur.subject = cur.subject ?? fill(t[0], cur); cur.body = cur.body ?? fill(t[1], cur);
+  document.getElementById("shTitle").textContent = `${KIND[cur.kind][0]}: ${cur.type} · ${cur.name}`;
+  document.getElementById("shInfo").innerHTML = `<dt>Art</dt><dd>${cur.type}</dd><dt>Wann</dt><dd>${DAYS[cur.start.getDay()]}, ${fmtDate(cur.start)}<br>${fmtTime(cur.start)} – ${fmtTime(cur.end)}</dd>${cur.old ? `<dt>Vorher</dt><dd><s>${fmtDate(cur.old)}, ${fmtTime(cur.old)}</s></dd>` : ""}<dt>Ort</dt><dd>${cur.place}</dd><dt>Kunde</dt><dd><a href="#" onclick="return false">${cur.name}</a></dd><dt>Projekt</dt><dd>${cur.project}</dd><dt>Status</dt><dd>geplant</dd>`;
+  const ro = cur.status !== "pending";
+  document.getElementById("shChan").innerHTML = `<div class="small muted">Senden über</div>
+    <label class="${cur.wa !== "granted" ? "off" : ""}"><input type="radio" name="ch" value="wa" ${cur.ch === "wa" ? "checked" : ""} ${cur.wa !== "granted" || ro ? "disabled" : ""}><span>WhatsApp<small>${cur.wa === "granted" ? "Einwilligung liegt vor" : "keine WhatsApp-Einwilligung"}</small></span></label>
+    <label class="${!cur.mail ? "off" : ""}"><input type="radio" name="ch" value="mail" ${cur.ch === "mail" ? "checked" : ""} ${!cur.mail || ro ? "disabled" : ""}><span>E-Mail<small>${cur.mail ? "a•••@beispiel.de · Terminmail, keine Werbung" : "keine E-Mail-Adresse hinterlegt"}</small></span></label>
+    ${cur.ch === "none" ? '<div class="warn small">Weder E-Mail noch WhatsApp möglich – bitte telefonisch bestätigen und dann „Nicht senden“ mit Notiz.</div>' : ""}`;
+  document.querySelectorAll('input[name=ch]').forEach(r => r.onchange = () => { cur.ch = r.value; openSheet(cur.id); });
+  document.getElementById("shSubject").value = cur.subject; document.getElementById("shBody").value = cur.body;
+  document.getElementById("shSubject").style.display = cur.ch === "wa" ? "none" : "";
+  document.getElementById("shBody").readOnly = ro;
+  setPv(pv);
+  document.getElementById("costBox").style.display = cur.ch === "wa" && !ro ? "" : "none";
+  document.getElementById("costOk").checked = false;
+  document.querySelector(".sheet-foot").style.display = ro ? "none" : "";
+  updateSend();
+  document.getElementById("ov").classList.add("open");
+}
+function renderPreview() {
+  const el = document.getElementById("pvPreview");
+  el.innerHTML = cur.ch === "wa" ? `<div class="preview-wa"><div class="bubble">${esc(cur.body)}<div class="foot">Müller systems GmbH · Antworten Sie „Stopp“, um keine WhatsApp mehr zu erhalten</div></div></div>`
+    : cur.ch === "mail" ? `<div class="preview-mail"><div class="subj"><b>Betreff:</b> ${esc(cur.subject)}</div><div class="body">${esc(cur.body)}</div></div>`
+    : `<div class="empty">Keine Nachricht möglich.</div>`;
+}
+function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+function setPv(v) { pv = v; document.querySelectorAll("[data-pv]").forEach(b => b.classList.toggle("on", b.dataset.pv === v)); document.getElementById("pvPreview").style.display = v === "preview" ? "" : "none"; document.getElementById("pvEdit").style.display = v === "edit" ? "" : "none"; renderPreview(); }
+document.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => setPv(b.dataset.pv));
+document.getElementById("shSubject").oninput = e => { cur.subject = e.target.value; };
+document.getElementById("shBody").oninput = e => { cur.body = e.target.value; };
+document.getElementById("costOk").onchange = updateSend;
+function updateSend() { const b = document.getElementById("sendBtn"); b.disabled = cur.ch === "none" || (cur.ch === "wa" && !document.getElementById("costOk").checked); b.textContent = cur.ch === "wa" ? "Freigeben & per WhatsApp senden" : "Freigeben & per E-Mail senden"; }
+function closeSheet() { document.getElementById("ov").classList.remove("open"); }
+function send() { cur.status = "sent"; cur.channel = cur.ch; cur.sentAt = "gerade eben · Christian Müller"; closeSheet(); render(); toast(cur.ch === "wa" ? "WhatsApp an " + cur.name + " gesendet (Entwurf)" : "E-Mail an " + cur.name + " gesendet (Entwurf)"); }
+function skip() { const n = prompt("Warum nicht senden? (optional, z. B. „telefonisch bestätigt“)", ""); if (n === null) return; cur.status = "skipped"; cur.note = n || "nicht gesendet"; closeSheet(); render(); toast("Als „nicht gesendet“ markiert"); }
+function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 2600); }
+document.getElementById("ov").onclick = e => { if (e.target.id === "ov") closeSheet(); };
+// Ansicht
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { document.querySelectorAll("[data-view]").forEach(x => x.classList.toggle("on", x === b)); document.getElementById("viewList").style.display = b.dataset.view === "list" ? "" : "none"; document.getElementById("viewSettings").style.display = b.dataset.view === "settings" ? "" : "none"; render(); });
+// Einstellungen
+function renderTypes() { document.getElementById("types").innerHTML = TYPES.map(t => `<label class="${enabled.has(t) ? "on" : ""}"><input type="checkbox" ${enabled.has(t) ? "checked" : ""} ${TPL[t] ? "" : "disabled"} data-t="${t}"> ${t}${TPL[t] ? "" : ' <span class="small muted">(kein Text)</span>'}</label>`).join(""); document.querySelectorAll("[data-t]").forEach(c => c.onchange = () => { c.checked ? enabled.add(c.dataset.t) : enabled.delete(c.dataset.t); renderTypes(); }); }
+const sample = items[0];
+function loadTpl() { const t = TPL[tplType.value][tplKind.value]; tplSubject.value = t[0]; tplBody.value = t[1]; tplPrev(); }
+function tplPrev() { const t = TPL[tplType.value][tplKind.value]; t[0] = tplSubject.value; t[1] = tplBody.value; document.getElementById("tplPreview").textContent = fill(tplBody.value, sample); }
+const tplType = document.getElementById("tplType"), tplKind = document.getElementById("tplKind"), tplSubject = document.getElementById("tplSubject"), tplBody = document.getElementById("tplBody");
+tplType.onchange = loadTpl; tplKind.onchange = loadTpl; tplSubject.oninput = tplPrev; tplBody.oninput = tplPrev;
+document.getElementById("phs").innerHTML = PHS.map(p => `<span class="ph" data-ph="${p}">{{${p}}}</span>`).join("");
+document.querySelectorAll("[data-ph]").forEach(s => s.onclick = () => { const p = tplBody.selectionStart; tplBody.value = tplBody.value.slice(0, p) + "{{" + s.dataset.ph + "}}" + tplBody.value.slice(p); tplPrev(); });
+renderTypes(); loadTpl(); render();
+</script>
+</body>
+</html>
