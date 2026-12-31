@@ -9,6 +9,8 @@ import { ContactModal } from "./ContactsPage";
 import { normalizeWaIceBreakers, withWaSignature } from "@pv/shared";
 import { useMyPrefs } from "./myPrefs";
 
+/** Absender über unseren Nachrichten: immer die Firma (Wunsch des Nutzers 2026-12-31), wer geschrieben hat, steht im Tooltip. */
+const COMPANY_NAME = "Müller systems GmbH";
 const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const DATE = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Berlin" });
 const DAY = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
@@ -536,7 +538,6 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
           const prev = messages[i - 1];
           // Wie im Messenger: aufeinanderfolgende Nachrichten derselben Seite rücken zusammen, nur die erste hat den „Schnabel“.
           const first = showDay || !prev || prev.direction !== m.direction || Date.parse(m.created_at) - Date.parse(prev.created_at) > 5 * 60_000;
-          const by = m.direction === "out" && m.sent_by ? m.sent_by.split("@")[0] : null;
           return (
             <div key={m.id} className="wa-row-wrap">
               {showDay && (
@@ -560,7 +561,12 @@ function ChatView({ id, onChanged, team, me }: { id: string; onChanged: () => vo
                   </label>
                 )}
                 <div className={`wa-bubble ${m.direction}${m.status === "failed" ? " failed" : ""}${first ? " tail" : ""}`}>
-                  {first && by && <div className="wa-by">{by === "automatisch" ? "🤖 automatisch" : by}</div>}
+                  {first && m.direction === "out" && (
+                    <div className="wa-by" title={m.sent_by && m.sent_by !== "automatisch" ? `Geschrieben von ${memberLabel(m.sent_by, team)}` : undefined}>
+                      {COMPANY_NAME}
+                      {m.sent_by === "automatisch" && " · 🤖 automatisch"}
+                    </div>
+                  )}
                   {m.mediaKind && m.media_status === "stored" ? (
                     <>
                       <WaMediaView m={m} threadId={thread.id} />
