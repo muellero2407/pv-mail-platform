@@ -237,7 +237,7 @@ async function notifyIceBreaker(
   const filled = rows.filter((r): r is [string, string] => !!r[1]);
   const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
   const subject = `WhatsApp: ${item.text} – ${name}`.slice(0, 200);
-  const hint = "Antworten im Marketing Cockpit unter Kontakte → WhatsApp (innerhalb von 24 Stunden kostenlos).";
+  const hint = "Antworten im Marketing Cockpit unter Kontakte → WhatsApp (freie Antworten sind 24 Stunden lang möglich).";
   const text = ["Neue WhatsApp-Nachricht über einen Eisbrecher", "", ...filled.map(([k, v]) => `${k}: ${v}`), "", hint].join("\n");
   const html = `<!doctype html><html lang="de"><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433">
 <h2 style="font-size:18px">Neue WhatsApp-Nachricht über einen Eisbrecher</h2>

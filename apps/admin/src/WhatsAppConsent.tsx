@@ -56,7 +56,7 @@ function consentLine(t: Pick<WaThread, "consent_status" | "consent_at" | "consen
   if (!t.consent_status) return "Keine Einwilligung – anschreiben nur, wenn die Person sich innerhalb der letzten 24 Stunden gemeldet hat.";
   const how = t.consent_method ? WA_CONSENT_METHOD_LABEL[t.consent_method as WaConsentMethod] ?? t.consent_method : "";
   return [
-    `${WA_CONSENT_STATUS_LABEL[t.consent_status as WaConsentStatus]} am ${when(t.consent_at)}`,
+    `${WA_CONSENT_STATUS_LABEL[t.consent_status as WaConsentStatus]}${t.consent_at ? ` am ${when(t.consent_at)}` : ""}`,
     how,
     t.consent_source && !t.consent_source.startsWith("chat:") ? `„${t.consent_source}“` : "",
     t.consent_by ? `von ${t.consent_by.split("@")[0]}` : "",
@@ -81,7 +81,7 @@ export function ConsentBar({ thread, onChanged }: { thread: WaThread; onChanged:
     setMsg(null);
     try {
       const r = await whatsappApi.askConsent(thread.id, confirm);
-      setMsg({ ok: true, text: r.via === "buttons" ? "Frage mit Knöpfen gesendet (kostenlos)." : "Bestätigungsvorlage gesendet." });
+      setMsg({ ok: true, text: r.via === "buttons" ? "Frage mit Knöpfen gesendet." : "Bestätigungsvorlage gesendet." });
       onChanged();
     } catch (e) {
       setMsg({ ok: false, text: msgOf(e) });
@@ -530,7 +530,7 @@ export function ConsentSettingsCard() {
           <textarea rows={2} value={s.stopText} maxLength={1000} onChange={(e) => set("stopText", e.target.value)} />
         </label>
         <label>
-          Frage für „Zustimmung erfragen“ im Chat (mit Knöpfen, kostenlos im 24-Stunden-Fenster)
+          Frage für „Zustimmung erfragen“ im Chat (mit Knöpfen, im 24-Stunden-Fenster)
           <textarea rows={3} value={s.askText} maxLength={1000} onChange={(e) => set("askText", e.target.value)} />
         </label>
       </details>

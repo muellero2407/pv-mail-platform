@@ -48,7 +48,7 @@ export interface WaConsentSettings {
   /** Knopf-Beschriftungen der Bestätigungsvorlage – müssen genau den Knöpfen der Vorlage entsprechen. */
   yesLabel: string;
   noLabel: string;
-  /** Frage für „Zustimmung erfragen“ im laufenden Chat (kostenlos, mit Knöpfen). */
+  /** Frage für „Zustimmung erfragen“ im laufenden Chat (mit Knöpfen). */
   askText: string;
   /** Antworten nach „Ja“ / „Nein“ / „Stopp“ (leer = keine Antwort). */
   thanksText: string;

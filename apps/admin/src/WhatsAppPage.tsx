@@ -1090,7 +1090,7 @@ export function WhatsAppSettings() {
       <h1>WhatsApp</h1>
       <p className="muted">
         Chat-Postfach über die offizielle WhatsApp Cloud API von Meta. Kunden schreiben an Ihre Firmennummer, das Team antwortet im Cockpit unter{" "}
-        <a href="#/whatsapp">WhatsApp</a>. Freie Antworten sind bis 24 Stunden nach der letzten Kundennachricht möglich und kosten nichts. Personen mit
+        <a href="#/whatsapp">WhatsApp</a>. Freie Antworten sind bis 24 Stunden nach der letzten Kundennachricht möglich. Personen mit
         Einwilligung schreiben Sie danach mit freigegebenen Vorlagen an (kostenpflichtig je Nachricht) – siehe „Einwilligung“ und „Vorlagen“ unten.
       </p>
       <div className="card">
@@ -1384,7 +1384,7 @@ function IceBreakersCard() {
       </label>
       <p className="small muted">
         Eine Person, die denselben Eisbrecher innerhalb von 7 Tagen erneut antippt, bekommt die Antwort noch einmal, aber es entsteht keine
-        zweite Anfrage und keine zweite Benachrichtigung. Antworten im 24-Stunden-Fenster kosten bei WhatsApp nichts.
+        zweite Anfrage und keine zweite Benachrichtigung.
       </p>
       <div className="row" style={{ gap: 8, alignItems: "center" }}>
         <button type="button" disabled={busy || !dirty} onClick={() => void save()}>

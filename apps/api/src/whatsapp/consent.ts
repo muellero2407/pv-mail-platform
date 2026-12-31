@@ -3,7 +3,7 @@
  *
  * Wege zur Einwilligung:
  *  1. Häkchen im Formular → Bitte um Bestätigung als Vorlage mit Knöpfen „Ja, gerne“/„Nein danke“ (Takt, Admin-Worker).
- *  2. „Zustimmung erfragen“ im laufenden Chat → Nachricht mit Antwort-Knöpfen (kostenlos im 24-Stunden-Fenster),
+ *  2. „Zustimmung erfragen“ im laufenden Chat → Nachricht mit Antwort-Knöpfen (im 24-Stunden-Fenster),
  *     sonst Bestätigungsvorlage.
  *  3. WhatsApp-Link mit vorbereitetem Text (Bestandskunden) → schickt jemand genau diesen Text, gilt das als Einwilligung.
  *  4. Vermerk des Teams (Telefon, persönlich, Papier, E-Mail) mit Notiz.
@@ -439,7 +439,7 @@ async function ensureThreadForContactPhone(db: D1Database, contactId: string, ph
   return ensureThreadForContact(db, contactId, null, iso);
 }
 
-/** Dank nach „Ja“, Antwort nach „Nein“/„Stopp“ (im offenen 24-Stunden-Fenster, kostenlos). */
+/** Dank nach „Ja“, Antwort nach „Nein“/„Stopp“ (im offenen 24-Stunden-Fenster). */
 async function sendReplies(db: D1Database, settings: WaConsentSettings, client: () => Promise<WhatsAppClient>, now: Date): Promise<number> {
   const since = new Date(now.getTime() - 23 * 3_600_000).toISOString();
   const rows = await db
@@ -481,7 +481,7 @@ async function sendReplies(db: D1Database, settings: WaConsentSettings, client: 
 }
 
 /**
- * „Zustimmung erfragen“ aus dem Postfach: im offenen Fenster Nachricht mit Antwort-Knöpfen (kostenlos),
+ * „Zustimmung erfragen“ aus dem Postfach: im offenen Fenster Nachricht mit Antwort-Knöpfen,
  * sonst Bestätigungsvorlage (kostenpflichtig, braucht `allowTemplate`).
  */
 export async function askConsentInThread(
